@@ -67,3 +67,20 @@ it.each([
     );
   }
 });
+
+it.each([
+  [null, '8869/16'],
+  [{ a: '6', b: '9', c: '5' }, '15533/32'],
+])('uses the checked trapezoid height in the synthetic solution of the cut with box dimensions %j', (dimensions, areaSquared) => {
+  const task = findLibraryTask('supplement1-cube-klm')!;
+  const loaded = loadLibraryTask(dimensions ? { ...task, template: { id: 'box', params: dimensions } } : task);
+  if (!loaded.ok) throw Error(loaded.error);
+  const { scene, slots } = loaded.loaded;
+  const input = { ...assembleSolveInput({ scene, taskKind: 'section', slots }), method: 'synthetic' as const };
+  const solved = solveSection(input, 'section');
+  if (solved.status !== 'proved' || !solved.proof.quality) throw Error(solved.status);
+  expect(radEq(solved.squaredArea, parseExact(areaSquared))).toBe(true);
+  expect(solved.proof.applications.map(({ rule }) => rule)).toContain('section.area-parallel-bases');
+  expect(solved.proof.quality.cost).toBeLessThanOrEqual(78);
+  expect(solved.derivation.gaps).toEqual([]);
+});

@@ -10,12 +10,15 @@ import { replayAcyclicProgram } from '../claim/replay';
 import type { Application, Claim, LineRef, ReplayedProof, RuleBinding } from '../claim/types';
 import { valueFreeKey } from '../claim/valueFree';
 import { presentPublicSolution } from '../publicPresentation';
+import { routeKey } from '../routes';
+import { checkedSectionTraceRoute } from '../sections/traceRoute';
 import { publicSolidAnswer } from '../solids/publish';
 import { traceMeasureRoute } from '../traceSchoolContinuation';
 import type { SemanticProofDiagnostics, Solution, SolveInput, SolveOutcome } from '../types';
 import { restoredChoice, storedChoice } from './choices';
 import { argumentIntentIdentity, parseArgumentIntent, validStoredBindingV2 } from './codec';
 import { ArgumentInterruption, requireArgumentOperation, type ArgumentOperation, type ArgumentUsage } from './operation';
+import { encodeTraceSectionIntent, expandTraceSectionIntent, TRACE_SECTION_SELECTOR_NODES } from './traceSectionEncoding';
 import {
   argumentFamily,
   ArgumentSourceFailure,
@@ -29,6 +32,8 @@ import {
 import {
   ARGUMENT_PROFILE,
   LEGACY_ARGUMENT_PROFILE,
+  TRACE_SECTION_ARGUMENT_PROFILE,
+  type ArgumentChoices,
   type ArgumentKind,
   type ArgumentNode,
   type StoredArgumentIntent,
@@ -78,7 +83,7 @@ function lineOrderFree<T>(goal: T): T {
     return { ...role, target: { ...target, first: canonicalLine(target.first), second: canonicalLine(target.second) } } as unknown as T;
   return goal;
 }
-function locate(kind: ArgumentKind, input: SolveInput, intent: StoredArgumentIntent, operation: ArgumentOperation): PreparedArgumentOwner {
+function locate(kind: ArgumentKind, input: SolveInput, intent: ArgumentChoices, operation: ArgumentOperation): PreparedArgumentOwner {
   if (input.method !== intent.context.method) throw new ArgumentSourceFailure('stale', 'method');
   if (stableKey(input.route ?? null) !== stableKey(intent.route)) throw new ArgumentSourceFailure('stale', 'route');
   if (kind !== intent.kind) throw new ArgumentSourceFailure('stale', 'task-kind');
@@ -107,7 +112,12 @@ function storedBinding(binding: RuleBinding): StoredBinding {
   if (!validStoredBindingV2(result)) throw new ArgumentSourceFailure('unsupported', `binding-language:${binding.kind}`);
   return result;
 }
-function checkedCandidate(owner: PreparedArgumentOwner, intent: StoredArgumentIntent, operation: ArgumentOperation): ReplayedProof {
+function checkedCandidate(
+  owner: PreparedArgumentOwner,
+  intent: ArgumentChoices,
+  operation: ArgumentOperation,
+  applicationLimit: number,
+): ReplayedProof {
   const { snapshot, rules, context, goalPolicy } = owner;
   if (context.curriculum && !owner.descriptor.requiredChapters.every((chapter) => context.curriculum!.chapters.includes(chapter)))
     throw new ArgumentSourceFailure('invalid', 'required-chapters');
@@ -197,7 +207,7 @@ function checkedCandidate(owner: PreparedArgumentOwner, intent: StoredArgumentIn
     immutable(store),
     rules,
     {
-      applications: 128,
+      applications: applicationLimit,
       facts: 2048,
       depth: 32,
       auxiliaries: 4,
@@ -221,13 +231,27 @@ function checkedCandidate(owner: PreparedArgumentOwner, intent: StoredArgumentIn
   const proof = immutable({ ...selected, quality: checkedProofQuality(snapshot, selected, rules) });
   return proof;
 }
+function selectedTraceRoute(owner: PreparedArgumentOwner, proof: ReplayedProof, intent: ArgumentChoices) {
+  const stored = intent.selectedRoute;
+  if (!stored) return undefined;
+  if (intent.owner.family !== 'section') return traceMeasureRoute(owner.snapshot, proof, stored);
+  if (intent.route && routeKey(intent.route) !== routeKey(stored)) return undefined;
+  const selected = checkedSectionTraceRoute(owner.snapshot, proof);
+  if (!selected.ok || routeKey(selected.route) !== routeKey(stored)) return undefined;
+  return { route: selected.route, routeLabel: selected.routeLabel };
+}
+
 function publish(
   owner: PreparedArgumentOwner,
-  intent: StoredArgumentIntent,
+  intent: ArgumentChoices,
   input: SolveInput,
   operation: ArgumentOperation,
+  stored: StoredArgumentIntent = intent,
 ): ArgumentPublication {
-  const proof = checkedCandidate(owner, intent, operation);
+  const checkedTraceSection =
+    stored.profile === TRACE_SECTION_ARGUMENT_PROFILE && owner.descriptor.family === 'section' && owner.context.method === 'traces';
+  const applicationLimit = checkedTraceSection ? TRACE_SECTION_SELECTOR_NODES : 128;
+  const proof = checkedCandidate(owner, intent, operation, applicationLimit);
   operation.charge('publications');
   if (new Set((intent.owner.names ?? []).map(({ name }) => plainName(name))).size !== (intent.owner.names?.length ?? 0))
     throw new ArgumentSourceFailure('invalid', 'conflicting-selected-aliases');
@@ -248,7 +272,7 @@ function publish(
       return owner.publish(proof, plan);
     },
   );
-  const route = intent.selectedRoute ? traceMeasureRoute(owner.snapshot, proof, intent.selectedRoute) : undefined;
+  const route = selectedTraceRoute(owner, proof, intent);
   if (intent.selectedRoute && !route) throw new ArgumentSourceFailure('invalid', 'selected-trace-route');
   const routed = route
     ? {
@@ -280,8 +304,8 @@ function publish(
     status: 'published',
     solution,
     diagnostics: { ...diagnostics, derivation },
-    intent,
-    argumentIdentity: argumentIntentIdentity(intent),
+    intent: stored,
+    argumentIdentity: argumentIntentIdentity(stored),
     optimization: 'not-requested',
     usage: operation.usage(),
   };
@@ -290,7 +314,8 @@ function publish(
 export function reconstructArgument(kind: ArgumentKind, input: SolveInput, value: unknown, operation: ArgumentOperation): ArgumentResult {
   try {
     requireArgumentOperation(operation);
-    const intent = decode(value, operation),
+    const stored = decode(value, operation);
+    const intent = expandTraceSectionIntent(stored),
       owner = locate(kind, input, intent, operation);
     // The fingerprint of a goal written in the stored line order is the stored one: `locate` has shown the goals are one.
     if (
@@ -298,7 +323,7 @@ export function reconstructArgument(kind: ArgumentKind, input: SolveInput, value
       mathematicalSourceFingerprint(owner.snapshot, owner.context, intent.goal) !== intent.sourceFingerprint
     )
       throw new ArgumentSourceFailure('stale', 'source-fingerprint');
-    return publish(owner, intent, input, operation);
+    return publish(owner, intent, input, operation, stored);
   } catch (error) {
     return failure(error, operation);
   }
@@ -407,12 +432,12 @@ export function captureArgument(
       introduces: [...a.introduces],
     }));
     const intent = decode(
-      {
+      encodeTraceSectionIntent({
         profile: ARGUMENT_PROFILE,
         kind,
         context: proof.context,
         route: input.route ?? null,
-        ...((kind === 'segment-plane-ratio' || kind === 'segment-plane-length') && published.solution.route
+        ...((family === 'trace-measure' || (family === 'section' && proof.context.method === 'traces')) && published.solution.route
           ? { selectedRoute: published.solution.route }
           : {}),
         sourceFingerprint: mathematicalSourceFingerprint(owner.snapshot, owner.context, owner.goal),
@@ -420,10 +445,10 @@ export function captureArgument(
         nodes,
         root: port(proof.root),
         goal: owner.goal,
-      },
+      }),
       operation,
     );
-    const publication = publish(owner, intent, input, operation);
+    const publication = publish(owner, expandTraceSectionIntent(intent), input, operation, intent);
     // Capture accepts the displayed argument, not just a same-shaped theorem graph supplied by a caller.
     if (
       proofSemanticSignature(publication.diagnostics.proof) !== proofSemanticSignature(proof) ||
@@ -443,13 +468,14 @@ export function recheckArgument(
   operation: ArgumentOperation,
 ): ArgumentResult {
   try {
-    const intent = decode(value, operation),
+    const stored = decode(value, operation);
+    const intent = expandTraceSectionIntent(stored),
       owner = locate(kind, input, intent, operation);
     const refreshed = decode(
-      { ...intent, sourceFingerprint: mathematicalSourceFingerprint(owner.snapshot, owner.context, owner.goal) },
+      { ...stored, sourceFingerprint: mathematicalSourceFingerprint(owner.snapshot, owner.context, owner.goal) },
       operation,
     );
-    return publish(owner, refreshed, input, operation);
+    return publish(owner, expandTraceSectionIntent(refreshed), input, operation, refreshed);
   } catch (error) {
     return failure(error, operation);
   }

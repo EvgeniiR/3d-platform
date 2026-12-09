@@ -5,18 +5,18 @@ import {
   createCheckedFragmentScope,
   type CheckedFragmentData,
   type CheckedFragmentResult,
-} from './checkedFragments';
+} from './checkedFragments.testSupport';
 import {
   lowerCheckedContinuation,
   prepareCheckedContinuation,
   prepareCheckedFragmentWorkspace,
   type PreparedCheckedContinuation,
-} from './checkedFragmentWorkspace';
+} from './checkedFragmentWorkspace.testSupport';
 import { applicationId, auxiliaryId, factKey, freezeSnapshot, immutable, stableKey } from './identity';
 import { createInferenceWorkspace } from './inferenceWorkspace';
 import { PILOT_PROOF_CONTEXT as context } from './policy';
 import { replay, searchLimits } from './replay';
-import { search } from './search';
+import { liveFixtureSupports } from './ordinaryFixture.testSupport';
 import { constructionMidpoint } from '../rules/pilotSquarePyramid';
 import { freezeConstructorCatalogue } from '../planning/constructorCatalogue';
 import { freezeConstructorCatalogue as sharedConstructorCatalogue } from './constructorCatalogue';
@@ -321,31 +321,28 @@ describe('checked theorem fragments', () => {
 
   it('imports concrete supports atomically and continues from their actual producers without source promotion', () => {
     const { snapshot, given, first, second, angleApp, rules } = fixture();
-    const closedHeight = { ...rules[1], *propose() {} };
     const goalRule = graphRule(final, [X, Y], [SHARED]);
-    const registry: RuleRegistry = [source(), closedHeight, { ...rules[2], *propose() {} }, { ...rules[4], *propose() {} }, goalRule];
+    const registry: RuleRegistry = [...rules, goalRule];
     const workspace = createInferenceWorkspace(snapshot, context, registry, fixtureAuthority),
       before = workspace.statistics();
     const piece = { ...data(snapshot, [given, first], [ref(first), ref(first, 1)]), required: [ref(first), ref(first, 1)] };
     const failed = prepareCheckedFragmentWorkspace(workspace, [piece], fixtureAuthority, searchLimits({ applications: 1 }));
     expect(failed).toMatchObject({ ok: false, kind: 'inconclusive' });
     expect(workspace.statistics()).toEqual(before);
-    const result = search({
-      snapshot,
-      context,
-      rules: registry,
-      workspace,
-      authority: fixtureAuthority,
-      continuation: [piece],
-      goal: (claim) => factKey(claim) === factKey(SHARED),
-    });
-    expect(result.status).toBe('proved');
-    if (result.status !== 'proved') return;
+    const imported = prepareCheckedFragmentWorkspace(workspace, [piece], fixtureAuthority, searchLimits());
+    if (!imported.ok) throw Error(imported.error);
+    const premises = [first.outputs[0], first.outputs[1]].map((claim) => imported.workspace.fact(factKey(claim))!);
+    const conclusion = imported.workspace.intern(final, premises);
+    if (!conclusion) throw Error('Failed to check the conclusion from imported premises');
+    const roots = [...liveFixtureSupports(imported.workspace, conclusion.edge.outputs, { depth: 8 })];
+    expect(roots).toHaveLength(1);
+    const { candidate, store } = imported.workspace.materialize(roots[0]);
+    const result = replay(snapshot, candidate, store, registry, {}, fixtureAuthority, { context });
+    if (!result.ok) throw Error(result.error);
     expect(result.proof.applications.find((app) => app.rule === final.kind)?.premises).toEqual([ref(first), ref(first, 1)]);
     expect(result.proof.applications.filter((app) => app.rule === 'source.admit')).toHaveLength(1);
     expect(Object.keys(result.proof.points)).toHaveLength(4);
     expect(workspace.statistics()).toEqual(before);
-    expect(replay(snapshot, result.candidate, result.store, registry, {}, fixtureAuthority, { context }).ok).toBe(true);
     expect(stableKey(snapshot.sources)).toBe(stableKey(world().sources));
 
     const inherited = prepareCheckedFragmentWorkspace(
@@ -368,51 +365,11 @@ describe('checked theorem fragments', () => {
       ref(second),
     );
     expect(preferred.workspace.producers(preferred.workspace.fact(factKey(X))!)).toHaveLength(2);
-    const continued = search({
-      snapshot,
-      context,
-      rules: registry,
-      workspace: inherited.workspace,
-      authority: fixtureAuthority,
-      continuation: [piece],
-      goal: (claim) => factKey(claim) === factKey(SHARED),
-      limits: { alternatives: 1 },
-    });
-    expect(continued.status).toBe('proved');
-    if (continued.status !== 'proved') return;
-    expect(continued.proof.applications.find((app) => app.rule === final.kind)?.premises).toEqual([ref(first), ref(first, 1)]);
-    const worksheet = {
-      ...data(snapshot, [given, first, angleApp], [ref(first), ref(first, 1), ref(angleApp)]),
-      required: [ref(first), ref(first, 1)],
-    };
-    const active = search({
-      snapshot,
-      context,
-      rules: registry,
-      workspace,
-      authority: fixtureAuthority,
-      continuation: [worksheet],
-      goal: (claim) => factKey(claim) === factKey(SHARED),
-    });
-    expect(active.status).toBe('proved');
-    if (active.status === 'proved') expect(active.proof.applications.some((app) => app.id === angleApp.id)).toBe(false);
     expect(
       prepareCheckedContinuation({ snapshot, context, rules: registry, authority: fixtureAuthority }, [
         { ...piece, required: [ref(angleApp)] },
       ]),
     ).toMatchObject({ ok: false, error: 'Required fragment port is not exposed' });
-    const singleInputRule = graphRule(final, [X], [SHARED]),
-      singleInputRegistry = [source(), closedHeight, singleInputRule];
-    const unusedCooutput = search({
-      snapshot,
-      context,
-      rules: singleInputRegistry,
-      workspace: createInferenceWorkspace(snapshot, context, singleInputRegistry, fixtureAuthority),
-      authority: fixtureAuthority,
-      continuation: [piece],
-      goal: (claim) => factKey(claim) === factKey(SHARED),
-    });
-    expect(unusedCooutput.status).toBe('not-found');
   });
 
   it('bounds preparation before repeated replay and authenticates immutable prepared continuations at lowering', () => {
@@ -528,21 +485,17 @@ describe('checked theorem fragments', () => {
     const workspace = createInferenceWorkspace(snapshot, context, rules, fixtureAuthority);
     const imported = prepareCheckedFragmentWorkspace(workspace, [worksheet], fixtureAuthority, ordinary);
     expect(imported.ok, imported.ok ? '' : imported.error).toBe(true);
-    const completed = search({
-      snapshot,
-      context,
-      rules,
-      workspace,
-      authority: fixtureAuthority,
-      continuation: [worksheet],
-      limits: ordinary,
-      goal: (claim) => factKey(claim) === factKey(GOAL),
-    });
-    expect(completed.status).toBe('proved');
-    if (completed.status !== 'proved') return;
+    if (!imported.ok) throw Error(imported.error);
+    const goal = imported.workspace.fact(factKey(GOAL));
+    if (goal === undefined) throw Error('Missing checked replacement root');
+    const roots = [...liveFixtureSupports(imported.workspace, [goal], { depth: ordinary.depth })];
+    expect(roots).toHaveLength(1);
+    const { candidate, store } = imported.workspace.materialize(roots[0]);
+    const completed = replay(snapshot, candidate, store, rules, ordinary, fixtureAuthority, { context });
+    if (!completed.ok) throw Error(completed.error);
+    expect(completed.proof.root).toEqual(ref(newRoot));
     expect(completed.proof.applications.flatMap((app) => app.introduces)).toHaveLength(3);
     expect(completed.proof.applications.some((app) => app.id === constructors[3].id)).toBe(false);
-    expect(replay(snapshot, completed.candidate, completed.store, rules, ordinary, fixtureAuthority, { context }).ok).toBe(true);
     const oldStore = Object.fromEntries([...constructors, oldRoot].map((app) => [app.id, app]));
     expect(
       replay(snapshot, { root: ref(oldRoot), applications: Object.keys(oldStore) }, oldStore, rules, ordinary, fixtureAuthority, {

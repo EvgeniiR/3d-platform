@@ -15,13 +15,22 @@ it.each([
   const result = solve(task.kind, { ...input, method: 'synthetic' });
   if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error(JSON.stringify(result));
   const p = result.diagnostics.proof,
-    root = p.applications.find((a) => a.id === p.root.app)!.outputs[p.root.output];
+    rootApplication = p.applications.find((a) => a.id === p.root.app)!,
+    root = rootApplication.outputs[p.root.output];
   expect(root.kind === 'polyhedron-volume-sq' && radEq(root.value, parseExact(squared))).toBe(true);
   expect(p.applications.some((a) => a.rule === 'volume.bipyramid-partition')).toBe(true);
-  expect(p.applications.filter((a) => a.rule === 'solid.pyramid-volume')).toHaveLength(2);
+  expect(rootApplication.rule).toBe('volume.bipyramid-common-altitude');
+  const baseArea = rootApplication.premises.find(({ app, output }) => {
+    return p.applications.find(({ id }) => id === app)?.outputs[output].kind === 'polygon-area-sq';
+  });
+  expect(baseArea).toBeDefined();
+  const [areaStep] = result.solution.steps;
+  expect(result.diagnostics.blocks[areaStep.id]).toContain(baseArea?.app);
+  expect(p.applications.some((a) => a.rule === 'solid.pyramid-volume')).toBe(false);
+  expect(p.quality?.cost).toBeLessThanOrEqual(42);
   expect(p.applications.some((a) => a.rule === 'definition.octahedron')).toBe(false);
   if (!result.diagnostics.snapshot) throw Error('The body proof needs its checked source');
   const teaching = checkedTeachingQuality(result.diagnostics.snapshot, p, PART_RULES);
   expect(teaching.status).toBe('measured');
-  expect(teaching.events.some((event) => event.technique === 'body.pyramid' && event.idea === 'classification')).toBe(true);
+  expect(teaching.events.some((event) => event.technique === 'volume.bipyramid-common-altitude' && event.idea === 'volume')).toBe(true);
 });

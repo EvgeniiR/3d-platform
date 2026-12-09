@@ -203,6 +203,16 @@ describe('validated native solid properties', () => {
       wrongMidpoint[3] = { kind: 'division', point: f.binding.centre, a: 'A', b: 'C', t: q(t) };
       expect(octahedronCentralAxes.check(f.snapshot, f.binding, wrongMidpoint)).toBeNull();
     }
+    for (const [a, b] of [
+      ['B', 'D'],
+      ['S', 'S1'],
+    ]) {
+      const otherAxis = [...premises];
+      otherAxis[3] = { kind: 'division', point: f.binding.centre, a, b, t: q('1/2') };
+      expect(octahedronCentralAxes.check(f.snapshot, f.binding, otherAxis)).toEqual(
+        octahedronCentralAxes.check(f.snapshot, f.binding, premises),
+      );
+    }
     for (const binding of [
       { ...f.binding, poles: ['S', 'A'] as const },
       { ...f.binding, equator: ['A', 'C', 'B', 'D'] as Square },

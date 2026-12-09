@@ -1,4 +1,4 @@
-import { tetrahedronRegularityPremises, figureCapabilities } from '../rules/figureCapabilities';
+import { tetrahedronRegularityPremises, figureCapabilities, hasGeneralBase } from '../rules/figureCapabilities';
 import { appendNativeAltitude, appendNativeChord, appendDivisionRightTriangle, appendStructuralLength, regularBases } from './nativeMetric';
 import { figureStructure } from './structure/figureStructure';
 import { structuralIndex } from './structure/index';
@@ -340,8 +340,7 @@ export class MetricSpine {
       // A registered endpoint share may refer back to the native point itself.
       // Its face membership comes from the figure, never from that circular reading.
       if (carrier.kind === 'plane' && cycle?.includes(point)) {
-        if (this.base.figure?.kind === 'general-prism' || this.base.figure?.kind === 'general-pyramid')
-          this.add({ kind: 'section.native-face', cycle, plane: carrier.plane });
+        if (hasGeneralBase(this.base.figure)) this.add({ kind: 'section.native-face', cycle, plane: carrier.plane });
       } else if (d) {
         const parents = radIsZero(d.t) ? [d.a] : radEq(d.t, RAD_ONE) ? [d.b] : [d.a, d.b];
         if (!parents.every((parent) => this.membership(parent, carrier, new Set(active)))) return false;
@@ -492,7 +491,7 @@ export class MetricSpine {
     const f = figureCapabilities(this.base.figure);
     if (!f) return false;
     if (appendNativeAltitude(this, first, second)) return true;
-    if (f.kind === 'general-prism' || f.kind === 'general-pyramid') {
+    if (hasGeneralBase(f)) {
       if (appendGeneralOrthogonal(this, first, second)) return true;
     }
     // Replace a selected affine subcarrier by its actual definition carrier, with proof.
@@ -989,8 +988,7 @@ export class MetricSpine {
       this.demands.some(({ binding }) => binding.kind === 'definition.general-height' && sameLine([a, b], [binding.apex, binding.foot]))
     )
       return true;
-    if ((general?.kind === 'general-prism' || general?.kind === 'general-pyramid') && this.native.has(a) && this.native.has(b))
-      return appendGeneralNativeLength(this, a, b);
+    if (hasGeneralBase(general) && this.native.has(a) && this.native.has(b)) return appendGeneralNativeLength(this, a, b);
     const nativePyramid = figureCapabilities(this.base.figure);
     if (
       nativePyramid?.kind === 'regular-pyramid' &&

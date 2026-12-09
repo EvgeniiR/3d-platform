@@ -3,8 +3,10 @@ import { setAppLocale } from '../../i18n/locale';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { templateScene } from '../../test/scenes';
 import { octahedralTetrahedronStages, octahedralTetrahedronVolume } from '../claim/octahedralTetrahedron';
-import { auditPublishedSolution } from '../claim/presentationFinalize';
+import { auditPublishedSolution, retainedEvidence } from '../claim/presentationFinalize';
 import { solve } from '../solvers';
+import { MEASURE_RULES } from './registry';
+import { solveMeasure } from './solve';
 
 afterEach(() => setAppLocale('ru'));
 
@@ -42,10 +44,19 @@ it.each([
     setAppLocale(locale);
     const kind = 'tetrahedron-volume';
     const scene = templateScene('octahedron', { a });
-    const input = assembleSolveInput({ scene, taskKind: kind, slots: { tetra: [...tetra] } });
-    const result = solve(kind, { ...input, method: 'synthetic' });
-    if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Missing checked volume proof');
-    const { proof, blocks } = result.diagnostics;
+    const input = { ...assembleSolveInput({ scene, taskKind: kind, slots: { tetra: [...tetra] } }), method: 'synthetic' as const };
+    const { solution, diagnostics } = (() => {
+      if (polePair) {
+        // Exercise the independently printable bisector argument as an alternative to the common axes.
+        const found = solveMeasure(kind, input, { rules: MEASURE_RULES.filter(({ id }) => id !== 'octahedron.central-axes') });
+        if (found.status !== 'proved') throw Error(`Missing bisector argument: ${found.status}`);
+        return { solution: found.solution, diagnostics: retainedEvidence(found.proof, found.rendered, found.snapshot, found.derivation) };
+      }
+      const result = solve(kind, input);
+      if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Missing checked volume proof');
+      return { solution: result.solution, diagnostics: result.diagnostics };
+    })();
+    const { proof, blocks } = diagnostics;
     const frame = octahedralTetrahedronVolume(proof);
     if (!frame) {
       const owners = new Map(proof.applications.map((app) => [app.id, app]));
@@ -63,7 +74,7 @@ it.each([
       expect(frame.bisectorWitnesses).toHaveLength(3);
     }
     if (distinctTriples) expect(frame.base.some((point) => !frame.bisectorWitnesses?.includes(point))).toBe(true);
-    const { steps, answerTex } = result.solution;
+    const { steps, answerTex } = solution;
     expect(steps).toHaveLength(2);
     expect(steps[0].lines.join(' ')).toContain('=' + area);
     expect(steps[0].note).toMatch(locale === 'ru' ? /половина квадрата/ : /half of square/);
@@ -73,12 +84,14 @@ it.each([
       expect(steps[1].note).toContain(locale === 'ru' ? 'лежит в том же квадрате' : 'lies in the same square');
       expect(steps[1].note).toContain(locale === 'ru' ? 'M — середина AC' : 'Let M be the midpoint of AC');
     } else {
+      expect(proof.applications.find(({ id }) => id === frame.normal)?.rule).toBe('octahedron.central-axes');
+      expect(proof.quality?.cost).toBeLessThanOrEqual(20);
       expect(steps[1].note).toContain('попарно перпендикулярны');
       expect(steps[1].note).toContain('лежат в плоскости основания тетраэдра');
     }
     expect(blocks[steps[1].id]).toEqual(expect.arrayContaining([frame.normal, frame.height.owner, frame.owner]));
     expect(steps.map(({ note }) => note).join(' ')).not.toMatch(/сфер|sphere/);
     expect(answerTex).toContain(exact);
-    expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
+    expect(auditPublishedSolution(solution, diagnostics).gaps).toEqual([]);
   },
 );

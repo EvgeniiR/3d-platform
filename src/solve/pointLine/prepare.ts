@@ -7,6 +7,9 @@ import { admitOrdinaryDistanceSource, type OrdinaryDistanceSource } from '../pla
 import type { DistanceQuestion } from '../planning/distanceTypes';
 
 export type PointLineQuestion = Extract<DistanceQuestion, { kind: 'distance-point-line' }>;
+export function pointLineGoal({ point, line }: PointLineQuestion) {
+  return { kind: 'distance-to-line-sq' as const, point, line };
+}
 export type PointLineSource = OrdinaryDistanceSource & { readonly question: PointLineQuestion };
 export interface PreparedPointLineTask extends PointLineSource {
   readonly ordinary: OrdinaryFamilyTask;
@@ -47,7 +50,7 @@ export function preparePointLine(input: SolveInput): PointLinePreparation {
       source,
       context,
       owner: 'ordinary.point-line.v1',
-      goal: { kind: 'distance-to-line-sq', point: question.point, line: question.line },
+      goal: pointLineGoal(question),
     },
   });
 }

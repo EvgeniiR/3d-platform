@@ -400,7 +400,19 @@ function computeProofQuality(snapshot: ProofSnapshot, proof: CheckedDAG, rules: 
         }
       }
     }
-    carriers(snapshot, used, app.binding);
+    // These source declarations bind every eligible carrier to stabilize replay.
+    // Only carriers in their consumed outputs belong to the argument.
+    switch (app.binding.kind) {
+      case 'definition.box':
+      case 'definition.prism':
+      case 'definition.octahedron':
+        break;
+      case 'definition.regular-base':
+        carriers(snapshot, used, { cycle: app.binding.cycle });
+        break;
+      default:
+        carriers(snapshot, used, app.binding);
+    }
     for (const output of consumed) {
       const claim = app.outputs[output];
       carriers(snapshot, used, claim);
@@ -453,11 +465,6 @@ function computeProofQuality(snapshot: ProofSnapshot, proof: CheckedDAG, rules: 
   };
 }
 
-/** Diagnostic-only arithmetic is materialized when a checked root becomes a goal candidate. */
-export function completeProofArithmetic<T extends CheckedDAG & { readonly quality?: ProofQuality }>(snapshot: ProofSnapshot, proof: T): T {
-  if (!proof.quality?.arithmetic.unknown.includes('arithmetic-audit-deferred')) return proof;
-  return immutable({ ...proof, quality: { ...proof.quality, arithmetic: arithmeticAudit(snapshot, proof) } });
-}
 function arithmeticAudit(snapshot: ProofSnapshot, proof: CheckedDAG): ArithmeticWork {
   try {
     return observePhase('arithmetic-audit', () => checkedArithmeticWork(snapshot, proof.applications, proof.root));

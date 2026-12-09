@@ -31,6 +31,7 @@ import { cuttingPlaneStep } from './planeSteps';
 
 import {
   fitNote,
+  fitsNote,
   getTaskSpec,
   type Cue,
   type GivenPlane,
@@ -476,22 +477,7 @@ function solveLineCoordinate(input: SolveInput): SolveOutcome {
   ];
   const steps = tetrahedronChordSteps(input, built) ?? [
     ...coordinateConstruction(input, built.scene, listed, derived),
-    ...built.placed.flatMap((end, index): SolutionStep[] => {
-      if (end.on.kind !== 'face' || end.id === built.point.id) return [];
-      const point = built.ends[index];
-      const reading = faceTriangleReading(built.context, built.scene, point, end.on.refs);
-      return reading
-        ? [
-            {
-              id: `construction-line-face-${index}`,
-              title: tr('Положение точки {{0}} на грани', [displayName(point.name)]),
-              ...reading,
-              cues: [...reading.cues, ...lineCues(built)],
-            },
-          ]
-        : [];
-    }),
-    lineResultStep(built),
+    ...coordinateLineResultSteps(built),
   ];
   return {
     ok: true,
@@ -504,6 +490,26 @@ function solveLineCoordinate(input: SolveInput): SolveOutcome {
       warnings: [],
     },
   };
+}
+
+/** Keep a single face-membership check with the conclusion when both fit on the same card. */
+function coordinateLineResultSteps(built: LineConstruction): SolutionStep[] {
+  const conclusion = lineResultStep(built);
+  const faceSteps = built.placed.flatMap((end, index): SolutionStep[] => {
+    if (end.on.kind !== 'face' || end.id === built.point.id) return [];
+    const point = built.ends[index];
+    const reading = faceTriangleReading(built.context, built.scene, point, end.on.refs);
+    if (!reading) return [];
+    return [{ id: `construction-line-face-${index}`, title: tr('Положение точки {{0}} на грани', [displayName(point.name)]), ...reading }];
+  });
+  const [face] = faceSteps;
+  if (faceSteps.length === 1) {
+    const note = `${face.note} ${conclusion.note}`;
+    if (fitsNote(note)) {
+      return [{ ...conclusion, lines: [...face.lines, ...conclusion.lines], note, cues: [...face.cues, ...conclusion.cues] }];
+    }
+  }
+  return [...faceSteps.map((step) => ({ ...step, cues: [...step.cues, ...conclusion.cues] })), conclusion];
 }
 
 /** In triangle ABC, a point on AB projects along BC onto AC with its original directed fraction from A. */

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { makeRule, result } from '../rules/pilotIncidence';
-import { focusRules } from '../planning/focus';
 import { R, world, X } from './core.testSupport';
 import { factKey, stableKey } from './identity';
 import type { RuleBinding, RuleView } from './types';
@@ -44,13 +43,6 @@ describe('standard concurrency finite-binding opt-in', () => {
     expect(collect([{ kind: 'metric.pythagoras', at: 'A', a: 'B', b: 'C' }]).proposals).toEqual([]);
     expect(collect([binding], 100, false).proposals).toEqual([]);
     expect(collect([binding, binding]).proposals).toEqual([{ binding, premises: [factKey(R)] }]);
-    const [focused] = focusRules(world(), [{ binding, facts: [R] }], [rule]);
-    expect(focused.check).toBe(rule.check);
-    expect(focused.cost).toBe(0);
-    expect(focused.chapter).toBe('parallelism');
-    expect([...focused.propose({ snapshot: world(), facts: [{ key: factKey(R), claim: R }], spend: () => true })]).toEqual([
-      { binding, premises: [factKey(R)] },
-    ]);
   });
 
   it('charges every opted-in enumeration phase and stops at the supplied budget', () => {

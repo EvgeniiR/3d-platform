@@ -6,6 +6,9 @@ import { findLibraryTask } from '../tasks/library';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
 import { templateScene } from '../test/scenes';
+import { createArgumentOperation } from './argumentSelection/operation';
+import { captureArgument, reconstructArgument } from './argumentSelection/reconstruct';
+import { proofSemanticSignature } from './claim/proofQuality';
 import { physicalRows, STEP_ROW_LIMIT } from './claim/stepRows';
 import { solve } from './solvers';
 import { measureTraceSection, proveTraceVertices } from './traceMeasurement';
@@ -42,13 +45,70 @@ describe('trace area from a homothetic reference triangle', () => {
     setAppLocale('en');
     try {
       const task = findLibraryTask('supplement1-pyramid-parallel-ak-bk')!;
-      const solution = solved(solve('section', { ...libraryInput(task).input, method: 'traces' }));
+      const input = { ...libraryInput(task).input, method: 'traces' as const };
+      const legacy = solveTraces('section', input, measureTraceSection, proveTraceVertices);
+      const solution = solved(legacy);
+      expect(captureArgument('section', input, legacy, createArgumentOperation()).status).toBe('unsupported');
       expectHomotheticArea(solution, 'S = \\dfrac{\\sqrt{21}}{3}', 'S_{ABK}');
       const projection = solution.steps.find(({ id }) => id === 'traces-reference-altitude-projection')!;
       expect(projection.lines).toContain('HJ\\perp AB\\quad\\Rightarrow\\quad KH\\perp AB');
       expect(projection.title + projection.note).not.toMatch(/[А-Яа-яЁё]/);
       expect(solution.steps[0].note).toContain('Homothety about S');
       expect(solution.steps).toHaveLength(4);
+    } finally {
+      setAppLocale('ru');
+    }
+  });
+
+  it.each(['ru', 'en'] as const)('replays the original section and its reference triangle in %s', (locale) => {
+    setAppLocale(locale);
+    try {
+      const task = findLibraryTask('supplement1-pyramid-parallel-ak-bk')!;
+      const input = { ...libraryInput(task).input, method: 'traces' as const };
+      const outcome = solve('section', input);
+      if (!outcome.ok || outcome.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked trace area');
+      expect(outcome.solution.answerTex?.split(' \\approx')[0]).toBe('S = \\dfrac{\\sqrt{21}}{3}');
+      const { proof, derivation } = outcome.diagnostics;
+      expect(proof.context.method).toBe('traces');
+      expect(proof.quality?.cost ?? Infinity).toBeLessThanOrEqual(66);
+      expect(derivation?.gaps).toEqual([]);
+      const root = proof.applications.find(({ id }) => id === proof.root.app);
+      const boundary = root?.premises.some(({ app }) =>
+        proof.applications.some(({ id, rule }) => id === app && rule === 'section.boundary'),
+      );
+      expect(boundary).toBe(true);
+      expect(proof.applications.some(({ rule }) => rule === 'section.area-homothety')).toBe(true);
+      const capture = captureArgument('section', input, outcome, createArgumentOperation());
+      if (capture.status !== 'ready') throw Error(capture.reason);
+      const stored = JSON.parse(JSON.stringify(capture.intent));
+      expect(stored.selectedRoute).toEqual(outcome.solution.route);
+      const restored = reconstructArgument('section', input, stored, createArgumentOperation());
+      if (restored.status !== 'published') throw Error(restored.reason);
+      expect(restored.solution).toMatchObject({
+        answerTex: outcome.solution.answerTex,
+        route: outcome.solution.route,
+        routeLabel: outcome.solution.routeLabel,
+      });
+      expect(proofSemanticSignature(restored.diagnostics.proof)).toBe(proofSemanticSignature(proof));
+      if (locale === 'ru') {
+        const selectedInput = { ...input, route: outcome.solution.route };
+        const explicitlySelected = captureArgument('section', selectedInput, outcome, createArgumentOperation());
+        if (explicitlySelected.status !== 'ready') throw Error(explicitlySelected.reason);
+        expect(explicitlySelected.intent.route).toEqual(outcome.solution.route);
+        expect(reconstructArgument('section', selectedInput, explicitlySelected.intent, createArgumentOperation()).status).toBe(
+          'published',
+        );
+        const forged = { ...stored, selectedRoute: { kind: 'traces', sections: [['A', 'B', 'C']] } };
+        expect(reconstructArgument('section', input, forged, createArgumentOperation())).toMatchObject({ status: 'invalid' });
+        const changed = libraryInput({ ...task, template: { ...task.template, params: { ...task.template.params, h: '7' } } }).input;
+        expect(reconstructArgument('section', { ...changed, method: 'traces' }, stored, createArgumentOperation()).status).not.toBe(
+          'published',
+        );
+      }
+      for (const step of outcome.solution.steps) {
+        expect(step.cues.length).toBeGreaterThan(0);
+        if (locale === 'en') expect(step.title + (step.note ?? '')).not.toMatch(/[А-Яа-яЁё]/);
+      }
     } finally {
       setAppLocale('ru');
     }

@@ -374,6 +374,7 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
       return tr('по свойству высот равнобедренной трапеции и теореме Пифагора');
     case 'metric.pythagoras':
     case 'metric.pythagoras-leg':
+    case 'inverse.box-edge':
     case 'metric.foot-line-lengths':
     case 'metric.perpendicular-offset-length':
     case 'pyramid.face-apothem':
@@ -458,6 +459,8 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
       return tr('по теореме о прямой, проходящей через точку плоскости параллельно прямой этой плоскости');
     case 'parallel.transitive':
       return tr('по теореме о двух прямых, параллельных третьей');
+    case 'parallel.translation-composition':
+      return tr('по свойству параллельного переноса');
     case 'section.collinear-directions':
     case 'parallel.on-line':
       return tr('по свойству отрезков одной прямой');
@@ -666,6 +669,8 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
       return tr('по свойству медианы равностороннего треугольника');
     case 'angle.equilateral':
       return tr('по свойству равностороннего треугольника');
+    case 'angle.isosceles-apex':
+      return tr('по свойству высоты равнобедренного треугольника и формуле двойного угла');
     case 'angle.right-ratio':
       return tr('через отношение сторон прямоугольного треугольника');
     case 'angle.right-tangent':
@@ -739,6 +744,7 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
       return tr('через умножение объёма целого на отношение объёмов');
     case 'volume.bipyramid-partition':
     case 'volume.bipyramid-sum':
+    case 'volume.bipyramid-common-altitude':
     case 'solid.octahedron-volume':
       return tr('через объёмы пирамид, составляющих бипирамиду');
     case 'volume.box-corners':
@@ -749,8 +755,6 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
       return tr('по формуле объёма призмы');
     case 'inverse.volume-length':
       return tr('по формуле объёма');
-    case 'inverse.box-edge':
-      return tr('по формуле объёма прямоугольного параллелепипеда');
     case 'solid.surface-sum':
       return tr('как сумму площадей граней');
     case 'area.prism-faces':
@@ -769,6 +773,7 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
     case 'regular.hexagon-centre-directions':
       return tr('по свойству правильного шестиугольника');
     case 'regular.parallel-chords':
+    case 'regular.opposite-sides':
     case 'regular.diameter':
     case 'regular.hexagon-diameter':
     case 'regular.diameter-incidence':

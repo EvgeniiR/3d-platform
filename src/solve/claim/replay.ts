@@ -1,5 +1,6 @@
 import { validRuleRevision } from './ruleRevision';
 import { observePhase } from '../observation';
+import { hasGeneralBase } from '../rules/figureCapabilities';
 import {
   checkApplicationHeader,
   checkApplicationIdentity,
@@ -93,6 +94,7 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
     case 'structure.box-centre-frame':
     case 'volume.bipyramid-partition':
     case 'volume.bipyramid-sum':
+    case 'volume.bipyramid-common-altitude':
       return [...binding.equator, ...binding.poles, binding.centre, ...plane(binding.plane)];
     case 'area.prism-faces':
       return [...binding.base, ...binding.top];
@@ -142,7 +144,7 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
     }
     case 'definition.general-base': {
       const figure = snapshot.figure;
-      if (figure?.kind !== 'general-prism' && figure?.kind !== 'general-pyramid') throw new Error('Missing general figure source');
+      if (!hasGeneralBase(figure)) throw new Error('Missing general figure source');
       return figure.base.cycle;
     }
     case 'definition.general-extrusion': {
@@ -207,9 +209,12 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
     case 'volume.ratio-identity':
       return binding.vertices;
     case 'regular.parallel-chords':
+    case 'regular.opposite-sides':
       return [...binding.cycle, ...binding.first, ...binding.second];
     case 'parallel.transitive':
       return [...binding.first, ...binding.via, ...binding.second];
+    case 'parallel.translation-composition':
+      return [...binding.first, ...binding.second];
     case 'measure.ratio-lengths':
     case 'measure.ratio-scale':
       return [...binding.numerator, ...binding.denominator];
@@ -435,6 +440,7 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [binding.point, binding.a, binding.b, binding.foot];
     case 'metric.pythagoras-converse':
     case 'angle.equilateral':
+    case 'angle.isosceles-apex':
     case 'angle.cosine':
     case 'angle.rays-directions':
       return [binding.at, binding.a, binding.b];

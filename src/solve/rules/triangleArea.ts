@@ -1,6 +1,13 @@
 import { holds } from '../claim/truth';
 import { congruentCornerCutObligation } from './congruentCornerCuts';
-import { commonAngleAreas, incrementalMeasures, projectedTriangleAltitudes, projectedVolumeBaseAltitudes } from './incrementalMeasures';
+import {
+  commonAngleAreas,
+  incrementalMeasures,
+  isoscelesAreaAltitudes,
+  projectedTriangleAltitudes,
+  projectedVolumeBaseAltitudes,
+} from './incrementalMeasures';
+import { squarePyramidLateralFace, statedPyramidLateralArea } from './pyramidDimensions';
 import { squareFaceDiagonalArea } from './squareFaceDiagonalArea';
 import { regularShortChordRole } from './regularShortChords';
 import { noncentralDivision } from './equilateralCevians';
@@ -9,11 +16,24 @@ import { structuralIndex } from '../planning/structure';
 import { equilateralTriangle, isoscelesPrismDiagonals } from '../planning/structure/shapes';
 import { triangleAreaBackward } from './backwardMetric';
 import { polygonFans } from '../claim/polygonFans';
+import { planeTriple } from '../claim/planes';
 import { compare, factKey, stableKey } from '../claim/identity';
-import type { BoundRuleView, Claim, ProofSnapshot, RuleBinding, RuleView, Triple } from '../claim/types';
-import { RAD_ONE, radAdd, radEq, radMul, radMulRat, radSign, radSquare, radSub } from '../../math/rad';
+import type {
+  BackwardObligation,
+  BoundRuleView,
+  Claim,
+  ClaimPattern,
+  ProofSnapshot,
+  RuleBinding,
+  RuleView,
+  Square,
+  Triple,
+} from '../claim/types';
+import { authoredDivisionWitnesses } from '../definitions/declarations';
+import { RAD_ONE, radAdd, radEq, radFromRat, radMul, radMulRat, radSign, radSquare, radSub } from '../../math/rad';
 import { rat } from '../../math/rational';
 import { findClaim, line, makeRule, orthogonal, result, sameLine } from './pilotIncidence';
+import type { IncrementalGeometryCursor, IncrementalGeometryView } from './incrementalGeometry';
 
 function length(facts: readonly Claim[], a: string, b: string) {
   return findClaim(facts, 'length-sq', (claim) => sameLine(claim.segment, line(a, b)) && radSign(claim.value) > 0);
@@ -229,6 +249,100 @@ function alternatePrismTriangle(figure: ProofSnapshot['figure'], triangle: Tripl
   );
 }
 
+function isoscelesAreaRow(triangle: Triple, vertex: string, a: string, b: string): BackwardObligation {
+  return {
+    binding: { kind: 'area.isosceles', triangle, vertex },
+    premises: [theoremLength(a, b), theoremLength(vertex, a), theoremLength(vertex, b)],
+    conditions: [],
+  };
+}
+
+const HALF = radFromRat(rat(1n, 2n));
+
+/** An authored midpoint of a square diagonal supplies the right angle between its radii to adjacent vertices. */
+function* squareCentreArea(
+  view: IncrementalGeometryView,
+  triangle: Triple,
+  centre: string,
+  index: ReturnType<typeof structuralIndex>,
+): IncrementalGeometryCursor {
+  if (!triangle.includes(centre)) return;
+  const snapshot = view.snapshot();
+  const divisions = authoredDivisionWitnesses(centre, snapshot.points[centre]);
+  if (!divisions.length) return;
+  const [a, b] = triangle.filter((point) => point !== centre);
+  for (const { cycle, square } of index.structure.rings) {
+    if (!view.spend()) return;
+    if (!square || !cycle.includes(a) || !cycle.includes(b) || Math.abs(cycle.indexOf(a) - cycle.indexOf(b)) % 2 !== 1) continue;
+    const midpoint = divisions.find(
+      (claim) => radEq(claim.t, HALF) && cycle.includes(claim.a) && (cycle.indexOf(claim.a) + 2) % 4 === cycle.indexOf(claim.b),
+    );
+    if (!midpoint) continue;
+    const ring = cycle as Square;
+    const centreClaim = { kind: 'polygon-centre', point: centre, cycle: ring } as const;
+    yield {
+      kind: 'row',
+      obligation: {
+        binding: { kind: 'regular.centre', centre, cycle: ring },
+        premises: [{ kind: 'regular-polygon', cycle: ring }, midpoint],
+        conditions: [],
+      },
+    };
+    yield {
+      kind: 'row',
+      obligation: {
+        binding: { kind: 'square.diagonals', square: ring, centre },
+        premises: [{ kind: 'square', cycle: ring }, centreClaim],
+        conditions: [],
+      },
+    };
+    yield {
+      kind: 'row',
+      obligation: {
+        binding: { kind: 'area.right-triangle', triangle, rightVertex: centre },
+        premises: [orthogonal(line(centre, a), line(centre, b)), theoremLength(centre, a), theoremLength(centre, b)],
+        conditions: [],
+      },
+    };
+  }
+}
+
+/** Prefer an area from right radii or native equal legs before opening an auxiliary altitude. */
+function* nativeDistanceVolumeAreas(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  if (view.context?.method !== 'volume' || view.goal.kind !== 'triangle-area-sq') return;
+  const snapshot = view.snapshot(),
+    triangle = view.goal.triangle;
+  const root = view.requestedGoals?.().find((pattern): pattern is Extract<ClaimPattern, { kind: 'distance-sq' }> => {
+    if (pattern.kind !== 'distance-sq') return false;
+    const base = planeTriple(snapshot, pattern.plane);
+    return !!base && triangle.every((point) => point === pattern.point || base.includes(point));
+  });
+  if (!root) return;
+  if (yield* statedPyramidLateralArea(view, triangle)) return;
+  const lateral = squarePyramidLateralFace(snapshot, root.point, root.plane);
+  if (lateral && triangle.every((point) => lateral.includes(point))) {
+    yield* isoscelesAreaAltitudes(view);
+    return;
+  }
+  const index = structuralIndex(snapshot);
+  yield* squareCentreArea(view, triangle, root.point, index);
+  if (equilateralTriangle(index, triangle)) return;
+  for (const vertex of triangle) {
+    if (!view.spend()) return;
+    const [a, b] = triangle.filter((point) => point !== vertex);
+    const first = line(vertex, a),
+      second = line(vertex, b);
+    if (
+      !index.structure.equalClasses.some(
+        (group) => group.some((side) => sameLine(side, first)) && group.some((side) => sameLine(side, second)),
+      ) ||
+      holds(snapshot, orthogonal(first, second))
+    )
+      continue;
+    yield { kind: 'row', obligation: isoscelesAreaRow(triangle, vertex, a, b) };
+  }
+}
+
 /** The median in an isosceles triangle gives the altitude; its midpoint need not be a new named object. */
 export const areaIsosceles = makeRule({
   id: 'area.isosceles',
@@ -239,6 +353,7 @@ export const areaIsosceles = makeRule({
   backwardKinds: ['triangle-area-sq'],
   theorem: {
     backwardEarly: true,
+    inverse: nativeDistanceVolumeAreas,
     outputKinds: ['triangle-area-sq'],
     outputs: ({ triangle }) => [{ kind: 'triangle-area-sq', triangle }],
     dependencies: ({ triangle }) => ({ points: triangle, planes: [] }),
@@ -248,17 +363,33 @@ export const areaIsosceles = makeRule({
     const triangle = view.goal.triangle;
     const sharedChords = alternatePrismTriangle(view.snapshot.figure, triangle);
     const index = structuralIndex(view.snapshot);
+    const distance = view.requestedGoals?.().find(
+      (root) => root.kind === 'distance-to-line-sq' && triangle.includes(root.point) && root.line.every((point) => triangle.includes(point)),
+    );
     for (const vertex of triangle) {
       if (!view.spend()) return;
       const [a, b] = triangle.filter((point) => point !== vertex);
       const cut = noncentralDivision(view.snapshot, vertex);
       const sharedCevians = cut && [a, b].every((apex) => equilateralTriangle(index, [cut.a, cut.b, apex]));
       const sharedLegs = sharedChords && holds(view.snapshot, { kind: 'equal-length', first: [vertex, a], second: [vertex, b] });
+      const prismDiagonals = isoscelesPrismDiagonals(index, vertex, [a, b]);
+      if (prismDiagonals && distance?.kind === 'distance-to-line-sq' && distance.line.includes(vertex)) {
+        // Congruence gives the equality while the target diagonal serves both area and altitude.
+        yield {
+          binding: { kind: 'area.isosceles', triangle, vertex },
+          premises: [
+            theoremLength(a, b),
+            theoremLength(...distance.line),
+            { kind: 'equal-length', first: [vertex, a], second: [vertex, b] },
+          ],
+          conditions: [],
+        };
+      }
       // One shared calculation justifies offering this reduction before the usual altitude search.
       if (
         !sharedCevians &&
         !sharedLegs &&
-        !isoscelesPrismDiagonals(index, vertex, [a, b]) &&
+        !prismDiagonals &&
         (holds(view.snapshot, { kind: 'equal-length', first: [a, b], second: [vertex, a] }) ||
           !congruentCornerCutObligation(
             view.snapshot,
@@ -270,11 +401,7 @@ export const areaIsosceles = makeRule({
           ))
       )
         continue;
-      yield {
-        binding: { kind: 'area.isosceles', triangle, vertex },
-        premises: [theoremLength(a, b), theoremLength(vertex, a), theoremLength(vertex, b)],
-        conditions: [],
-      };
+      yield isoscelesAreaRow(triangle, vertex, a, b);
     }
   },
   *bindings() {},
@@ -284,7 +411,13 @@ export const areaIsosceles = makeRule({
     const base = length(facts, a, b),
       first = length(facts, vertex, a),
       second = length(facts, vertex, b);
-    return base && first && second && radEq(first.value, second.value) ? [base, first, second] : null;
+    if (!base) return null;
+    if (first && second) return radEq(first.value, second.value) ? [base, first, second] : null;
+    const leg = first ?? second;
+    if (!leg) return null;
+    const equal = factKey({ kind: 'equal-length', first: [vertex, a], second: [vertex, b] });
+    const equality = findClaim(facts, 'equal-length', (claim) => factKey(claim) === equal);
+    return equality ? [base, leg, equality] : null;
   },
   conclude(_snapshot, { triangle }, [base, leg]) {
     if (base.kind !== 'length-sq' || leg.kind !== 'length-sq') return null;

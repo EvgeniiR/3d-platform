@@ -1,4 +1,4 @@
-/** One search-local append index; captures never share mutable buckets with later generations. */
+/** Immutable fact slices for comparing indexed theorem selectors with their ordinary scans. */
 import { factShape } from './factShape';
 import { compare, factKey, immutable, stableKey } from './identity';
 import type { FactEntry, FactRevision, ProposalWorkPhase } from './types';

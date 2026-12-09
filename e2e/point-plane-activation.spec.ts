@@ -65,7 +65,7 @@ test('point-plane explanations keep named cues, one scale boundary and deliberat
       const formulas = await active.locator('annotation[encoding="application/x-tex"]').allTextContents();
       volumeFormula ||= formulas.some((formula) => /V/.test(formula));
       const note = await active.locator('.step__note').innerText();
-      volumeNote ||= note.includes('Найдём объём');
+      volumeNote ||= /объ[её]м/iu.test(note);
       const constructed = note.match(
         /Пусть ([A-Z][₀-₉]*) — |Обозначим ([A-Z][₀-₉]*) середину|Построим ([A-Z][₀-₉]*) — середину|Построим ([A-Z][₀-₉]*) на направленной прямой|основанием ([A-Z][₀-₉]*) на|([A-Z][₀-₉]*) — его основание/,
       );

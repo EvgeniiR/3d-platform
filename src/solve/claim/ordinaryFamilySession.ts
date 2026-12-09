@@ -14,6 +14,7 @@ import type { OrdinarySessionRequest } from './ordinaryFamilyTypes';
 import { factShape } from './factShape';
 import { ordinarySourceChecks } from '../rules/ordinarySourceChecks';
 import { ordinaryDiscovery } from '../planning/ordinaryDiscovery';
+import { observePhase } from '../observation';
 
 /** The session variant that runs the focused order of `createIncrementalSearch`. */
 export const FOCUSED_VARIANT = 'focused';
@@ -33,13 +34,12 @@ function seedWorkspace(
     const premises = edge.premises.map((fact) => held.get(fact));
     if (!kept.has(edge.rule) || premises.some((fact) => fact === undefined)) continue;
     try {
-      if (!workspace.intern(edge.binding, premises as number[], undefined, { facts: limits.facts, applications: limits.applications }))
-        continue;
+      if (!workspace.intern(edge.binding, premises as number[], { facts: limits.facts, applications: limits.applications })) continue;
     } catch {
       return true; // The store is full: the rival starts from what fits.
     }
     for (const output of edge.outputs) {
-      const fact = workspace.fact(factKey(from.facts[output]));
+      const fact = workspace.fact(factKey(from.factAt(output)));
       if (fact !== undefined) held.set(output, fact);
     }
   }
@@ -91,16 +91,16 @@ export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
   const roots = () => {
     for (const fact of agenda.roots()) acceptedRoots.add(fact);
     if (options.acceptsRoot)
-      while (inspectedRoots < workspace.facts.length) {
+      while (inspectedRoots < workspace.factCount) {
         const fact = inspectedRoots++;
-        if (options.acceptsRoot(workspace.facts[fact])) acceptedRoots.add(fact);
+        if (options.acceptsRoot(workspace.factAt(fact))) acceptedRoots.add(fact);
       }
     return [...acceptedRoots];
   };
   const rootRules = task.rootRules && new Set(task.rootRules);
   if (rootRules && !rootRules.size) throw Error('An ordinary root rule restriction cannot be empty');
   const extraction = createLiveInferenceExtraction(workspace, roots, {
-    rootInference: rootRules ? (edge) => rootRules.has(workspace.edges[edge.id].binding.kind) : undefined,
+    rootInference: rootRules ? (edge) => rootRules.has(workspace.edgeAt(edge.id).binding.kind) : undefined,
     depth: limits.depth,
     alternatives: { footprints: Math.max(1, limits.alternatives), supports: Math.max(2, limits.alternatives) },
     // Retention is a fixed profile of this owner; widening work does not restore discarded alternatives or enlarge memory.
@@ -116,10 +116,10 @@ export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
   const requestedRoots = new Set((task.goals ?? (task.goal ? [task.goal] : [])).map(factShape));
   const updateRoots = () => {
     if (!options.rootGoals) return;
-    while (rootCursor < workspace.facts.length || pendingRootAt < pendingRootGoals.length) {
+    while (rootCursor < workspace.factCount || pendingRootAt < pendingRootGoals.length) {
       if (pendingRootAt >= pendingRootGoals.length) {
         let exhausted = false;
-        pendingRootGoals = options.rootGoals(workspace.snapshot, [workspace.facts[rootCursor]], () => {
+        pendingRootGoals = options.rootGoals(workspace.snapshot, [workspace.factAt(rootCursor)], () => {
           const spent = agenda.spendSourceWork();
           if (!spent) exhausted = true;
           return spent;
@@ -150,11 +150,7 @@ export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
     revision = 0,
     extractionClosed = false,
     retentionReached = limits.goals === 0,
-    observedEdges = workspace.edges.length;
-  const lifecycle = () => {
-    const state = agenda.state();
-    return state === 'bounded' ? ('bounded' as const) : state === 'running' ? ('running' as const) : ('closed' as const);
-  };
+    observedEdges = workspace.edgeCount;
   const diagnostics = () => {
     const search = agenda.diagnostics(),
       extracted = extraction.diagnostics();
@@ -171,7 +167,7 @@ export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
       storage: workspace.statistics(),
       supports: supports.length,
       rootInspections: inspectedRoots,
-      state: lifecycle(),
+      state: search.state,
     });
   };
   /** The counters a slice loop compares and stops on; `diagnostics` copies every goal, row and acquisition. */
@@ -181,13 +177,17 @@ export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
     return {
       work: search.work + extracted.work,
       agendaWork: search.work,
+      checkedTuples: search.checkedTuples,
       extractionWork: extracted.work,
       revision,
+      retentionReached,
       toolHolds: search.held,
       extraction: extracted.status,
-      state: lifecycle(),
+      state: search.state,
     };
   };
+  const agendaStep = () => agenda.step(1);
+  const extractionStep = () => extraction.step(1);
   const session = Object.freeze({
     id,
     source,
@@ -201,6 +201,9 @@ export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
     },
     get revision() {
       return revision;
+    },
+    get cancelled() {
+      return cancelled;
     },
     diagnostics,
     progress,
@@ -253,49 +256,50 @@ export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
     advance(supply = 64) {
       if (!Number.isSafeInteger(supply) || supply < 1) throw Error('Invalid ordinary-family supply');
       if (cancelled || retentionReached) return progress();
-      if (workspace.edges.length !== observedEdges) {
+      if (workspace.edgeCount !== observedEdges) {
         if (extractionClosed) {
           extraction.reopen();
           extractionClosed = false;
         }
-        extraction.notifyGrowth();
-        observedEdges = workspace.edges.length;
+        observePhase('proof-extraction', extraction.notifyGrowth);
+        observedEdges = workspace.edgeCount;
         updateRoots();
         revision++;
       }
       for (let at = 0; at < supply; at++) {
-        const previous = workspace.edges.length;
-        const grounding = { state: agenda.state() };
+        const previous = workspace.edgeCount;
+        const grounding = agenda.state();
         phase = !phase;
         const finishingFirst =
           !supports.length &&
           roots().some(
-            (fact) => !rootRules || workspace.producers(fact).some((producer) => rootRules.has(workspace.edges[producer.inference].rule)),
+            (fact) => !rootRules || workspace.producers(fact).some((producer) => rootRules.has(workspace.edgeAt(producer.inference).rule)),
           );
         // A first trace has priority, but later checked edges can repair an ineligible or over-deep support.
-        if (phase && grounding.state === 'running' && (!finishingFirst || ++firstTraceTurns % 8 === 0)) agenda.step(1);
+        if (phase && grounding === 'running' && (!finishingFirst || ++firstTraceTurns % 8 === 0))
+          observePhase('agenda-scheduling', agendaStep);
         else {
-          const next = extraction.advance(1);
-          if (next.support) {
-            supports.push(next.support);
+          const support = observePhase('proof-extraction', extractionStep);
+          if (support) {
+            supports.push(support);
             supportView = Object.freeze([...supports]);
             revision++;
           }
         }
         updateRoots();
-        if (workspace.edges.length !== previous) {
-          extraction.notifyGrowth();
-          observedEdges = workspace.edges.length;
+        if (workspace.edgeCount !== previous) {
+          observePhase('proof-extraction', extraction.notifyGrowth);
+          observedEdges = workspace.edgeCount;
           revision++;
         }
         turns++;
-        const current = { state: agenda.state() };
-        if (current.state !== 'running' && !extractionClosed) {
+        const current = agenda.state();
+        if (current !== 'running' && !extractionClosed) {
           extractionClosed = true;
           extraction.close();
         }
         const extractionState = extraction.progress().status;
-        if ((current.state !== 'running' && extractionState === 'exhausted') || extractionState === 'resource') break;
+        if ((current !== 'running' && extractionState === 'exhausted') || extractionState === 'resource') break;
         if (supports.length >= limits.goals) {
           retentionReached = true;
           break;
@@ -372,7 +376,7 @@ export function ordinaryFamilySession(options: OrdinarySessionRequest): Ordinary
   const known = sessions.get(key);
   if (
     known &&
-    !known.session.diagnostics().cancelled &&
+    !known.session.cancelled &&
     known.session.workspace.matches(known.session.workspace.snapshot, task.context, options.rules, options.authority) &&
     known.discovery === options.discovery &&
     known.rootGoals === options.rootGoals &&

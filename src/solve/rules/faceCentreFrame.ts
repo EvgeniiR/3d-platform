@@ -86,7 +86,8 @@ export function centreFrameOutputs(snapshot: ProofSnapshot, b: CentreFrame): rea
 export function faceCentreBodyOutputs(snapshot: ProofSnapshot, binding: RuleBinding): readonly ClaimPattern[] {
   if (binding.kind === 'structure.box-centre-frame') return centreFrameOutputs(snapshot, binding);
   if (binding.kind === 'volume.bipyramid-partition') return [{ ...binding, kind: 'bipyramid-partition' }];
-  if (binding.kind === 'volume.bipyramid-sum') return [{ kind: 'polyhedron-volume-sq', vertices: [...binding.equator, ...binding.poles] }];
+  if (binding.kind === 'volume.bipyramid-sum' || binding.kind === 'volume.bipyramid-common-altitude')
+    return [{ kind: 'polyhedron-volume-sq', vertices: [...binding.equator, ...binding.poles] }];
   return [];
 }
 export function* faceCentreBodyObligations(
@@ -111,6 +112,16 @@ export function* faceCentreBodyObligations(
         ...binding.poles.map((pole): Claim => ({ kind: 'line-perp-plane', line: [pole, binding.centre], plane: binding.plane })),
         { kind: 'division', point: binding.centre, a: binding.equator[0], b: binding.equator[2], t: half },
         { kind: 'division', point: binding.centre, a: binding.equator[1], b: binding.equator[3], t: half },
+      ],
+      conditions: [],
+    };
+  } else if (binding.kind === 'volume.bipyramid-common-altitude') {
+    yield {
+      binding,
+      premises: [
+        { ...binding, kind: 'bipyramid-partition' },
+        { kind: 'polygon-area-sq', cycle: binding.equator },
+        { kind: 'length-sq', segment: binding.poles },
       ],
       conditions: [],
     };

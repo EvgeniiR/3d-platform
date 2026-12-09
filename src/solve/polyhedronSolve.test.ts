@@ -692,7 +692,9 @@ describe('the argument of the kind', () => {
         expect(new Set(ids).size, where).toBe(ids.length);
         if (solved.kind.top.length) {
           expect(ids, where).toContain('prism-supporting-planes');
-          expect(ids, where).toContain('prism-base-order-1');
+          if (body.code === 'right-prism' && body.n === 3)
+            expect(ids, where).toEqual(['prism-supporting-planes', 'kind-facts']);
+          else expect(ids, where).toContain('prism-base-order-1');
         } else {
           expect(ids, where).toEqual(['hull-faces', 'kind-facts']);
         }
@@ -710,6 +712,53 @@ describe('the argument of the kind', () => {
         expect(solved.answerTex, where).not.toBe('');
       }
     }
+  });
+
+  it('classifies a right triangular prism in four steps with the translation and unequal sides shown', () => {
+    const scene = withPolyhedron(templateScene('box', { a: '4', b: '3', c: '5' }), ['A', 'B', 'D', 'A1', 'B1', 'D1']);
+    const input = inputFor(scene, 'polyhedron-kind', scene.polyhedra[0].id);
+    try {
+      for (const locale of ['ru', 'en'] as const) {
+        setAppLocale(locale);
+        const outcome = solve('polyhedron-kind', { ...input, method: 'coordinate' });
+        if (!outcome.ok) throw Error(outcome.error);
+        const { steps, answerTex, answerText } = outcome.solution;
+        expect(steps).toHaveLength(4);
+        const [support, classification] = steps.slice(-2);
+        expect(support.lines).toContain('\\vec t=\\overrightarrow{AA_{1}}=\\left(0;\\ 0;\\ 5\\right)');
+        expect(support.lines).toContain('\\overrightarrow{BB_{1}}=\\left(0;\\ 0;\\ 5\\right)');
+        expect(support.lines).toContain('\\overrightarrow{DD_{1}}=\\left(0;\\ 0;\\ 5\\right)');
+        expect(support.lines).toContain('L(X)=0,\\quad X\\in\\{A,B,D\\}');
+        expect(support.lines).toContain('L(X+\\vec t)=L(X)+L(\\vec t)=5');
+        expect(support.note!.length).toBeLessThanOrEqual(NOTE_BUDGET);
+        expect(classification.lines).toEqual([
+          '\\vec t\\times\\vec n=\\vec 0',
+          'AB^2=4^2+0^2+0^2=16',
+          'BD^2=\\left(-4\\right)^2+3^2+0^2=25',
+        ]);
+        expect(classification.note!.length).toBeLessThanOrEqual(NOTE_BUDGET);
+        expect(answerTex).toContain('AB^2\\ne BD^2');
+        expect(answerText).toContain(locale === 'ru' ? 'прямая треугольная призма' : 'right triangular prism');
+      }
+    } finally {
+      setAppLocale('ru');
+    }
+  });
+
+  it('finds an unequal side when a tilted triangular base starts with two equal sides', () => {
+    const base = [v3int(1, -2, 3), v3int(1, 1, 7), v3int(6, 1, 7)];
+    const points = [...base, ...base.map((point) => vAdd(point, v3int(0, 4, -3)))];
+    const { faces, labels } = asPolyhedron(points);
+    const solved = polyhedronKindSteps(points, faces, labels, '');
+    expect(solved.kind.code).toBe('right-prism');
+    expect(solved.steps).toHaveLength(2);
+    expect(solved.steps[0].lines).toContain('L(X+\\vec t)=L(X)+L(\\vec t)=8');
+    expect(solved.steps[1].lines).toEqual([
+      '\\vec t\\times\\vec n=\\vec 0',
+      'P_{1}P_{2}^2=0^2+3^2+4^2=25',
+      'P_{3}P_{1}^2=\\left(-5\\right)^2+\\left(-3\\right)^2+\\left(-4\\right)^2=50',
+    ]);
+    expect(solved.answerTex).toContain('P_{1}P_{2}^2\\ne P_{3}P_{1}^2');
   });
 
   it('establishes the translated supporting bases of a tilted prism and refutes regularity with unequal sides', () => {

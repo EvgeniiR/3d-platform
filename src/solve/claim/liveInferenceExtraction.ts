@@ -1,5 +1,5 @@
 /** Demand-tabled concrete extraction from an append-only packed inference graph. */
-import { isOwnedInferenceWorkspace } from './inferenceWorkspace';
+import { ownedInferenceEdgeReader } from './inferenceWorkspace';
 import { isImmutableData } from './identity';
 import type { InferenceEdge, InferenceGraph, InferenceSupport, InferenceSupportRef } from './inferenceExtraction';
 import { createSupportInterner, supportInterningStats, type SupportInterningLimits } from './inferenceSupportInterner';
@@ -101,7 +101,7 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
   for (const value of Object.values(diversity))
     if (!Number.isSafeInteger(value) || value < 1) throw Error('Invalid extraction diversity bound');
   const namespace = graph.namespace;
-  const owned = isOwnedInferenceWorkspace(graph);
+  const owned = ownedInferenceEdgeReader(graph);
   const ownedEdges = owned ? Object.getOwnPropertyDescriptor(graph, 'edges') : undefined;
   if (!isImmutableData(namespace)) throw Error('Live extraction requires an owned graph namespace');
   const limits = Object.freeze({ ...LIVE_EXTRACTION_LIMITS, ...options.limits });
@@ -263,7 +263,8 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
   };
   const indexed = new Set<number>();
   interface Synchronization {
-    readonly current: readonly InferenceEdge[];
+    readonly external: readonly InferenceEdge[] | undefined;
+    readonly end: number;
     readonly roots: readonly number[];
     readonly open: boolean;
     phase: 'owner' | 'prefix' | 'growth' | 'heights' | 'roots';
@@ -271,19 +272,23 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
     root: number;
   }
   let synchronization: Synchronization | undefined;
+  const capture = (): Synchronization => {
+    const external = owned ? undefined : graph.edges;
+    return {
+      external,
+      end: owned ? owned.count() : external!.length,
+      roots: [...roots()],
+      open: !closed,
+      phase: 'owner',
+      prefix: 0,
+      root: 0,
+    };
+  };
   const synchronize = () => {
-    if (!synchronization)
-      synchronization = {
-        current: graph.edges,
-        roots: [...roots()],
-        open: !closed,
-        phase: 'owner',
-        prefix: 0,
-        root: 0,
-      };
+    synchronization ??= capture();
     while (synchronization) {
       const sync: Synchronization = synchronization;
-      if (graph.namespace !== namespace || sync.current.length < edges.length) throw Error('Live inference graph identity changed');
+      if (graph.namespace !== namespace || sync.end < edges.length) throw Error('Live inference graph identity changed');
       // Each source-validation phase retains its exact position when work stops.
       if (sync.phase === 'owner') {
         if (owned) {
@@ -304,19 +309,19 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
         sync.phase = 'prefix';
       }
       if (sync.phase === 'prefix') {
-        if (!owned && lastEdges !== sync.current)
+        if (sync.external && (lastEdges !== sync.external || !Object.isFrozen(sync.external)))
           while (sync.prefix < edges.length) {
             if (!spend()) return;
             prefixChecks++;
             const at = sync.prefix++;
-            if (sync.current[at] !== edges[at]) throw Error('Live inference graph prefix changed');
+            if (sync.external[at] !== edges[at]) throw Error('Live inference graph prefix changed');
           }
         sync.phase = 'growth';
       }
       if (sync.phase === 'growth') {
-        while (edges.length < sync.current.length) {
+        while (edges.length < sync.end) {
           if (!spend()) return;
-          const edge = sync.current[edges.length];
+          const edge = owned ? owned.at(edges.length) : sync.external![edges.length];
           if (
             !isImmutableData(edge) ||
             edge.id !== edges.length ||
@@ -380,11 +385,12 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
           for (const answer of selected.answers) pendingRoots.push(answer.ref);
           sync.root++;
         }
-        lastEdges = sync.current;
+        lastEdges = sync.external;
         synchronization = undefined;
         // Growth announced while a phase was suspended must be authenticated before using its rows.
-        if (graph.edges !== lastEdges || roots().some((fact) => !indexed.has(fact)))
-          synchronization = { current: graph.edges, roots: [...roots()], open: !closed, phase: 'owner', prefix: 0, root: 0 };
+        const latest = owned ? undefined : graph.edges;
+        const grew = owned ? owned.count() !== sync.end : latest !== lastEdges || latest!.length !== sync.end;
+        if (grew || roots().some((fact) => !indexed.has(fact))) synchronization = capture();
       }
     }
   };
@@ -581,6 +587,52 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
       alternativesExcluded,
       supportInterning: Object.freeze({ ...interning }),
     });
+  const step = (supply: number): InferenceSupportRef | undefined => {
+    if (!Number.isSafeInteger(supply) || supply < 1 || supply > 1_000_000) throw Error('Invalid live extraction supply');
+    if (synchronization && !caps.size) synchronize();
+    for (let at = 0; at < supply && !caps.size; at++) {
+      const root = pendingRoots.shift();
+      if (root) {
+        const slots = emitted.get(root.node);
+        if (slots?.has(root.output)) continue;
+        const next = slots ?? new Set<number>();
+        next.add(root.output);
+        emitted.set(root.node, next);
+        emissions++;
+        return root;
+      }
+      if (advanceFirst()) continue;
+      if (activeQuery) {
+        if (openProducer(activeQuery)) activeQuery = undefined;
+        continue;
+      }
+      if (!jobs.size && !deferredQueries.size) break;
+      // Pay before selecting/dequeuing a job, so a work boundary cannot drop it.
+      if (!spend()) break;
+      // Finite alternatives rotate even while productive child work remains. Their
+      // lazy admission avoids eagerly unfolding every deep sibling before one root.
+      if (deferredQueries.size && (!jobs.size || fairDispatches >= 32)) {
+        const next = deferredQueries.keys().next().value!;
+        deferredQueries.delete(next);
+        enqueueQuery(next);
+        fairDispatches = 0;
+      }
+      fairDispatches++;
+      const prioritized = urgent.size > 0 && urgentTurns < 3;
+      const key = prioritized ? urgent.values().next().value : jobs.keys().next().value;
+      if (!key) break;
+      urgent.delete(key);
+      urgentTurns = prioritized ? urgentTurns + 1 : 0;
+      const job = jobs.get(key)!;
+      jobs.delete(key);
+      if (job.kind === 'query') {
+        deferredQueries.delete(job.query);
+        activeQuery = job.query;
+        if (openProducer(activeQuery)) activeQuery = undefined;
+      } else advanceBatch(job.arm);
+    }
+    return undefined;
+  };
   synchronize();
   return Object.freeze({
     /** Increase cumulative extraction work without replacing any cursor or refunding spent work. */
@@ -603,10 +655,7 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
       closed = false;
       synchronize();
     },
-    notifyGrowth() {
-      synchronize();
-      return { status: status(), stats: diagnostics() };
-    },
+    notifyGrowth: synchronize,
     close() {
       synchronize();
       closed = true;
@@ -622,55 +671,11 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
       synchronize();
       return { status: status(), stats: diagnostics() };
     },
-    advance(supply = 64): {
-      readonly support?: InferenceSupportRef;
-      readonly status: LiveExtractionStatus;
-      readonly stats: LiveExtractionStats;
-    } {
-      if (!Number.isSafeInteger(supply) || supply < 1 || supply > 1_000_000) throw Error('Invalid live extraction supply');
-      if (synchronization && !caps.size) synchronize();
-      for (let at = 0; at < supply && !caps.size; at++) {
-        const root = pendingRoots.shift();
-        if (root) {
-          const slots = emitted.get(root.node);
-          if (slots?.has(root.output)) continue;
-          const next = slots ?? new Set<number>();
-          next.add(root.output);
-          emitted.set(root.node, next);
-          emissions++;
-          return { support: root, status: status(), stats: diagnostics() };
-        }
-        if (advanceFirst()) continue;
-        if (activeQuery) {
-          if (openProducer(activeQuery)) activeQuery = undefined;
-          continue;
-        }
-        if (!jobs.size && !deferredQueries.size) break;
-        // Pay before selecting/dequeuing a job, so a work boundary cannot drop it.
-        if (!spend()) break;
-        // Finite alternatives rotate even while productive child work remains. Their
-        // lazy admission avoids eagerly unfolding every deep sibling before one root.
-        if (deferredQueries.size && (!jobs.size || fairDispatches >= 32)) {
-          const next = deferredQueries.keys().next().value!;
-          deferredQueries.delete(next);
-          enqueueQuery(next);
-          fairDispatches = 0;
-        }
-        fairDispatches++;
-        const prioritized = urgent.size > 0 && urgentTurns < 3;
-        const key = prioritized ? urgent.values().next().value : jobs.keys().next().value;
-        if (!key) break;
-        urgent.delete(key);
-        urgentTurns = prioritized ? urgentTurns + 1 : 0;
-        const job = jobs.get(key)!;
-        jobs.delete(key);
-        if (job.kind === 'query') {
-          deferredQueries.delete(job.query);
-          activeQuery = job.query;
-          if (openProducer(activeQuery)) activeQuery = undefined;
-        } else advanceBatch(job.arm);
-      }
-      return { status: status(), stats: diagnostics() };
+    /** Advance one slice and return only an emitted support; scheduling does not need a diagnostic snapshot. */
+    step,
+    advance(supply = 64) {
+      const support = step(supply);
+      return { ...(support ? { support } : {}), status: status(), stats: diagnostics() };
     },
     diagnostics: () => ({ status: status(), stats: diagnostics() }),
     /** The status and the cumulative work alone: a session reads them after every turn, where the full counters would be copied each time. */

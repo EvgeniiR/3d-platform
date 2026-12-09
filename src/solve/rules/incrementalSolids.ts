@@ -15,6 +15,7 @@ import {
   solidVolumeObligations,
 } from './solidObligations';
 import { acquireMeasureVirtualPoint } from './incrementalMeasures';
+import { octahedronAxesPremises } from './nativeSolidProperties';
 import { regularFanCovers } from './polygonMetricProposals';
 
 const HALF = parseExact('1/2');
@@ -172,13 +173,8 @@ function* octahedralAxes(view: IncrementalGeometryView): IncrementalGeometryCurs
     const point = yield* centre(view, cycle);
     if (!point) continue;
     const poles = figureVertices(figure).filter((id) => !cycle.includes(id)) as unknown as LineRef;
-    yield row({ kind: 'octahedron.central-axes', equator: cycle, poles, centre: point, plane }, [
-      { kind: 'square', cycle },
-      { kind: 'square', cycle: [poles[0], cycle[0], poles[1], cycle[2]] },
-      { kind: 'square', cycle: [poles[0], cycle[1], poles[1], cycle[3]] },
-      { kind: 'division', point, a: cycle[0], b: cycle[2], t: HALF },
-      ...cycle.map((id) => member(id, plane)),
-    ]);
+    const binding = { kind: 'octahedron.central-axes', equator: cycle, poles, centre: point, plane } as const;
+    yield row(binding, octahedronAxesPremises(binding, { kind: 'division', point, a: cycle[0], b: cycle[2], t: HALF }));
   }
 }
 

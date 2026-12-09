@@ -150,6 +150,9 @@ export function sameDefinition(first: PointDefinition, second: PointDefinition):
 export function definitionWitnesses(point: string, definition: PointDefinition): readonly Claim[] {
   return declarationPackage(definition).witnesses(point, definition);
 }
+export function authoredDivisionWitnesses(point: string, record: PointRecord | undefined): readonly Extract<Claim, { kind: 'division' }>[] {
+  return record?.origin === 'given' ? definitionWitnesses(point, record.definition).filter((claim) => claim.kind === 'division') : [];
+}
 export function definitionPlanes(definition: PointDefinition): Readonly<Record<string, PlaneRecord>> {
   return definition.kind === 'foot-plane' || definition.kind === 'parallel-plane-intersection'
     ? { [planeId(definition.plane)]: { triple: definition.plane } }

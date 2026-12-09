@@ -1,4 +1,4 @@
-/** Atomic lowering of freshly checked concrete fragments into ordinary inference supports. */
+/** Fixture admission of freshly checked concrete fragments into ordinary inference supports. */
 import {
   createCheckedFragmentScope,
   compatibleFragmentSnapshot,
@@ -8,7 +8,7 @@ import {
   type FragmentRebinding,
   type CheckedFragmentScopeInput,
   type CheckedFragmentView,
-} from './checkedFragments';
+} from './checkedFragments.testSupport';
 import { factKey, immutable, stableKey } from './identity';
 import { createInferenceWorkspace, isOwnedInferenceWorkspace, type InferenceWorkspace } from './inferenceWorkspace';
 import type { InferenceSupportRef } from './inferenceExtraction';
@@ -42,7 +42,7 @@ const preparedContinuations = new WeakMap<
   }
 >();
 
-/** Checks immutable theorem data before a family enrolls its effective construction snapshot. No workspace is retained. */
+/** Check immutable theorem data independently of any test workspace that later receives it. */
 export function prepareCheckedContinuation(
   input: CheckedFragmentScopeInput,
   data: readonly CheckedFragmentData[],
@@ -85,10 +85,7 @@ export type CheckedFragmentWorkspaceResult =
     }
   | { readonly ok: false; readonly error: string; readonly kind: 'invalid' | 'inconclusive'; readonly stats: AcyclicProgramReplayStats };
 
-/**
- * The borrowed workspace never changes. A different compatible construction namespace is returned explicitly;
- * its caller must enroll that snapshot with the family before using it for completed-task publication.
- */
+/** Preserve the borrowed workspace and return the checked construction namespace explicitly to the fixture. */
 export function prepareCheckedFragmentWorkspace(
   borrowed: InferenceWorkspace,
   data: readonly CheckedFragmentData[],
@@ -109,7 +106,7 @@ export function prepareCheckedFragmentWorkspace(
   return prepared.ok ? lowerCheckedContinuation(borrowed, prepared.continuation, authority, limits) : prepared;
 }
 
-/** Lower an issued immutable forest once the plan becomes active; borrowed indexes remain untouched. */
+/** Lower an issued immutable forest while leaving the borrowed workspace indexes untouched. */
 export function lowerCheckedContinuation(
   borrowed: InferenceWorkspace,
   continuation: PreparedCheckedContinuation,
@@ -184,7 +181,6 @@ export function lowerCheckedContinuation(
       const found = workspace.intern(
         app.binding,
         app.premises.map((ref) => workspace.fact(ref.fact)!),
-        undefined,
         limits,
       );
       if (!found) throw Error('Unregistered imported fragment inference');

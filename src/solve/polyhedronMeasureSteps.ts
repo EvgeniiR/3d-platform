@@ -1,5 +1,5 @@
 import { CoordinateOperations } from './coordinateOperations';
-import { coordinateBipyramidVolume, coordinatePolygonBipyramidVolume } from './coordinateBipyramidVolume';
+import { coordinateBipyramidVolume, coordinateBoxFaceCentreVolume, coordinatePolygonBipyramidVolume } from './coordinateBipyramidVolume';
 import { coordinatePrismDivisionVolume } from './coordinatePrismDivisionVolume';
 import { coordinateRoundTetrahedron } from './coordinateRoundTetrahedron';
 import { coordinateRoundVolume } from './coordinateRoundVolume';
@@ -972,6 +972,8 @@ export function solvePolyhedronMeasure(
   }
   const routed = liftedVolume();
   if (routed) return answer(routed);
+  const faceCentres = sourcePoints && coordinateBoxFaceCentreVolume(input, points, indexed, measures.volume);
+  if (faceCentres) return answer(faceCentres);
   const bipyramid =
     sourcePoints !== null &&
     (directHull || kind.code === 'regular-octahedron') &&

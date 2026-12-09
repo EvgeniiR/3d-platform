@@ -6,6 +6,7 @@ import type { ProofSnapshot } from '../claim/types';
 import type { RouteCode } from '../routes';
 import type { IncrementalSourceCursor } from '../rules/incrementalGeometry';
 import type { PreparedSectionSource } from './prepare';
+import { allowsClippedHexagonProjection } from './sectionLimits';
 import { sourceTraceSectionBoundaryCursor } from './sourceTraceSectionStrategies';
 import type { SectionBoundaryProposal } from './types';
 
@@ -14,6 +15,7 @@ const progressBySource = new WeakMap<ProofSnapshot, Progress>();
 type BoundaryGoal = 'boundary' | 'area' | 'construction';
 function* acquireBoundaries(
   view: Parameters<OrdinaryDiscoveryProducer['acquire']>[0],
+  source: PreparedSectionSource,
   goal: BoundaryGoal,
   route?: RouteCode,
 ): IncrementalSourceCursor {
@@ -29,11 +31,21 @@ function* acquireBoundaries(
       return rule && ruleAllowed(rule, view.context!);
     });
   const reflection = view.rules?.find(({ id }) => id === 'section.pyramid-reflected-cut');
+  const traceAreaRule =
+    goal === 'area' && view.context.method === 'traces'
+      ? (id: string) => view.rules?.some((rule) => rule.id === id && ruleAllowed(rule, view.context!)) === true
+      : undefined;
   const cursor = sourceTraceSectionBoundaryCursor(
     { base: view.source, context: view.context, question: view.source.section },
     {
       spend: view.spend,
       homotheticBase: goal === 'area' ? supports : undefined,
+      homotheticReference: goal === 'area' && view.context.method === 'traces' ? supports : undefined,
+      traceAreaRule,
+      clippedHexagonProjection:
+        allowsClippedHexagonProjection(source) &&
+        traceAreaRule !== undefined &&
+        ['section.area-projection', 'section.area-corner-cuts', 'section.area-rectangle'].every(traceAreaRule),
       hexagonalPrismMidlevel:
         goal === 'area' && view.context.method === 'traces' && view.rules?.some(({ id }) => id === 'section.hexagonal-prism-midlevel')
           ? supports
@@ -46,7 +58,8 @@ function* acquireBoundaries(
       centralDiagonal: goal === 'area' ? supports : undefined,
       rightTriangle: goal === 'area' && view.context.method === 'traces',
       cornerCutAltitude:
-        goal === 'area' && view.context.method === 'traces' &&
+        goal === 'area' &&
+        view.context.method === 'traces' &&
         ['perpendicular.three', 'metric.right-triangle-altitude', 'area.base-altitude'].every((id) =>
           view.rules?.some((rule) => rule.id === id && ruleAllowed(rule, view.context!)),
         ),
@@ -67,13 +80,13 @@ function* acquireBoundaries(
         ),
       parallelBaseAltitude:
         goal === 'area' &&
-        view.context.method === 'traces' &&
+        (view.context.method === 'traces' || view.source.figure?.kind === 'box') &&
         [
           'section.area-parallel-bases',
           'perpendicular.three',
           'metric.right-triangle-offset-altitude',
           'position.parallel-plane-traces',
-        ].every((id) => view.rules?.some((rule) => rule.id === id)),
+        ].every((id) => view.rules?.some((rule) => rule.id === id && ruleAllowed(rule, view.context!))),
       rightPrismTrapezoid:
         goal === 'area' &&
         ['section.area-parallel-bases', 'perpendicular.two-directions', 'metric.pythagoras-converse', 'length.cosine'].every((id) =>
@@ -94,7 +107,8 @@ function* acquireBoundaries(
         goal === 'construction' && reflection && ruleAllowed(reflection, view.context)
           ? (carrier) =>
               !route ||
-              (route.kind === 'traces' && route.sections.some((section) => section.length === 3 && carrier.every((id) => section.includes(id))))
+              (route.kind === 'traces' &&
+                route.sections.some((section) => section.length === 3 && carrier.every((id) => section.includes(id))))
           : undefined,
     },
   );
@@ -140,7 +154,7 @@ export function sectionBoundaryProducer(
 ): OrdinaryDiscoveryProducer {
   return {
     id: goal === 'area' ? 'source.section.area-boundaries-v1' : 'source.section.exact-face-walk-v2',
-    acquire: (view) => acquireBoundaries(view, goal, route),
+    acquire: (view) => acquireBoundaries(view, source, goal, route),
     progress: () => progressBySource.get(source.base) ?? { state: 'running', caps: [] },
   };
 }

@@ -3,6 +3,7 @@ import { factKey } from '../claim/identity';
 import type { LineRef } from '../claim/types';
 import type { MetricSpine } from './metricDemands';
 import type { ClaimDemand } from './demandTypes';
+import { hasGeneralBase } from '../rules/figureCapabilities';
 const line = (a: string, b: string): LineRef => (a < b ? [a, b] : [b, a]);
 const length = (a: string, b: string) => ({ kind: 'length-sq' as const, segment: line(a, b) });
 const orthogonal = (a: LineRef, b: LineRef) => ({ kind: 'orthogonal-directions' as const, first: line(...a), second: line(...b) });
@@ -41,15 +42,11 @@ export function appendGeneralHeight(plan: MetricSpine): { apex: string; foot: st
 
 export function appendGeneralNativeLength(plan: MetricSpine, a: string, b: string): boolean {
   const f = plan.base.figure;
-  if (f?.kind !== 'general-prism' && f?.kind !== 'general-pyramid') return false;
+  if (!hasGeneralBase(f)) return false;
   for (const [source, record] of Object.entries(plan.base.sources))
     if (record.origin.kind === 'template') plan.add({ kind: 'source.admit', source });
-  if (
-    (plan.base.figure?.kind === 'general-prism' || plan.base.figure?.kind === 'general-pyramid') &&
-    plan.base.figure.base.kind === 'parallelogram'
-  )
-    plan.add({ kind: 'definition.general-base', source: 'figure' });
-  if (plan.base.figure?.kind === 'general-prism') plan.add({ kind: 'definition.general-extrusion', source: 'figure' });
+  if (f.base.kind === 'parallelogram') plan.add({ kind: 'definition.general-base', source: 'figure' });
+  if (f.kind === 'general-prism') plan.add({ kind: 'definition.general-extrusion', source: 'figure' });
   const cycle = f.base.cycle;
   const transfer = (target: LineRef, reference: LineRef): boolean => {
     if (!plan.ensureLength(...reference)) return false;
@@ -96,6 +93,7 @@ export function appendGeneralNativeLength(plan: MetricSpine, a: string, b: strin
       ]);
     return true;
   }
+  if (f.kind === 'parallelogram-base') return false;
   const h = appendGeneralHeight(plan);
   if (!h) return false;
   if (f.kind === 'general-pyramid') {
@@ -118,7 +116,7 @@ export function appendGeneralNativeLength(plan: MetricSpine, a: string, b: strin
 
 export function appendGeneralOrthogonal(plan: MetricSpine, first: LineRef, second: LineRef): boolean {
   const f = plan.base.figure;
-  if (f?.kind !== 'general-prism' && f?.kind !== 'general-pyramid') return false;
+  if (!hasGeneralBase(f)) return false;
   const stated = Object.entries(plan.base.sources).find(
     ([, r]) => r.claim.kind === 'orthogonal-directions' && factKey(r.claim) === factKey({ ...orthogonal(first, second) }),
   );
@@ -126,6 +124,7 @@ export function appendGeneralOrthogonal(plan: MetricSpine, first: LineRef, secon
     plan.add({ kind: 'source.admit', source: stated[0] });
     return true;
   }
+  if (f.kind === 'parallelogram-base') return false;
   const h = appendGeneralHeight(plan);
   if (!h) return false;
   for (const [normal, inPlane] of [

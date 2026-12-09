@@ -2,12 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { radDiv, radSquare } from '../../math/rad';
 import { v3int, vAdd, vScale } from '../../math/vec3';
 import { templateScene } from '../../test/scenes';
-import { shape } from '../planning/demands';
-import { focusRules } from '../planning/focus';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
 import { sourceAdmit } from '../rules/pilotSources';
 import { application, candidate, fixed, graphRule, q, ref } from './core.testSupport';
 import { applicationShape, factKey, freezeSnapshot } from './identity';
+import { factShape } from './factShape';
 import { applicationCost, PILOT_PROOF_CONTEXT } from './policy';
 import { replay } from './replay';
 import { claimPoints, holds, resolvePoint } from './truth';
@@ -133,27 +132,18 @@ describe('ordered positive length-ratio core contract', () => {
     }
   });
 
-  it('keeps actual value evidence while focusing by ordered segment pair without a value oracle', () => {
+  it('keeps actual value evidence separate from the ordered segment-pair goal', () => {
     const snapshot = fixture(),
       changed = { ...ratio, value: q('5/9') },
       swapped = { ...ratio, numerator: ratio.denominator, denominator: ratio.numerator };
-    expect(shape(ratio)).toBe(shape(changed));
-    expect(shape(ratio)).not.toBe(shape(swapped));
+    expect(factShape(ratio)).toBe(factShape(changed));
+    expect(factShape(ratio)).not.toBe(factShape(swapped));
     const first = application(snapshot, bindings[0], [], [ratio]),
       other = application(snapshot, bindings[0], [], [changed]);
     expect(first.id).not.toBe(other.id);
     expect(applicationShape(first)).toBe(applicationShape(other));
     expect(applicationShape(first)).not.toBe(applicationShape(application(snapshot, bindings[0], [], [swapped])));
-    const rule = graphRule(bindings[0], [ratio], [edge]);
-    const [focused] = focusRules(
-      snapshot,
-      [{ binding: bindings[0], facts: [{ kind: ratio.kind, numerator: ['B', 'A'], denominator: ['C', 'A'] }] }],
-      [rule],
-    );
-    expect(focused.check).toBe(rule.check);
-    expect([...focused.propose({ snapshot, facts: [{ key: factKey(ratio), claim: ratio }], spend: () => true })]).toEqual([
-      { binding: bindings[0], premises: [factKey(ratio)] },
-    ]);
+    expect(factShape({ kind: ratio.kind, numerator: ['B', 'A'], denominator: ['C', 'A'] })).toBe(factShape(ratio));
     for (const binding of bindings) {
       const reader = { ...graphRule(binding, [], [ratio]), family: 'formula' as const, chapter: 'planimetry' as const };
       expect(applicationCost(reader, { introduces: [] }, PILOT_PROOF_CONTEXT)).toBe(0);

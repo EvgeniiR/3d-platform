@@ -35,7 +35,12 @@ import { extendRightPrismTrapezoid } from './sourceRightPrismTrapezoid';
 import { extendAxisSectionAltitude } from './sourceAxisSectionAltitude';
 import { extendBaseMidlineProjection } from './sourceBaseMidlineProjection';
 import { homotheticBaseBoundary } from './homotheticBaseBoundary';
+import { homotheticReferenceBoundary } from './homotheticReferenceBoundary';
 import { extendPyramidReflection } from './sourcePyramidReflection';
+import { extendCubeHexagonArea } from './sourceCubeHexagonArea';
+import { extendGeneralParallelSectionArea } from './sourceGeneralParallelSectionArea';
+import { extendPyramidAxialArea } from './sourcePyramidAxialArea';
+import { extendTetrahedronParallelSectionArea } from './sourceTetrahedronParallelSectionArea';
 import type { Triple } from '../claim/types';
 
 const MAX_BOUNDARY_STATES = 128;
@@ -51,6 +56,9 @@ export interface SectionBoundaryGenerationOptions {
   spend?: () => boolean;
   parallelCuts?: boolean;
   homotheticBase?: (proposal: SectionBoundaryProposal) => boolean;
+  homotheticReference?: (proposal: SectionBoundaryProposal) => boolean;
+  traceAreaRule?: (rule: string) => boolean;
+  clippedHexagonProjection?: boolean;
   hexagonalPrismMidlevel?: (proposal: SectionBoundaryProposal) => boolean;
   interiorMidpointTrace?: (proposal: SectionBoundaryProposal) => boolean;
   translatedChords?: boolean;
@@ -131,20 +139,25 @@ export function* sourceTraceSectionBoundaryCursor(
     candidateCapHit = false,
     auxiliaryCapHit = false,
     stopped = false;
-  if (options.homotheticBase && limits.plans > 0 && limits.states > 0 && limits.transitionAlternatives > 0) {
+  const homothetic = [
+    [homotheticBaseBoundary, options.homotheticBase],
+    [homotheticReferenceBoundary, options.homotheticReference],
+  ] as const;
+  for (const [construct, accepts] of homothetic) {
+    if (!accepts || generated >= limits.plans || states >= limits.states || limits.transitionAlternatives <= 0) continue;
     while (options.spend && !options.spend()) {
       if (yield { kind: 'checkpoint' }) return { ...empty, stats: { ...empty.stats, capHit: true, reason: 'states' } };
     }
     try {
-      const proposal = homotheticBaseBoundary(input, inventory);
-      if (proposal && options.homotheticBase(proposal)) {
+      const proposal = construct(input, inventory);
+      if (proposal && accepts(proposal)) {
         states++;
         generated++;
         complete.push(proposal);
         yield { kind: 'proposal', proposal };
       }
     } catch {
-      // The ordinary face walk remains available when the equal-share construction is unsupported.
+      // The ordinary face walk remains available when a homothetic construction is unsupported.
     }
   }
   const prismMidlevel = base.figure?.kind === 'regular-prism' && base.figure.bottom.length === 6 && options.hexagonalPrismMidlevel;
@@ -204,7 +217,9 @@ export function* sourceTraceSectionBoundaryCursor(
   const advance = (g: TraceBoundaryBuilder, known: ReadonlySet<string>, [kind, index]: Transition, candidateInventory = inventory) => {
     switch (kind) {
       case 16:
-        return options.reflectedCuts ? extendPyramidReflection(g, known, candidateInventory, reflections, options.reflectedCuts, index) : null;
+        return options.reflectedCuts
+          ? extendPyramidReflection(g, known, candidateInventory, reflections, options.reflectedCuts, index)
+          : null;
       case 15:
         return prismTrace && lowerCorners(g) === prismTrace.lower.length
           ? extendParallelogramDirectionTrace(g, known, candidateInventory, index, prismTrace.accepts)
@@ -293,14 +308,17 @@ export function* sourceTraceSectionBoundaryCursor(
       if (cycle.every(Boolean) && g.goals.length === inventory.goalCorners) {
         const cycles = [cycle, ...(stableKey(authored) === stableKey(cycle) ? [] : [authored])];
         for (const named of cycles) {
-          if (options.cornerCutAltitude)
-            extendCornerCutAltitude(g, named as string[], inventory.auxiliaries - Object.keys(g.s.auxiliaries).length + g.goals.length);
-          if (options.baseMidlineProjection)
-            extendBaseMidlineProjection(g, named as string[], inventory.auxiliaries - Object.keys(g.s.auxiliaries).length + g.goals.length);
-          if (options.axisSectionAltitude)
-            extendAxisSectionAltitude(g, named as string[], inventory.auxiliaries - Object.keys(g.s.auxiliaries).length + g.goals.length);
-          if (options.parallelBaseAltitude)
-            extendParallelBaseAltitude(g, named as string[], inventory.auxiliaries - Object.keys(g.s.auxiliaries).length + g.goals.length);
+          const room = () => inventory.auxiliaries - Object.keys(g.s.auxiliaries).length + g.goals.length;
+          if (options.clippedHexagonProjection) extendCubeHexagonArea(g, named as string[], room());
+          if (options.traceAreaRule?.('section.area-parallel-bases')) {
+            extendGeneralParallelSectionArea(g, named as string[], room());
+            extendTetrahedronParallelSectionArea(g, named as string[], room());
+          }
+          if (options.traceAreaRule?.('section.area-perpendicular-diagonals')) extendPyramidAxialArea(g, named as string[], room());
+          if (options.cornerCutAltitude) extendCornerCutAltitude(g, named as string[], room());
+          if (options.baseMidlineProjection) extendBaseMidlineProjection(g, named as string[], room());
+          if (options.axisSectionAltitude) extendAxisSectionAltitude(g, named as string[], room());
+          if (options.parallelBaseAltitude) extendParallelBaseAltitude(g, named as string[], room());
           if (options.rightPrismTrapezoid) extendRightPrismTrapezoid(g, named as string[]);
           if (options.prismLateralLengths) {
             extendPrismSectionLengths(g, named as string[]);
@@ -308,8 +326,7 @@ export function* sourceTraceSectionBoundaryCursor(
           }
           if (options.nativeRightAngle) extendNativeDiagonalRightAngle(g, named as string[]);
           if (options.rightTriangle) extendSectionTraceVertexRightTriangle(g, named as string[]);
-          if (options.rightTriangle && Object.keys(g.s.auxiliaries).length - g.goals.length < inventory.auxiliaries)
-            extendSectionTraceRightTriangle(g, named as string[]);
+          if (options.rightTriangle && room() > 0) extendSectionTraceRightTriangle(g, named as string[]);
           const proposal = g.finish(named as string[]);
           complete.push(proposal);
           yield { kind: 'proposal', proposal };

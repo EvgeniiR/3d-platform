@@ -53,11 +53,33 @@ describe('source-only direct point-plane roles', () => {
   it('proves the distance to a plane that holds a fourth box vertex, for a box given by its space diagonal', () => {
     // The plane A, D, C1 also holds B1 (B1C1 is parallel to AD), and the foot of the perpendicular from B lies on AB1.
     const scene = templateScene('box', { definition: 'space-diagonal', a: '3', b: '4', spaceDiagonal: '13' });
-    const result = solvePreparedPointPlane(ready(scene, 'B', ['A', 'D', 'C1']), { rules: POINT_PLANE_RULES });
+    const task = ready(scene, 'B', ['A', 'D', 'C1']);
+    const result = solvePreparedPointPlane(task, { rules: POINT_PLANE_RULES });
     expect(result.status).toBe('proved');
     if (result.status !== 'proved') throw Error(result.status);
     expect(radEq(result.squared, radFromRat(rat(144n, 17n)))).toBe(true);
-    expect(result.checkedProof.applications.some((app) => app.rule === 'incidence.parallel-carrier')).toBe(true);
+    const { applications } = result.checkedProof;
+    expect(
+      applications.some(({ binding }) => {
+        if (binding.kind !== 'source.admit') return false;
+        const origin = task.source.sources[binding.source]?.origin;
+        return origin?.kind === 'template' && origin.clause === 'stated-space-diagonal';
+      }),
+    ).toBe(true);
+    const reconstructedHeight = applications.some(({ binding }) => binding.kind === 'inverse.box-edge' && binding.axis === 2);
+    const fourthVertex = applications.some(
+      ({ rule, outputs }) =>
+        (rule === 'incidence.parallel-carrier' || rule === 'section.parallel-membership') &&
+        outputs.some((claim) => claim.kind === 'in-plane' && claim.point === 'B1' && claim.plane === task.question.plane),
+    );
+    expect(reconstructedHeight || fourthVertex).toBe(true);
+    if (reconstructedHeight) expect(result.solution.steps.map(({ note }) => note).join(' ')).toContain('по теореме Пифагора');
+    expect(
+      replay(result.snapshot, result.proof, result.applications, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {
+        context: task.context,
+      }).ok,
+    ).toBe(true);
+    expect(result.derivation.gaps).toEqual([]);
     expect(result.solution.steps.length).toBeLessThanOrEqual(9);
   });
   it('retains authored directed shares and rejects unproved coordinate aliases', () => {

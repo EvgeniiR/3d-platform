@@ -14,6 +14,7 @@ import { acquireIndexedDefinition as acquireMeasureVirtualPoint, acquireSemantic
 import type { Claim, ClaimPattern, LineRef, ProofSnapshot, RuleBinding, Triple } from '../claim/types';
 import { figureVertices } from '../claim/sectionTruth';
 import { positionedDivision } from './positionedDivision';
+import { equalSegmentObligation } from './metricTransferSchema';
 import type { IncrementalGeometryCursor, IncrementalGeometryEvent, IncrementalGeometryView } from './incrementalGeometry';
 
 const length = (segment: LineRef): ClaimPattern => ({ kind: 'length-sq', segment: canonicalLine(segment) });
@@ -324,6 +325,8 @@ export function* ratioRelations(
   for (const point of new Set([...first, ...second]))
     for (const division of divisions(point))
       yield* attempt({ kind: 'section.division-scale', division: { point, a: division.a, b: division.b } }, [division]);
+  const converse = view.rules?.find(({ id }) => id === 'section.thales-converse');
+  if (converse && !converse.theorem?.forwardFacts) return;
   for (const [inner, outer] of [
     [lines[0], lines[1]],
     [lines[1], lines[0]],
@@ -361,11 +364,18 @@ function* scaledLengths(view: IncrementalGeometryView): IncrementalGeometryCurso
       if (apex) offer([left.a === apex ? left.b : left.a, right.a === apex ? right.b : right.a]);
     }
   const emitted = new Set<string>();
-  const emit = function* (claim: Extract<Claim, { kind: 'directed-scale' | 'equal-directed-segments' }>, second: LineRef) {
+  const canTransferEquality = view.rules?.some(({ id }) => id === 'metric.equal-segment');
+  const emit = function* (
+    claim: Extract<Claim, { kind: 'directed-scale' | 'equal-directed-segments' }>,
+    second: LineRef,
+  ): IncrementalGeometryCursor {
     const key = stableKey([claim, second]);
     if (emitted.has(key) || !view.spend()) return;
     emitted.add(key);
-    yield row({ kind: 'section.scale-length', first, second }, [claim, length(second)]);
+    // A translated segment reads the existing length; only a non-unit share needs a scale calculation.
+    const transfer = claim.kind === 'equal-directed-segments' && canTransferEquality && equalSegmentObligation(second, first, claim);
+    if (transfer) yield { kind: 'row', obligation: transfer };
+    else yield row({ kind: 'section.scale-length', first, second }, [claim, length(second)]);
   };
   for (const claim of view.facts?.() ?? []) {
     if (claim.kind !== 'directed-scale' && claim.kind !== 'equal-directed-segments') continue;

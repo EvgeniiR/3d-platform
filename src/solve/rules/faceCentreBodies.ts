@@ -1,11 +1,12 @@
 /** Original face-centre semantics and a shared midpoint frame for derived convex bodies. */
-import { RAD_ONE, radDiv, radEq, radFromInt, radSign, radSqrt, radSquare, radAdd } from '../../math/rad';
+import { RAD_ONE, radDiv, radEq, radFromInt, radMul, radSign, radSqrt, radSquare, radAdd } from '../../math/rad';
 import { factKey, stableKey } from '../claim/identity';
 import type { Claim, LineRef, RuleBinding, RuleId, RuleView } from '../claim/types';
 import { centreFrameSources, centreFrameOutputs } from './faceCentreFrame';
 export { boxCentreBody, centreFrameSources } from './faceCentreFrame';
 import { incrementalParts } from './incrementalParts';
 import { makeRule, result, sameLine } from './pilotIncidence';
+import { cycleKey } from './solidObligations';
 const setKey = (vertices: readonly string[]) => stableKey([...vertices].sort());
 const half = radDiv(RAD_ONE, radFromInt(2))!;
 const present = (expected: readonly Claim[] | null, facts: readonly Claim[]) =>
@@ -104,4 +105,36 @@ const bipyramidSum = makeRule({
       : null;
   },
 });
-export const FACE_CENTRE_BODY_RULES = [boxCentreFrame, bipyramidPartition, bipyramidSum];
+// The checked partition puts the poles on one normal, on opposite sides of the common base.
+// Factor the sum of the two pyramid formulas before evaluating their combined height.
+const bipyramidCommonAltitude = makeRule({
+  id: 'volume.bipyramid-common-altitude',
+  theorem: {
+    inverse: incrementalParts,
+    outputKinds: ['polyhedron-volume-sq'],
+    reads: ['bipyramid-partition', 'polygon-area-sq', 'length-sq'],
+  },
+  family: 'formula',
+  chapter: 'volumes',
+  cost: 4,
+  print: 'step',
+  *bindings(view) {
+    yield* requested(view, 'volume.bipyramid-common-altitude');
+  },
+  hypotheses(_snapshot, b, facts) {
+    const area = facts.find(
+      (claim) => claim.kind === 'polygon-area-sq' && cycleKey(claim.cycle) === cycleKey(b.equator) && radSign(claim.value) > 0,
+    );
+    const axis = facts.find((claim) => claim.kind === 'length-sq' && sameLine(claim.segment, b.poles) && radSign(claim.value) > 0);
+    return area && axis ? present([{ ...b, kind: 'bipyramid-partition' }, area, axis], facts) : null;
+  },
+  conclude(_snapshot, b, [, area, axis]) {
+    if (area.kind !== 'polygon-area-sq' || axis.kind !== 'length-sq') return null;
+    return result({
+      kind: 'polyhedron-volume-sq',
+      vertices: [...b.equator, ...b.poles],
+      value: radDiv(radMul(area.value, axis.value), radFromInt(9))!,
+    });
+  },
+});
+export const FACE_CENTRE_BODY_RULES = [boxCentreFrame, bipyramidPartition, bipyramidSum, bipyramidCommonAltitude];

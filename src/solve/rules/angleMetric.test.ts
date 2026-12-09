@@ -14,6 +14,7 @@ import {
   angleRightRatio,
   angleRightTangent,
   parallelOnLine,
+  requestedIsoscelesApex,
   tangentAnswer,
 } from './angleMetric';
 
@@ -74,6 +75,27 @@ function proposals(
 }
 
 describe('elementary angle rules', () => {
+  it.each([
+    { halfBase: '2', height: '3', cosSquared: '25/169', sign: 1 as const },
+    { halfBase: '2', height: '2', cosSquared: '0', sign: 0 as const },
+    { halfBase: '3', height: '2', cosSquared: '25/169', sign: -1 as const },
+  ])('derives the signed apex angle of an isosceles triangle ($halfBase, $height)', ({ halfBase, height, cosSquared, sign }) => {
+    const base = n(halfBase),
+      altitude = n(height),
+      legSquared = radAdd(radSquare(base), radSquare(altitude));
+    const snapshot = freezeSnapshot({
+      points: { O: fixed(RAD_ZERO, altitude), A: fixed(radSub(RAD_ZERO, base)), B: fixed(base) },
+      planes: {},
+      sources: {},
+      reservedNames: [],
+    });
+    const rule = requestedIsoscelesApex;
+    const binding = { kind: 'angle.isosceles-apex', at: 'O', a: 'A', b: 'B' } as const;
+    const premises = [metric(['O', 'A'], legSquared), metric(['O', 'B'], legSquared), metric(['A', 'B'], radSquare(radAdd(base, base)))];
+    expect(checked(rule, snapshot, binding, premises)).toEqual([ray('O', 'A', 'B', n(cosSquared), sign)]);
+    const scalene = triangle('1', '2');
+    expect(rule.check(scalene.snapshot, binding, scalene.sides)).toBeNull();
+  });
   it('derives signed cosines from three sides across ray positions and common radical scales', () => {
     for (const x of ['-5', '-1/13', '0', '1/19', '1', '3', '9'])
       for (const y of ['-3', '-1/101', '1/103', '2', 'sqrt(3)'])

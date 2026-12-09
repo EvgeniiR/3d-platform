@@ -23,6 +23,7 @@ import { rat } from '../math/rational';
 import { insideConvex, type V3, v3, vCross, vDot, vEq, vIsZero, vLenSq, vScale, vSub } from '../math/vec3';
 import { traversalForDisplay } from '../model/sceneNames';
 import { affineCoefficients } from './affineCoordinates';
+import { boxFaceCentreCoordinates, centredOctahedron } from './centredOctahedron';
 import { coordinateSteps } from './constructedPoints';
 import { vectorRatio } from './coordinateFaceArea';
 import type { CoordinateOperations } from './coordinateOperations';
@@ -32,6 +33,75 @@ import { segmentMeetsPlane } from './segmentPlane';
 import type { Cue, Pt, SolutionStep, SolveInput } from './types';
 
 const axes = ['x', 'y', 'z'] as const;
+
+/** In the centred box frame, a coordinate plane cuts the face centres into two pyramids on one rhombus. */
+export function coordinateBoxFaceCentreVolume(
+  input: SolveInput,
+  points: readonly Pt[],
+  indexedFaces: readonly number[][],
+  volume: Rad,
+): SolutionStep[] | null {
+  const frame = centredOctahedron(
+    points.map(({ position }) => position),
+    indexedFaces,
+  );
+  if (!frame) return null;
+  const centre = freshPointName(input.allPoints ?? points, ['O', 'T']);
+  const box = boxFaceCentreCoordinates(input, points, frame, centre);
+  if (!box) return null;
+
+  const [a, b, height] = box.halfLengths.map((value) => radMulRat(value, rat(2n)));
+  const area = radMulRat(radMul(a, b), rat(1n, 2n));
+  if (!radEq(radMulRat(radMul(area, height), rat(1n, 3n)), volume)) return null;
+
+  const name = ({ name }: Pt) => escapeName(name);
+  const [[negativeX, positiveX], [negativeY, positiveY], [negativeZ, positiveZ]] = box.pairs;
+  const equator = [positiveX, positiveY, negativeX, negativeY].map((end) => points[end]);
+  const poles = [points[positiveZ], points[negativeZ]] as const;
+  const z = box.symbols[2];
+  const diagonal = (from: Pt, to: Pt) => name(from) + name(to);
+  const axis = diagonal(...poles);
+  const base = `S_{${equator.map(name).join('')}}`;
+  const baseCue: Cue = { kind: 'polygon', points: equator.map(({ position }) => position), color: 'a', filled: true };
+  const axisCue: Cue = { kind: 'segment', from: poles[0].position, to: poles[1].position, color: 'b' };
+  const centreCue: Cue = { kind: 'point', at: frame.centre, label: displayName(centre), color: 'aux' };
+  const bodyCues: Cue[] = [
+    baseCue,
+    axisCue,
+    centreCue,
+    ...poles.map(({ name, position }): Cue => ({ kind: 'point', at: position, label: displayName(name), color: 'b' })),
+  ];
+  return [
+    box.step,
+    {
+      id: 'polyhedron-bipyramid-partition',
+      title: tr('Две пирамиды с общим основанием'),
+      lines: [
+        `${z}=0:\\quad ${equator.map(name).join(',\\;')}`,
+        `${z}_{${name(poles[0])}}=${radToTex(box.halfLengths[2])},\\quad ${z}_{${name(poles[1])}}=-${radToTex(box.halfLengths[2])}`,
+      ],
+      note: tr(
+        'Четыре центра в плоскости {{0}} = 0 образуют ромб с диагоналями на осях. В выпуклой комбинации сначала объединяем два центра вне ромба в точку на отрезке между ними. Эта точка лежит на отрезке от начала координат до одной из двух вершин. Начало координат принадлежит ромбу, поэтому оболочка состоит из двух пирамид.',
+        [z],
+      ),
+      cues: bodyCues,
+    },
+    {
+      id: 'polyhedron-volume',
+      title: tr('Объём'),
+      lines: [
+        `${diagonal(equator[0], equator[2])}=${radToTex(a)},\\quad ${diagonal(equator[1], equator[3])}=${radToTex(b)},\\quad h_1+h_2=${axis}=${radToTex(height)}`,
+        `${base}=\\dfrac{${factorTex(a)}\\cdot${factorTex(b)}}{2}=${radToTex(area)}`,
+        `V=\\dfrac{${base}(h_1+h_2)}{3}=\\dfrac{${factorTex(area)}\\cdot${factorTex(height)}}{3}=${radToTex(volume)}`,
+      ],
+      note: tr(
+        'Из координат находим длины двух перпендикулярных диагоналей ромба и расстояние между вершинами пирамид по оси {{0}}. Это расстояние равно сумме высот. Складываем объёмы пирамид, вынося общую площадь основания.',
+        [z],
+      ),
+      cues: bodyCues,
+    },
+  ];
+}
 
 /** The two pyramids fill the convex hull exactly when the segment between the apices meets the common base. */
 export function coordinateBipyramidVolume(

@@ -3,7 +3,7 @@ import { templateScene } from '../../test/scenes';
 import { definitionBox } from '../rules/definitionBoxPrism';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
 import { application, ref } from './core.testSupport';
-import { createCheckedFragmentScope } from './checkedFragments';
+import { createCheckedFragmentScope } from './checkedFragments.testSupport';
 import { factKey, semanticPlaneId, stableKey } from './identity';
 import { PILOT_PROOF_CONTEXT as context } from './policy';
 import type { ProofSnapshot, RuleSpec, Triple } from './types';

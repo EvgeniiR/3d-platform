@@ -245,8 +245,10 @@ it('reports slice progress that equals the full diagnostics after every advance'
     expect(returned).toEqual({
       work: full.work,
       agendaWork: full.agenda.work,
+      checkedTuples: full.agenda.checkedTuples,
       extractionWork: full.extraction.stats.work,
       revision: full.revision,
+      retentionReached: full.retentionReached,
       toolHolds: full.agenda.toolHolds.held,
       extraction: full.extraction.status,
       state: full.state,

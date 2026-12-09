@@ -115,7 +115,8 @@ always writes them. A statement may be a string with placeholders (`{figure}`, `
 with one compiler for hand-written and book problems (`statementSource.ts`). Migration is an explicit
 forward chain (D-076): every new persisted field or task kind gets a version, even when the step rewrites
 nothing, so an older client refuses a newer lesson instead of erasing fields on save. A feature older than a version just
-has none of its objects. The read boundary of storage always returns the parsed document,
+has none of its objects. Compact trace-section argument choices carry their own wire version and keep the shared solution progress budget.
+The read boundary of storage always returns the parsed document,
 never the stored bytes; a record with no migration step is marked `incompatible`, stays listed and
 exportable.
 

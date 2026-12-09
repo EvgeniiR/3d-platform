@@ -72,13 +72,13 @@ export const PREFERENCES: readonly Preference[] = [
     task: 'supplement1-box-polyhedron-volume-face-centres',
     method: 'synthetic',
     maxSteps: 10,
-    why: 'Unequal box dimensions retain the same complete bipyramid partition, perpendicular diagonal area and both independent heights; regular-octahedron classification is unnecessary.',
+    why: 'Unequal box dimensions retain the complete bipyramid partition and perpendicular diagonal area. The verified pole segment supplies the sum of heights.',
   },
   {
     task: 'supplement1-cube-polyhedron-volume-face-centres',
     method: 'synthetic',
     maxSteps: 10,
-    why: 'The six source centres establish the middle frame; its diagonal area, complete bipyramid coverage, two heights, two pyramid formulas and total retain their explicit witnesses.',
+    why: 'The six source centres establish a complete bipyramid partition and its diagonal area. Factoring the two pyramid formulas gives one calculation with the whole pole segment.',
   },
   {
     task: 'supplement1-prism-plane-bm-parallel-nk',

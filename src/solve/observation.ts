@@ -18,10 +18,10 @@ const OBSERVED_PHASES = [
   'selected-method',
   'alternative-methods',
   'preparation',
-  'construction-generation',
+  'construction-acquisition',
   'search',
   'agenda-scheduling',
-  'rule-check-cache',
+  'inference-admission',
   // Iterator resumes only; remaining scheduler work stays in the enclosing search span.
   'theorem-proposal',
   'premise-combinations',

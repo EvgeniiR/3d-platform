@@ -1067,7 +1067,7 @@ function auditArithmetic(
             const side = read(lengths[0]);
             if (b.cycle.length === 3) result = operation('divide', operation('multiply', constant(3), side), constant(4));
             else if (b.cycle.length === 4) result = side;
-            else if (expanded && b.cycle.length === 6) {
+            else if (b.cycle.length === 6 && (expanded || b.side.includes(b.foot))) {
               const sideAt = b.cycle.findIndex(
                 (p, at) => stableKey(canonicalLine([p, b.cycle[(at + 1) % 6]])) === stableKey(canonicalLine(b.side)),
               );
@@ -1473,9 +1473,9 @@ function auditArithmetic(
             break;
           }
           case 'area.isosceles': {
-            const [a, c] = b.triangle.filter((point) => point !== b.vertex);
-            const halfBaseSquared = operation('divide', length(a, c), constant(4));
-            result = operation('multiply', halfBaseSquared, operation('subtract', length(b.vertex, a), halfBaseSquared));
+            const [base, leg] = premises;
+            const halfBaseSquared = operation('divide', read(base), constant(4));
+            result = operation('multiply', halfBaseSquared, operation('subtract', read(leg), halfBaseSquared));
             break;
           }
           case 'area.heron': {
@@ -1553,13 +1553,14 @@ function auditArithmetic(
             else ordinary.set(scalarKey(outputs[0]), raw);
             continue;
           }
-          case 'volume.trirectangular':
-            result = operation(
-              'divide',
-              b.ends.map((end) => length(b.vertex, end)).reduce((a, c) => operation('multiply', a, c)),
-              constant(36),
-            );
-            break;
+          case 'volume.trirectangular': {
+            const product = b.ends.map((end) => ordinaryLength(b.vertex, end)).reduce((a, c) => operation('multiply', a, c));
+            const raw = operation('divide', product, constant(6));
+            if (outputs.length !== 1 || !raw.value || stableKey(radSquare(raw.value)) !== stableKey(scalarValue(outputs[0])))
+              unknown.add(app.rule);
+            else ordinary.set(scalarKey(outputs[0]), raw);
+            continue;
+          }
           case 'volume.box-corners': {
             // V = abc / 6 from the three edges at a corner, kept in squares like the trirectangular rule.
             const edges = premises.filter((claim) => claim.kind === 'length-sq');
@@ -1589,6 +1590,11 @@ function auditArithmetic(
           case 'section.area-goal':
             result = read(premises.find((claim) => scalarValue(claim))!);
             break;
+          case 'angle.isosceles-apex': {
+            const twiceSinSquared = operation('divide', length(b.a, b.b), operation('multiply', constant(2), length(b.at, b.a)));
+            result = operation('square', operation('subtract', constant(1), twiceSinSquared));
+            break;
+          }
           case 'angle.cosine': {
             // cos² = (a + b − c)² / (4ab) over the squared sides a, b, c of the triangle (the cosine rule).
             const first = length(b.at, b.a),
@@ -1739,6 +1745,14 @@ function auditArithmetic(
             const parts = premises.filter((claim) => claim.kind === 'polyhedron-volume-sq').map(ordinaryValue);
             if (parts.length < 2) throw Error('Missing checked bipyramid parts');
             const raw = parts.reduce((sum, part) => operation('add', sum, part));
+            if (outputs.length !== 1 || !raw.value || stableKey(radSquare(raw.value)) !== stableKey(scalarValue(outputs[0])))
+              unknown.add(app.rule);
+            else ordinary.set(scalarKey(outputs[0]), raw);
+            continue;
+          }
+          case 'volume.bipyramid-common-altitude': {
+            const product = operation('multiply', ordinaryByKind('polygon-area-sq'), ordinaryLength(...b.poles));
+            const raw = operation('divide', product, constant(3));
             if (outputs.length !== 1 || !raw.value || stableKey(radSquare(raw.value)) !== stableKey(scalarValue(outputs[0])))
               unknown.add(app.rule);
             else ordinary.set(scalarKey(outputs[0]), raw);

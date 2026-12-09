@@ -172,6 +172,8 @@ export interface ComparisonExport {
     readonly node: string | null;
     readonly cache: string;
     readonly note: string;
+    /** Grid runs restart the process at each batch, which changes the cache warmup per input. */
+    readonly gridRuntime?: { readonly platform: string; readonly arch: string; readonly cpu: string | null; readonly batch: number };
   };
   /** The subset policy and per-input budget under which this export was produced. */
   readonly policy: { readonly name: string; readonly description: string; readonly selection: Record<string, unknown> };

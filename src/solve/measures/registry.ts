@@ -23,7 +23,7 @@ import { ANGLE_METRIC_RULES } from '../rules/angleMetric';
 import { MEASURE_READING_RULES } from '../rules/measureReadings';
 import { centreMediansCross, parallelogramCentreDiagonals, triangleCentroidMedian } from '../rules/faceCentres';
 import { incidenceNoncollinearPlane } from '../rules/incidenceSeparation';
-import { definitionNativeRectangle } from '../rules/nativeSolidProperties';
+import { definitionNativeRectangle, octahedronCentralAxes } from '../rules/nativeSolidProperties';
 import { positionNativeOutside } from '../rules/positions';
 
 import { sectionThalesConverse, sectionScaleLength } from '../rules/sectionRatios';
@@ -74,6 +74,7 @@ for (const rule of [
   regularHexagonDiameter,
   regularDiameter,
   regularDiameterIncidence,
+  octahedronCentralAxes,
   perpendicularBisectorPlane,
 ]) {
   const previous = unique.get(rule.id);

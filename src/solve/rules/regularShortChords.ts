@@ -20,14 +20,15 @@ export function regularShortChordFrame({ cycle, start }: Pick<Binding, 'cycle' |
   return { chords, diameter: [a, d] as LineRef, side: [c, d] as LineRef, right: [a, c, d] as const };
 }
 
-/** Use a retained inscribed right angle for the requested chord when its other leg is a hexagon side. */
+/** The checked right angle and the measured short chord belong to the same hexagon triangle. */
 export function regularShortChordRightFrame(
   binding: Binding | Extract<RuleBinding, { kind: 'regular.side-altitude' }>,
   used: readonly Claim[],
   angles: readonly RuleBinding[],
 ) {
-  const [chord] = used;
-  if (used.length !== 1 || chord.kind !== 'length-sq' || binding.cycle.length !== 6) return;
+  const measured = used.filter((claim) => claim.kind === 'length-sq');
+  if (measured.length !== 1 || binding.cycle.length !== 6) return;
+  const [chord] = measured;
   const checkedChord =
     binding.kind === 'regular.hexagon-short-chords'
       ? regularShortChordFrame(binding)?.chords.some((segment) => sameLine(chord.segment, segment))
@@ -35,6 +36,19 @@ export function regularShortChordRightFrame(
   if (!checkedChord) return;
   const ring = factKey({ kind: 'regular-polygon', cycle: binding.cycle });
   for (const angle of angles) {
+    if (
+      binding.kind === 'regular.side-altitude' &&
+      angle.kind === 'regular.side-altitude' &&
+      angle.vertex === binding.vertex &&
+      angle.foot === binding.foot &&
+      sameLine(angle.side, binding.side) &&
+      factKey({ kind: 'regular-polygon', cycle: angle.cycle }) === ring
+    ) {
+      for (const cycle of [binding.cycle, [...binding.cycle].reverse()]) {
+        const frame = regularShortChordFrame({ cycle, start: binding.vertex });
+        if (frame?.right[1] === binding.foot && sameLine(frame.side, binding.side)) return frame;
+      }
+    }
     if (angle.kind !== 'regular.inscribed-right-angle' || factKey({ kind: 'regular-polygon', cycle: angle.cycle }) !== ring) continue;
     if (!chord.segment.includes(angle.vertex)) continue;
     const start = chord.segment.find((point) => point !== angle.vertex)!;

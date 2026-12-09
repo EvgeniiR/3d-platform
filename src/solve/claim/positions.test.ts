@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { v3int, vAdd, vScale } from '../../math/vec3';
-import { focusRules } from '../planning/focus';
-import type { ClaimDemand } from '../planning/demandTypes';
 import { application, candidate, fixtureAuthority, fixed, graphRule, q, R, ref, source, world } from './core.testSupport';
 import { factKey, freezeSnapshot } from './identity';
+import { factShape } from './factShape';
 import { PILOT_PROOF_CONTEXT } from './policy';
 import { replay } from './replay';
 import { claimPoints, holds, resolvePoint } from './truth';
@@ -318,28 +317,11 @@ describe('P0/P1 strict position core contract', () => {
     ).toMatchObject({ ok: false, error: 'Unknown or mismatched rule' });
   });
 
-  it('preserves categorical verdict and intersection point in focused demands', () => {
-    const snapshot = world();
-    const binding: RuleBinding = { kind: 'position.intersection', first: ['A', 'B'], second: ['A', 'C'], point: 'A' };
-    const wanted: Position = { kind: 'line-position', first: binding.first, second: binding.second, value: 'intersecting', point: 'A' };
-    const demand: ClaimDemand = wanted;
-    const all: Claim[] = [
-      wanted,
-      { ...wanted, point: 'alias' },
-      { kind: 'line-position', first: binding.first, second: binding.second, value: 'parallel' },
-    ];
-    let seen: readonly Claim[] = [];
-    const rule = {
-      ...graphRule(binding, [wanted], [R]),
-      *propose(view: Parameters<RuleSpec['propose']>[0]) {
-        seen = view.facts.map((entry) => entry.claim);
-        if (view.spend()) yield { binding, premises: [factKey(wanted)] };
-      },
-    };
-    const [focused] = focusRules(snapshot, [{ binding, facts: [demand] }], [rule]);
-    expect([...focused.propose({ snapshot, facts: all.map((claim) => ({ claim, key: factKey(claim) })), spend: () => true })]).toHaveLength(
-      1,
-    );
-    expect(seen).toEqual([wanted]);
+  it('preserves the categorical verdict and intersection point in search goal shapes', () => {
+    const pair = { kind: 'line-position' as const, first: ['A', 'B'] as const, second: ['A', 'C'] as const };
+    const intersection: Position = { ...pair, value: 'intersecting', point: 'A' };
+    expect(factShape(intersection)).toBe(factShape({ ...intersection, first: ['B', 'A'] }));
+    expect(factShape(intersection)).not.toBe(factShape({ ...intersection, point: 'alias' }));
+    expect(factShape(intersection)).not.toBe(factShape({ ...pair, value: 'parallel' }));
   });
 });

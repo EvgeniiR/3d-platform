@@ -101,16 +101,20 @@ interface Fingerprint {
   readonly steps: number;
   readonly rules: readonly string[];
 }
-/** The answer right of the last `=` and before `\approx`, plus its words: independent of the point names. */
-function answerOf(record: ExportRecord): string {
+/** A qualitative conclusion is invariant under renaming its points and carriers. */
+function answerOf(record: ExportRecord, outcome: SolveOutcome | null): string {
+  const proof = proofOf(outcome);
+  const conclusion = proof?.applications.find(({ id }) => id === proof.root.app)?.outputs[proof.root.output];
+  if (conclusion?.kind === 'line-position') return `${conclusion.kind}:${conclusion.value}`;
+  if (conclusion?.kind === 'orthogonal-directions' || conclusion?.kind === 'planes-parallel') return conclusion.kind;
   const tex = record.answer.tex ?? '';
   const before = tex.split('\\approx')[0];
   return `${before.slice(before.lastIndexOf('=') + 1).trim()}|${record.answer.text ?? ''}`;
 }
-function fingerprint(record: ExportRecord, outcome: SolveOutcome | null): Fingerprint {
+export function symmetryFingerprint(record: ExportRecord, outcome: SolveOutcome | null): Fingerprint {
   return {
     outcome: record.outcome,
-    answer: record.outcome === 'success' ? answerOf(record) : '',
+    answer: record.outcome === 'success' ? answerOf(record, outcome) : '',
     steps: record.stepCount,
     rules: proofRules(outcome),
   };
@@ -195,7 +199,10 @@ export function measureGridCase(c: GridCase): MeasuredInput {
     });
     symmetry = {
       image: imageTask.id,
-      consistent: sameFingerprint(fingerprint(measured.records[0], outcome), fingerprint(again.measured.records[0], again.outcome)),
+      consistent: sameFingerprint(
+        symmetryFingerprint(measured.records[0], outcome),
+        symmetryFingerprint(again.measured.records[0], again.outcome),
+      ),
     };
   }
   return attach(measured, outcome, { estimate: c.estimate, cls: c.cls, closing: c.closing, symmetry }, fig.hull);
@@ -367,39 +374,155 @@ export function formatHeadline(rows: readonly GridHeadline[]): string {
   return [line(head), line(widths.map((w) => '-'.repeat(w))), ...body.map(line)].join('\n');
 }
 
+type GridRegressionKind = 'wrong-answer' | 'new-error' | 'new-refusal' | 'lost-success' | 'unnatural-proof' | 'symmetry-mismatch';
+interface GridRegression {
+  readonly kind: GridRegressionKind;
+  readonly inputId: string;
+  readonly taskId: string;
+  readonly method: ExportRecord['method'];
+  readonly previousVerdict: ExportRecord['verdict'] | null;
+  readonly verdict: ExportRecord['verdict'];
+  readonly image?: string;
+}
+
 export interface GateResult {
   readonly ok: boolean;
   readonly failures: readonly string[];
+  readonly regressions: readonly GridRegression[];
   readonly counts: ReturnType<typeof compareExports>['counts'];
+  readonly coverage: {
+    readonly comparedRecords: number;
+    readonly baselineOnlyInputs: number;
+    readonly candidateOnlyInputs: number;
+    readonly unmeasuredRecords: number;
+    readonly comparedSymmetryPairs: number;
+    readonly baselineOnlySymmetryPairs: number;
+    readonly candidateOnlySymmetryPairs: number;
+    readonly timingConditions: 'matching' | 'different' | 'unrecorded';
+    readonly timingSkipped: readonly string[];
+  };
 }
+
+function gridSelection(doc: ComparisonExport): string {
+  const { tier, stride = 1, figures = null, kinds = null, review = !figures && !kinds, methods, disabledRecipes } = doc.policy.selection;
+  const order = (values: unknown) => (Array.isArray(values) ? [...new Set(values)].sort() : null);
+  return JSON.stringify([tier, stride, order(figures), order(kinds), review, order(methods), order(disabledRecipes)]);
+}
+
+function timingConditions(baseline: ComparisonExport, candidate: ComparisonExport): GateResult['coverage']['timingConditions'] {
+  const identity = ({ conditions }: ComparisonExport) => {
+    const { node, cache, locale, gridRuntime } = conditions;
+    if (!node || !gridRuntime?.cpu || !gridRuntime.platform || !gridRuntime.arch) return null;
+    const { platform, arch, cpu, batch } = gridRuntime;
+    if (!Number.isSafeInteger(batch) || batch < 1) return null;
+    return JSON.stringify([node, cache, locale, platform, arch, cpu, batch]);
+  };
+  const before = identity(baseline);
+  const after = identity(candidate);
+  return !before || !after ? 'unrecorded' : before === after ? 'matching' : 'different';
+}
+
 /** The `grid.md` section 6 gate: what a merged slice may not do on `core` against the baseline. */
 export function gridGate(baseline: ComparisonExport, candidate: ComparisonExport): GateResult {
   const compared = compareExports(baseline, candidate);
-  const before = summarizeGrid(baseline);
-  const after = summarizeGrid(candidate);
-  const failures: string[] = [];
-  for (const [key, cell] of after) {
-    const old = before.get(key);
-    if (!old) continue;
-    const worse = (name: string, now: number, was: number) => now > was && failures.push(`${key}: ${name} ${was} -> ${now}`);
-    worse('wrong/weaker/unsound', cell.wrong + cell.weaker + cell.unsound, old.wrong + old.weaker + old.unsound);
-    worse('refusals', cell.refused + cell.errors, old.refused + old.errors);
-    worse('unnatural', cell.unnatural, old.unnatural);
-    worse('symmetry mismatches', cell.mismatches, old.mismatches);
+  const sameSelection = gridSelection(baseline) === gridSelection(candidate);
+  const baselineInputs = new Map(baseline.inputs.map((input) => [input.inputId, input]));
+  const candidateInputs = new Map(candidate.inputs.map((input) => [input.inputId, input]));
+  const rowKey = (record: Pick<ExportRecord, 'inputId' | 'method'>) => `${record.inputId}/${record.method}`;
+  const baselineRecords = new Map(baseline.records.map((record) => [rowKey(record), record]));
+  const lostSuccesses = new Set(compared.transitions.filter((row) => row.transition === 'lost').map(rowKey));
+  const regressions: GridRegression[] = [];
+  const timingSkipped: string[] = [];
+  const coverage = {
+    comparedRecords: 0,
+    baselineOnlyInputs: compared.onlyInBaseline.length,
+    candidateOnlyInputs: compared.onlyInCandidate.length,
+    unmeasuredRecords: compared.notComparable.length,
+    comparedSymmetryPairs: 0,
+    baselineOnlySymmetryPairs: 0,
+    candidateOnlySymmetryPairs: 0,
+    timingConditions: timingConditions(baseline, candidate),
+    timingSkipped,
+  };
+  const untimed = new Set<string>();
+
+  for (const record of candidate.records) {
+    const key = rowKey(record);
+    const previous = baselineRecords.get(key);
+    const input = candidateInputs.get(record.inputId)!;
+    const regression = (kind: GridRegressionKind, image?: string) =>
+      regressions.push({
+        kind,
+        inputId: record.inputId,
+        taskId: input.taskId,
+        method: record.method,
+        previousVerdict: previous?.verdict ?? null,
+        verdict: record.verdict,
+        ...(image ? { image } : {}),
+      });
+    const wrong = ['wrong-answer', 'weaker-answer', 'unsound-proof'].includes(record.verdict);
+    if (wrong) regression('wrong-answer');
+    if (!previous || record.outcome === 'not-measured' || previous.outcome === 'not-measured') continue;
+    coverage.comparedRecords++;
+    if (record.outcome === 'error' && previous.outcome !== 'error') regression('new-error');
+    else if (record.outcome === 'refused' && previous.outcome === 'success') regression('new-refusal');
+    else if (lostSuccesses.has(key) && !wrong) regression('lost-success');
+    if (previous.grid?.unnatural === false && record.grid?.unnatural === true) regression('unnatural-proof');
+    const oldPair = previous.grid?.symmetry;
+    const newPair = record.grid?.symmetry;
+    if (oldPair && newPair && oldPair.image === newPair.image) {
+      coverage.comparedSymmetryPairs++;
+      if (oldPair.consistent && !newPair.consistent) regression('symmetry-mismatch', newPair.image);
+    } else {
+      if (oldPair) coverage.baselineOnlySymmetryPairs++;
+      if (newPair) coverage.candidateOnlySymmetryPairs++;
+    }
+    const earlier = baselineInputs.get(record.inputId)!;
+    if (input.group !== 'review' && (earlier.timing.elapsedMs === null || input.timing.elapsedMs === null)) {
+      untimed.add(input.kind);
+      untimed.add('total');
+    }
   }
-  if (compared.counts.lost) failures.push(`${compared.counts.lost} record(s) lost their success`);
-  const rowsBefore = new Map(headline(before).map((r) => [r.label, r]));
-  for (const row of headline(after)) {
+
+  const failures: string[] = [];
+  if (!coverage.comparedRecords) failures.push('No measured records match the baseline');
+  if (sameSelection && (coverage.baselineOnlyInputs || coverage.unmeasuredRecords || coverage.baselineOnlySymmetryPairs))
+    failures.push('The run is missing baseline measurements for the same selection');
+  const labels: Record<GridRegressionKind, string> = {
+    'wrong-answer': 'wrong/weaker/unsound record(s)',
+    'new-error': 'new execution error(s)',
+    'new-refusal': 'new refusal(s)',
+    'lost-success': 'lost success verdict(s)',
+    'unnatural-proof': 'new unnatural proof(s)',
+    'symmetry-mismatch': 'new symmetry mismatch(es)',
+  };
+  for (const [kind, label] of Object.entries(labels)) {
+    const count = regressions.filter((row) => row.kind === kind).length;
+    if (count) failures.push(`${count} ${label}`);
+  }
+  const rowsBefore = new Map(headline(summarizeGrid(baseline)).map((r) => [r.label, r]));
+  const sameTimingInputs =
+    sameSelection &&
+    !coverage.baselineOnlySymmetryPairs &&
+    !coverage.candidateOnlySymmetryPairs &&
+    coverage.comparedRecords === baseline.records.length &&
+    coverage.comparedRecords === candidate.records.length &&
+    baseline.records.every((record, at) => rowKey(record) === rowKey(candidate.records[at]));
+  for (const row of headline(summarizeGrid(candidate))) {
+    if (row.label === 'review') continue;
     const old = rowsBefore.get(row.label);
-    // A subset run is compared only where it measured exactly what the baseline measured.
-    if (!old || !old.p95 || old.n !== row.n) continue;
+    // A different selection also changes which measurements warm each child process.
+    if (!sameTimingInputs || coverage.timingConditions !== 'matching' || !old?.p95 || old.n !== row.n || untimed.has(row.label)) {
+      timingSkipped.push(row.label);
+      continue;
+    }
     if (row.label === 'total') {
       if (row.totalMs > 1.1 * old.totalMs)
         failures.push(`total time ${Math.round(old.totalMs)} -> ${Math.round(row.totalMs)} ms (limit +10%)`);
-    } else if (row.label !== 'review' && row.p95 > 1.25 * old.p95)
+    } else if (row.p95 > 1.25 * old.p95)
       failures.push(`${row.label}: p95 ${Math.round(old.p95)} -> ${Math.round(row.p95)} ms (limit +25%)`);
   }
-  return { ok: failures.length === 0, failures, counts: compared.counts };
+  return { ok: failures.length === 0, failures, regressions, counts: compared.counts, coverage };
 }
 
 /** A candidate export of the whole grid: the pieces measured by the runner, in a fixed order. */

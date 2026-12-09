@@ -9,7 +9,7 @@ import { RAD_ONE, radAdd, radEq, radDiv, radMul, radSquare, radSub } from '../..
 import { v3, vScale } from '../../math/vec3';
 import { line, orthogonal } from './pilotIncidence';
 import { regularSideAltitude } from './regularMetric';
-import { areaBaseAltitude, areaEdgeScale, areaEquilateral, areaHeron, areaRightTriangle, TRIANGLE_AREA_RULES } from './triangleArea';
+import { areaBaseAltitude, areaEdgeScale, areaEquilateral, areaHeron, areaIsosceles, areaRightTriangle, TRIANGLE_AREA_RULES } from './triangleArea';
 
 const orders: Triple[] = [
   ['A', 'B', 'C'],
@@ -86,6 +86,18 @@ function side(facts: readonly Claim[], a: string, b: string) {
 }
 
 describe('exact triangle area rules', () => {
+  it('uses a proved equality with either measured isosceles leg', () => {
+    const { snapshot, lengths, expected } = fixture('3', '3');
+    const base = side(lengths, 'B', 'C');
+    const equality: Claim = { kind: 'equal-length', first: ['C', 'A'], second: ['A', 'B'] };
+    for (const triangle of orders)
+      for (const endpoint of ['B', 'C']) {
+        const binding = { kind: 'area.isosceles', triangle, vertex: 'A' } as const;
+        const [area] = checked(areaIsosceles, snapshot, binding, [base, side(lengths, 'A', endpoint), equality]);
+        expect(area).toEqual({ kind: 'triangle-area-sq', triangle, value: expected });
+      }
+  });
+
   it('derives equilateral area from all three measured sides over rational/radical scales and vertex orders', () => {
     expect(TRIANGLE_AREA_RULES).toContain(areaEquilateral);
     expect(areaEquilateral).toMatchObject({ family: 'planimetry', chapter: 'planimetry', cost: 1, print: 'step' });

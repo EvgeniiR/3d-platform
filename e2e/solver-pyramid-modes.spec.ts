@@ -125,16 +125,20 @@ test('the teacher can show why the distance from the apex to a base side is the 
   await press(card.getByRole('button', { name: 'Показать все шаги', exact: true }));
   const rows = card.locator('.steps > li');
   await expect(rows).toHaveCount(2);
-  await press(rows.first().locator('button.step'));
+  await press(rows.locator('button.step').filter({ hasText: /расстояние от точки S до прямой AB/ }));
   const active = card.getByTestId('walkthrough-step');
-  await expect(active.locator('.step__note')).toContainText('апофема пирамиды');
-  await expect(active.locator('.step__note')).toContainText('катеты');
-  const work = (await active.locator(texSelector).allTextContents()).join(' ');
-  expect(work).toContain('9+16=25');
-  expect(work).toContain('SH=5');
+  const note = active.locator('.step__note');
+  await expect(note).toContainText(/медиана (?:SH|HS) перпендикулярна AB/);
+  await expect(note).toContainText('прямоугольный');
+  const work = (await active.locator(texSelector).allTextContents()).map((line) => line.replace(/\s/g, ''));
+  expect(work).toEqual(
+    expect.arrayContaining([
+      expect.stringMatching(/^(?:SO|OS)=4.*(?:OH|HO)=.*=3$/),
+      expect.stringMatching(/^(?:SH|HS)=\\sqrt\{(?:SO|OS)\^2\+(?:OH|HO)\^2\}=\\sqrt\{4\^2\+3\^2\}=5$/),
+    ]),
+  );
   await expect(active.locator('.katex-error')).toHaveCount(0);
   await info.attach('slant-height', { body: await page.screenshot(), contentType: 'image/png' });
-  await press(rows.last().locator('button.step'));
   await press(card.getByRole('button', { name: 'Показать ответ', exact: true }));
-  await expect(card.locator(`.answer__value ${texSelector}`)).toContainText('5');
+  await expect(card.locator(`.answer__value ${texSelector}`)).toHaveText(/=\s*5$/);
 });

@@ -51,7 +51,9 @@ it('computes the projected leg in the same inscribed triangle in a rotated hexag
   const input = assembleSolveInput({ scene, taskKind: kind, slots: { point: ['B'], line: ['A1', 'D'] } });
   const { applications, solution, stepOf, right } = checkedAltitude(solve(kind, { ...input, method: 'synthetic' }));
   const baseAngle = applications.find(
-    ({ binding }) => binding.kind === 'regular.inscribed-right-angle' && binding.vertex === 'B' && binding.diameter.includes('D'),
+    ({ binding }) =>
+      (binding.kind === 'regular.inscribed-right-angle' && binding.vertex === 'B' && binding.diameter.includes('D')) ||
+      (binding.kind === 'regular.side-altitude' && binding.vertex === 'D' && binding.foot === 'B' && binding.side.includes('A')),
   );
   if (!baseAngle) throw Error('Expected the inscribed angle in the projected triangle');
   const base = stepOf(baseAngle.id);

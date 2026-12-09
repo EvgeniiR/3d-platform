@@ -3,16 +3,14 @@ import { ordinaryDiscovery } from '../planning/ordinaryDiscovery';
 /** Registry-injected distance assembly; the production boundary owns final views and scale. */
 import { radEq, type Rad } from '../../math/rad';
 import { type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
-import { finalizePresentation, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
+import type { Finalized, PresentationRecord } from '../claim/presentationFinalize';
 import { factKey, stableKey } from '../claim/identity';
 import type { Claim, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
-import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import type { Solution, SolveInput } from '../types';
+import { skewArgument } from './argument';
 import { prepareSkew, type SkewPreparation, type PreparedSkewTask } from './prepare';
 import type { SkewQuestion } from './types';
-import { skewMethodPolicy } from './methodPolicy';
-import { SKEW_RENDER_POLICY } from './renderPolicy';
-import { renderSkewSolution } from './templates';
+import type { renderSkewSolution } from './templates';
 
 export interface SkewSolveOptions {
   readonly rules: RuleRegistry;
@@ -51,20 +49,16 @@ export function solvePreparedSkew(task: PreparedSkewTask, options: SkewSolveOpti
   if (task.context.method !== 'synthetic' && task.context.method !== 'volume') return { status: 'outside-framework', reason: 'method' };
   if (task.source.id !== task.ordinary.source.id || stableKey(task.context) !== stableKey(task.ordinary.context))
     return { status: 'invalid-input', reason: 'definitions' };
+  const argument = skewArgument(task.question, options.rules);
   const result = solveOrdinaryFamily<Rad>({
+    ...argument,
     task: task.ordinary,
-    rules: options.rules,
-    authority: FIGURE_AUTHORITY,
     discovery: ordinaryDiscovery,
-    stableChecks: ordinarySourceChecks(options.rules),
-    goalPolicy: (snapshot) => skewMethodPolicy(snapshot, task.question),
-    renderPolicy: () => SKEW_RENDER_POLICY,
+    stableChecks: ordinarySourceChecks(argument.rules),
     teaching: { domain: 'distance-skew-lines' },
     limits: options.limits,
     readValue: (claim) => requestedValue(task.question, claim),
     equalValues: radEq,
-    finalize: (snapshot, proof, plan) =>
-      finalizePresentation(renderSkewSolution(snapshot, proof, options.rules, task.question, plan), proof, snapshot),
   });
   if (result.status !== 'proved') return result;
   try {

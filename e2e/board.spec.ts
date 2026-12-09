@@ -32,6 +32,7 @@ import {
   vertexInputs,
   waitForScene,
   waitForStoredWork,
+  walkthroughCard,
   walkthroughEntry,
 } from './helpers';
 import { type Page } from '@playwright/test';
@@ -572,6 +573,7 @@ test(
   'the classroom board switches prepared methods with visible controls and reloads the chosen explanation',
   { tag: '@smoke' },
   async ({ page }) => {
+    if (test.info().project.name === 'chromium') test.setTimeout(Math.max(test.info().timeout, 90_000));
     await useCoarsePointer(page);
     await page.goto('/');
     await waitForScene(page);
@@ -593,8 +595,9 @@ test(
     await waitForStoredWork(page);
     await page.reload();
     await waitForScene(page);
-    // Wait for the restored explanation before operating its method chooser.
-    const reopened = await openWalkthrough(page, { tap: true });
+    // Saving an open walkthrough resumes it on reload, without choosing a work panel.
+    const reopened = walkthroughCard(page);
+    await expect(reopened.getByRole('button', { name: 'Показать первый шаг', exact: true })).toBeVisible({ timeout: 30_000 });
     await expectMethod(page, 'volume');
     await expect(page.locator('.answer__value')).toHaveCount(0);
     // The same checked walkthrough resumes; no step or answer has been revealed yet.

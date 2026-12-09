@@ -1,14 +1,9 @@
-import type { InferenceWorkspace } from './inferenceWorkspace';
-import type { CheckedFragmentData } from './checkedFragments';
-import type { PreparedCheckedContinuation } from './checkedFragmentWorkspace';
-import type { ExtractionStats } from './inferenceExtraction';
-import type { RuleCheckMemo } from './ruleCheckMemo';
 import type { ProofQuality } from './proofQuality';
-import type { SchoolContinuationPolicy, SchoolRenderPlan } from './schoolRenderPlanTypes';
 import type { PlaneRef } from '../../model/planeRef';
 import type { Rad } from '../../math/rad';
 import type { RootSumTerm } from '../../math/format';
 import type { V3 } from '../../math/vec3';
+import type { GeneralBaseAngle } from '../../model/templatesGeneral';
 import type { Scene, PointDef } from '../../model/types';
 import type { GraphRenderBlock, GraphRenderPlan, GraphNamingContext, GraphBlockTemplate, GraphRenderedProof } from './renderGraphTypes';
 
@@ -249,6 +244,20 @@ export type GeneralFigureSource =
       readonly basePlane: PlaneId;
       readonly vertical: DirectHeightGiven;
     };
+export interface ParallelogramBaseSource {
+  readonly kind: 'parallelogram-base';
+  readonly base: {
+    readonly kind: 'parallelogram';
+    readonly cycle: Square;
+    readonly given: {
+      readonly mode: 'sas';
+      readonly a: Rad;
+      readonly b: Rad;
+      readonly angle: GeneralBaseAngle;
+    };
+  };
+  readonly basePlane: PlaneId;
+}
 /** Geometry metadata and authored dimension authority have separate roles. */
 type BoxSource = {
   readonly kind: 'box';
@@ -279,6 +288,7 @@ export interface SixEdgeTetrahedronSource {
 export type FigureSource =
   | SixEdgeTetrahedronSource
   | GeneralFigureSource
+  | ParallelogramBaseSource
   | {
       readonly kind: 'regular-octahedron';
       readonly equator: Square;
@@ -319,6 +329,7 @@ export interface ProofSnapshot {
     readonly selected: readonly PointId[];
     /** Authenticated eligible definitions and active discovery membership have separate lifetimes. */
     readonly lifecycle?: 'definition-arena-v1';
+    readonly scope?: 'parallelogram-base';
     readonly initialSelected?: readonly PointId[];
     readonly question?: { readonly kind: 'section' | 'section-kind'; readonly plane: Readonly<PlaneRef> };
   };
@@ -447,7 +458,9 @@ interface BindingFields {
   'regular.hexagon-directions': { readonly cycle: Cycle };
   'regular.hexagon-centre-directions': { readonly cycle: Cycle; readonly centre: PointId };
   'regular.parallel-chords': { readonly cycle: Cycle; readonly first: LineRef; readonly second: LineRef };
+  'regular.opposite-sides': { readonly cycle: Cycle; readonly first: LineRef; readonly second: LineRef };
   'parallel.transitive': { readonly first: LineRef; readonly via: LineRef; readonly second: LineRef };
+  'parallel.translation-composition': { readonly first: Triple; readonly second: Triple };
   'measure.ratio-lengths': { readonly numerator: LineRef; readonly denominator: LineRef };
   'measure.ratio-scale': { readonly numerator: LineRef; readonly denominator: LineRef };
   'incidence.noncollinear': { readonly triangle: Triple };
@@ -785,6 +798,7 @@ interface BindingFields {
   'angle.equilateral-median': { readonly at: PointId; readonly side: PointId; readonly other: PointId; readonly midpoint: PointId };
   'angle.equilateral': { readonly at: PointId; readonly a: PointId; readonly b: PointId };
   'angle.cosine': { readonly at: PointId; readonly a: PointId; readonly b: PointId };
+  'angle.isosceles-apex': { readonly at: PointId; readonly a: PointId; readonly b: PointId };
   'angle.right-ratio': { readonly at: PointId; readonly a: PointId; readonly b: PointId; readonly right: PointId };
   'angle.right-tangent': { readonly at: PointId; readonly a: PointId; readonly b: PointId; readonly right: PointId };
   'angle.lines': { readonly first: LineRef; readonly second: LineRef; readonly at: PointId; readonly a: PointId; readonly b: PointId };
@@ -812,6 +826,7 @@ interface BindingFields {
   'body.pyramid': { readonly base: Cycle; readonly apex: PointId; readonly foot: PointId; readonly basePlane: PlaneId };
   'body.regular-tetrahedron': { readonly vertices: Tetra; readonly squareFaces?: readonly Square[] };
   'volume.bipyramid-sum': BipyramidFrame;
+  'volume.bipyramid-common-altitude': BipyramidFrame;
   'angle.line-plane-section': {
     readonly line: LineRef;
     readonly plane: PlaneId;
@@ -1072,8 +1087,6 @@ export interface FactRevision {
 /** Diagnostic attribution of existing proposal work; these are not independent budgets. */
 export type ProposalWorkPhase =
   'queue' | 'index' | 'selection' | 'domain' | 'selector' | 'registration' | 'reconciliation' | 'notification' | 'legacy';
-/** Where combination work, paid from `combinations`, is spent. */
-export type CombinationWorkPhase = 'queue' | 'frontier' | 'preparation' | 'leaf';
 export interface RuleView {
   readonly snapshot: ProofSnapshot;
   readonly facts: readonly FactEntry[];
@@ -1177,84 +1190,6 @@ interface FiniteDiscovery {
    */
   readonly gated?: boolean;
   propose(view: RuleView, binding: RuleBinding, shapes?: readonly string[]): Iterable<RuleProposal>;
-}
-export interface AgendaDiagnostics {
-  readonly inference?: {
-    readonly manifest: 'compact-inference-v1';
-    readonly inheritedTemplates: number;
-    readonly concreteApplications: number;
-    readonly extractionGoalLimit: number | null;
-    readonly pendingTemplates: readonly { readonly rule: string; readonly reason: string }[];
-    readonly pendingTemplateCount: number;
-    readonly facts: number;
-    readonly templates: number;
-    readonly premiseLinks: number;
-    readonly witnessLinks: number;
-    readonly encodedBytes: number;
-    readonly witnessValidations: number;
-    readonly materializations: number;
-    readonly materialization?: ReturnType<InferenceWorkspace['statistics']>['materialization'];
-    readonly extractionCharges: number;
-    readonly recoveryCaptureCells?: number;
-    readonly recoveryCapturePeak?: number;
-    readonly recoveryCaptureLimit?: number;
-    readonly recoveryActive?: number;
-    readonly recoveryActivePeak?: number;
-    readonly recoveryDeferred?: number;
-    readonly recoveryDeferredPeak?: number;
-    readonly recoveryQueueCells?: number;
-    readonly recoveryQueuePeak?: number;
-    readonly recoveryQueueLimit?: number;
-    readonly extraction: Readonly<ExtractionStats>;
-  };
-  /** Lookup counts belong to this search; retained capacity belongs to its bounded request-local memo. */
-  readonly ruleCheckMemo?: {
-    readonly hits: number;
-    readonly misses: number;
-    readonly evictions: number;
-    readonly retained: number;
-    readonly retainedBytes: number;
-  };
-  /** Exact partition of `stats.proposals`; optional on older cached attempts. */
-  readonly proposalWork?: Readonly<Record<ProposalWorkPhase, number>>;
-  /** Exact partition of `stats.combinations`. */
-  readonly combinationWork: Readonly<Record<CombinationWorkPhase, number>>;
-  /** Owner-attributed execution; notification work outside a job remains unattributed. */
-  readonly combinationWorkByRule?: readonly { readonly rule: string; readonly work: Readonly<Record<CombinationWorkPhase, number>> }[];
-  readonly rules: readonly {
-    readonly rule: RuleId;
-    readonly discoveryStarts: number;
-    readonly discoveryResumes: number;
-    readonly discoveryProposalCharges: number;
-    readonly factWakeups: number;
-  }[];
-  readonly notificationProposalCharges: number;
-  readonly unchangedVectors: number;
-  readonly pendingRules?: readonly { readonly rule: string; readonly ready: number; readonly deferred: number; readonly gated: number }[];
-  /** Search-local capture reuse; retainedFacts counts latest revisions, not revision history. */
-  readonly frontierCaptures?: {
-    readonly hits: number;
-    readonly misses: number;
-    readonly copiedEntries: number;
-    readonly identityHits: number;
-    readonly identityMisses: number;
-    readonly retainedFacts: number;
-  };
-  /** First accepted application per rule, before finalization; at most two output keys of 1024 characters, with explicit omissions. */
-  readonly firstAdmissions?: readonly {
-    readonly rule: RuleId;
-    readonly sequence: number;
-    readonly outputs: readonly string[];
-    readonly omittedOutputs: number;
-    readonly truncatedOutputs: number;
-  }[];
-  readonly attemptedHits: number;
-  readonly frontierAdditions: number;
-  readonly frontierEvictions: number;
-  readonly chargedGoals: readonly { readonly root: EvidenceRef; readonly accepted: boolean }[];
-  /** Goals the presenter could not print: the first few with the error, and how many in all. */
-  readonly renderRejected?: readonly { readonly root: EvidenceRef; readonly rule: string; readonly error: string }[];
-  readonly renderRejectedCount?: number;
 }
 /** Planning metadata describes necessary evidence, never an established conclusion. */
 export interface BackwardObligation {
@@ -1488,48 +1423,7 @@ export interface CompleteProofObjective {
   /** A rejection makes the complete candidate ineligible, with its reason; it is never retained or selected. */
   readonly rank: (plan: ObjectivePlan, proof: ReplayedProof, registry: RuleRegistry) => ObjectiveRating | ObjectiveRejection;
 }
-export interface SearchRequest<Presentation extends SchoolContinuationPolicy | undefined = undefined> extends ReplayOptions {
-  /** Prolonged scheduling removes cumulative work quotas; archive/retention/depth limits still apply. */
-  readonly prolongedWork?: true;
-  readonly onResidentCapacity?: () => void;
-  readonly onCheckpoint?: (result: SearchResult<SchoolRenderPlan>) => void;
-  readonly publicationClass?: (goal: CompletedGoal<SchoolRenderPlan>) => 'complete' | 'incomplete' | 'rejected';
-  /** Untrusted concrete fragments: freshly checked and imported without promoting conclusions to givens. */
-  readonly continuation?: readonly CheckedFragmentData[];
-  /** Private freshly checked forest prepared before family construction-context enrollment. */
-  readonly preparedContinuation?: PreparedCheckedContinuation;
-  /** The owning compiler can recompile its same declared language using freshly verified value-free ports. */
-  readonly continuationRules?: (snapshot: ProofSnapshot, known: readonly ClaimPattern[]) => RuleRegistry;
-  /** Internal compact-engine boundary; public SolveInput and certificates keep their existing shape. */
-  readonly workspace?: InferenceWorkspace;
-  readonly retainWorkspace?: (workspace: InferenceWorkspace) => void;
-  /** Optional request-local pure-check reuse; it cannot authorize a source or bypass replay. */
-  readonly ruleCheckMemo?: RuleCheckMemo;
-  readonly schoolPresentation?: Presentation;
-  /** Retain completed goals within the existing goal bound for adapter-finalized competition. */
-  readonly retainGoals?: boolean;
-  readonly completeObjective?: CompleteProofObjective;
-  /** Identity of the competing plan; required with a complete objective so that its rank sees the plan, not only the snapshot. */
-  readonly planId?: string;
-  readonly renderPolicy?: RenderPolicy;
-  readonly authority: SourceAuthority;
-  readonly snapshot: ProofSnapshot;
-  readonly rules: RuleRegistry;
-  readonly goal: (claim: Claim) => boolean;
-  readonly limits?: Partial<SearchLimits>;
-  /**
-   * Which producers of a fact the agenda combines. `all` (default) keeps every configured alternative
-   * from the start. `first` keeps the best producer of each fact and widens in the deferred ones only
-   * when that pass finds no proof; `first-then-all` widens them in afterwards in any case, within a
-   * budget no larger than the first pass spent. A skipped widening is reported as an alternatives cap.
-   */
-  readonly producers?: 'all' | 'first' | 'first-then-all';
-}
-export type SearchResult<Plan extends GraphRenderPlan<unknown> = RenderPlan> = {
-  readonly agenda?: AgendaDiagnostics;
-  /** Historical pricing observation, independent of which concrete candidates remain resident. */
-  readonly objectiveObservation?: { readonly unmeasured: boolean; readonly unknown: readonly string[] };
-} & (
+export type SearchResult<Plan extends GraphRenderPlan<unknown> = RenderPlan> =
   | {
       readonly status: 'proved';
       readonly completedGoals?: readonly CompletedGoal<Plan>[];
@@ -1546,8 +1440,7 @@ export type SearchResult<Plan extends GraphRenderPlan<unknown> = RenderPlan> = {
       readonly reason: 'closure-exhausted' | 'budget' | 'pruned' | 'presentation';
       readonly store: ApplicationStore;
       readonly stats: SearchStats;
-    }
-);
+    };
 
 export type RenderBlock = GraphRenderBlock<Application>;
 /** Presentation-only refinement; context-sensitive admission never changes proof authority or quality. */

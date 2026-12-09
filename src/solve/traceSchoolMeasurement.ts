@@ -1,4 +1,4 @@
-import { traceProofRoute } from './sections/traceRoute';
+import { checkedSectionTraceRoute } from './sections/traceRoute';
 import { otherMethodsTail } from './methodSupport';
 import { noSearchDiagnostics, searchDiagnostics } from './searchDiagnostics';
 /** A complete replayed school argument owns its default; saved legacy constructions remain explicit alternatives. */
@@ -7,7 +7,6 @@ import { lengthAnswer, rootValue } from '../math/format';
 import { routeKey } from './routes';
 import { prepareSectionShared } from './sections/sharedPreparation';
 import { solvePreparedSection } from './sections/solve';
-import { sectionTraceProofCertificate } from './sections/traceCertificate';
 import { retainedEvidence } from './claim/presentationFinalize';
 import { PRICED_TOOL_RULES } from './claim/toolClasses';
 import { TRACE_PROJECTED_AREA_STEP } from './sectionCoordinates';
@@ -66,18 +65,10 @@ export function schoolTraceMeasurement(kind: TaskKind, input: SolveInput): Metho
       : refuse();
   };
   if (outcome.status !== 'proved') return continuation();
-  const certificate = sectionTraceProofCertificate(outcome.snapshot, outcome.proof);
-  if (!certificate) return continuation('trace-certificate');
-  const described = traceProofRoute(
-    outcome.snapshot,
-    certificate.events.map(({ event }) => event),
-  );
-  if (!described) return continuation('trace-route');
-  const { code } = described;
-  const label = outcome.proof.applications.some(({ binding }) => binding.kind === 'section.hexagonal-prism-midlevel')
-    ? tr('След на полувысоте')
-    : described.label;
-  if (input.route && routeKey(input.route) !== routeKey(code)) return continuation('trace-route');
+  const selected = checkedSectionTraceRoute(outcome.snapshot, outcome.proof);
+  if (!selected.ok) return continuation(selected.reason);
+  const { route, routeLabel } = selected;
+  if (input.route && routeKey(input.route) !== routeKey(route)) return continuation('trace-route');
   // The single candidate finalization already decided the task-order names; the trace method only
   // accepts a proof whose corners carry them and never renders or names it a second time.
   if (outcome.presentation !== 'task-order') return continuation('presentation');
@@ -120,8 +111,8 @@ export function schoolTraceMeasurement(kind: TaskKind, input: SolveInput): Metho
     ok: true,
     solution: {
       ...schoolSolution,
-      route: code,
-      routeLabel: label,
+      route,
+      routeLabel,
     },
   };
 }

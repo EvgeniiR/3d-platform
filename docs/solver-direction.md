@@ -148,9 +148,9 @@ These experiments describe the revisions measured in section 2; current ownershi
    figure point when its position is one, in either orientation of the two sides (the unsigned dihedral angle is
    symmetric). The technique enumeration limits at those measured revisions are not the constraint: raising
    them tenfold changes no outcome and no timing.
-4. **Admission gates.** The angle family in `src/solve/angles/prepare.ts` rejects general prisms,
-   pyramids and parallelepipeds before any search and admits only midpoint, division, ratio and foot
-   definitions in the closure of the question's points.
+4. **Admission gates.** At the measured revisions above, the angle family rejected unsupported
+   general figures before search. Current source admission includes supported general prisms and
+   pyramids, with an independent parallelogram-base source when a line-angle question needs only the base.
 5. **Terminal cases.** At `2d1d26ad` a line parallel to the plane is refused at structure recognition
    instead of being answered as 0°. At `fc98da57` the direct case is answered, but a parallelism that
    itself needs a proof (the line through the midpoints of two face diagonals) is still refused even
@@ -235,7 +235,7 @@ A step counts as done when all of the following hold:
 - the probe solves at least 15 of 31 and loses no problem that `2d1d26ad` solves;
 - the grid gate against `src/solve/bench/grid-baseline.json` passes: no wrong answer, no lost success,
   no new refusal, time percentiles within the gate's limits;
-- the task-book bench holds: the whole-task-book run (`npm run solve:bench`) loses no entry that the previous revision solves, and the optimality gate (`npm run solve:optimality`) loses no solved, optimal or tool-free entry;
+- the task-book bench holds: the whole-task-book run (`npm run solve:bench`) loses no entry that the previous revision solves, and the optimality gate (`npm run solve:optimality`) preserves solved, optimal, tool-free and checked complete arguments per task and method where the baseline records them;
 - the dihedral strategies regression suite passes;
 - `npm run typecheck` and `npm test` pass.
 
@@ -248,10 +248,14 @@ npm run solve:probe
 npm run solve:optimality -- --audit <audit tables>
 npm run solve:grid -- --tier core --out /path/outside/the/repository --compare src/solve/bench/grid-baseline.json
 npm run test:regression -- src/solve/angles/dihedralStrategies.regression.test.ts
+
+# Reproduce the committed method reference in a separate file.
+NODE_OPTIONS=--max-old-space-size=1536 npm run solve:optimality -- --reference 37d1ac2ac --no-baseline --write-baseline /tmp/optimality-method-baseline.json
 ```
 
-The grid takes about ten minutes and must not run together with vitest. The probe takes about a
-minute; the optimality gate about a minute and a half on eight workers. The regression file takes under a minute.
+The grid takes about ten minutes and must not run together with vitest. The probe and the regression
+file take about a minute each. The optimality gate runs serially by default and checks the
+per-method reference alongside the historical task-level reference.
 
 To test a budget hypothesis without editing the code, load the solver through vite's `ssrLoadModule`
 from a scratch script with a `transform` plugin that rewrites the frozen limit objects at load time;

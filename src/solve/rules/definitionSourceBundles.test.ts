@@ -85,6 +85,27 @@ it('does not name a generated carrier in a zero-premise native source applicatio
   ).toBe(true);
 });
 
+it('keeps checked drawing cost independent of unused source declaration carriers', () => {
+  const scene = templateScene('cube', { a: '6' });
+  const snapshot = createFigureSnapshot(scene, [], { diagonal: { triple: ['A', 'C', 'C1'] } }, {})!;
+  const measure = (planes: readonly string[]) => {
+    const binding = { kind: 'definition.box', source: 'figure', planes } as const;
+    const checked = definitionBox.check(snapshot, binding, [])!;
+    const app = application(snapshot, binding, [], checked.outputs);
+    const graph = candidate([app]);
+    const result = replay(snapshot, graph.candidate, graph.store, [definitionBox], undefined, FIGURE_AUTHORITY, {
+      context: PILOT_PROOF_CONTEXT,
+    });
+    if (!result.ok) throw Error('Expected the native source fact to replay');
+    return result.proof.quality;
+  };
+
+  const minimal = measure([]);
+  expect(minimal).toMatchObject({ auxiliaryPlanes: 0, drawingComplexity: 0, cost: 0 });
+  expect(sourceDeclarationPlanes(snapshot)).toEqual(['diagonal']);
+  expect(measure(sourceDeclarationPlanes(snapshot))).toEqual(minimal);
+});
+
 it('binds finite producer requests at issuance and preserves an explicitly chosen carrier set', () => {
   const initial = createFigureSnapshot(templateScene('cube', { a: '6' }), [], {}, {})!,
     spine = new MetricSpine(initial);

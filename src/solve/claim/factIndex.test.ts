@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as identity from './identity';
 import { q, R, X, Y } from './core.testSupport';
-import { createFactIndex } from './factIndex';
+import { createFactIndex } from './factIndex.testSupport';
 import { factShape } from './factShape';
 import { factKey } from './identity';
 import type { Claim, ProposalWorkPhase } from './types';

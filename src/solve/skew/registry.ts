@@ -6,11 +6,12 @@ import { SKEW_DISTANCE_RULES } from '../rules/skewDistance';
 import { SECTION_SHAPE_RULES } from '../rules/sectionShapes';
 import { parallelTransitive, regularParallelChords } from '../rules/parallelProperties';
 import { sectionNoncollinearArea, sectionNonparallel } from '../rules/sectionIncidence';
+import { pyramidFaceApothem, requestedPyramidFaceApothem } from '../rules/pyramidDimensions';
 
 export const SKEW_ACTIVATION_ENABLED: boolean = true;
 
 const composed: RuleRegistry = [
-  ...ANGLE_RULES,
+  ...ANGLE_RULES.map((rule) => (rule === requestedPyramidFaceApothem ? pyramidFaceApothem : rule)),
   ...POINT_LINE_RULES,
   ...SECTION_SHAPE_RULES,
   ...SKEW_DISTANCE_RULES,

@@ -19,6 +19,7 @@ import type {
 } from '../claim/types';
 import { ruleAllowed } from '../claim/policy';
 import { definitionParents, resolvePlane } from '../claim/truth';
+import { observationEnabled, observePhase } from '../observation';
 import { constructionCandidates, admitConstructionWorld, admitConstructionContext, type ConstructionRequest } from './constructionRequests';
 import { constructorPrerequisites } from './constructorPrerequisites';
 import { metricSourcePrerequisites } from './metricSourcePrerequisites';
@@ -408,9 +409,10 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
   // A fact the figure or the statement gives is the cheapest way to hold it: no other derivation of the goal is worth opening.
   const given = (goal: Goal) =>
     goal.facts.some((fact) =>
-      workspace
-        .producers(fact)
-        .some(({ inference }) => workspace.edges[inference].rule === 'source.admit' && !workspace.edges[inference].premises.length),
+      workspace.producers(fact).some(({ inference }) => {
+        const edge = workspace.edgeAt(inference);
+        return edge.rule === 'source.admit' && !edge.premises.length;
+      }),
     );
   // The snapshot models the admitted givens, so a relation false in it is unprovable; see modelScreen.ts.
   const refuted = (pattern: ClaimPattern) => modelScreen(workspace.snapshot, spend).refutes(pattern);
@@ -472,7 +474,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     if (!item.active || item.hints?.some((goal) => !goal.facts.length)) return;
     if (item.binding && item.hints && !item.directTried && !item.pending) {
       item.directTried = true;
-      item.pending = { binding: item.binding, premises: item.hints.map((goal) => factKey(workspace.facts[goal.facts[0]])) };
+      item.pending = { binding: item.binding, premises: item.hints.map((goal) => factKey(workspace.factAt(goal.facts[0]))) };
     }
     if (kind && (item.versions.get(kind) ?? 0) >= (factsByKind.get(kind)?.length ?? 0)) return;
     if (!item.dirty) forwardWakeups++;
@@ -607,10 +609,11 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
   for (const goal of rootGoals) if (goal) rootEpochs.set(goal, 0);
   let publishedFacts = 0;
   const deliver = () => {
-    while (publishedFacts < workspace.facts.length) {
-      const fact = publishedFacts++,
-        shape = factShape(workspace.facts[fact]);
-      const kind = workspace.facts[fact].kind,
+    while (publishedFacts < workspace.factCount) {
+      const fact = publishedFacts++;
+      const claim = workspace.factAt(fact);
+      const shape = factShape(claim);
+      const kind = claim.kind,
         kindFacts = factsByKind.get(kind) ?? [];
       kindFacts.push(fact);
       factsByKind.set(kind, kindFacts);
@@ -717,7 +720,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     },
     factsOfKinds(...kinds) {
       observeInverseFacts(goal, inverse, kinds);
-      return kinds.flatMap((kind) => (factsByKind.get(kind) ?? []).map((fact) => workspace.facts[fact]));
+      return kinds.flatMap((kind) => (factsByKind.get(kind) ?? []).map(workspace.factAt));
     },
     changedFacts() {
       observeInverseFacts(goal, inverse);
@@ -739,7 +742,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     },
     factsOfKind(kind) {
       registerFactReader(goal, rule, { backward: rule }, backwardReads(rule));
-      return (factsByKind.get(kind) ?? []).map((fact) => workspace.facts[fact]);
+      return (factsByKind.get(kind) ?? []).map(workspace.factAt);
     },
   });
   function backwardReads(rule: RuleSpec) {
@@ -1156,7 +1159,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
         const facts = factsByKind.get(kind) ?? [];
         for (let at = goal.factVersions.get(kind) ?? 0; at < facts.length; at++) {
           if (!spend()) return;
-          changed.push(workspace.facts[facts[at]]);
+          changed.push(workspace.factAt(facts[at]));
         }
         goal.factVersions.set(kind, facts.length);
       }
@@ -1387,6 +1390,10 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       }
     return point;
   };
+  const acquire = (construction: ConstructionRequest) =>
+    observationEnabled()
+      ? observePhase('construction-acquisition', () => acquireConstruction(construction))
+      : acquireConstruction(construction);
   const advance = () => {
     // Batch checked cooutputs and short stretches of agenda work into one typed
     // notification. Quiescence always flushes, including an already exhausted root.
@@ -1479,7 +1486,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
         producer.pending = next.value;
         if (next.value.kind === 'row') row(undefined, next.value.obligation);
         else if (next.value.kind === 'binding') requestBinding(next.value.binding, next.value.prerequisites);
-        else if (next.value.kind === 'acquire') producer.receipt = acquireConstruction(next.value.request);
+        else if (next.value.kind === 'acquire') producer.receipt = acquire(next.value.request);
         if ((state as IncrementalSearchDiagnostics['state']) === 'bounded') return;
         producer.pending = undefined;
         enqueue(producer, job);
@@ -1513,7 +1520,11 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       }
       const cursor = goal.pendingEvent?.cursor ?? goal.cursors[goal.cursor];
       if (!cursor) return;
-      const next = goal.pendingEvent ? { done: false as const, value: goal.pendingEvent.event } : cursor.next(goal.receipt);
+      const next = goal.pendingEvent
+        ? { done: false as const, value: goal.pendingEvent.event }
+        : observationEnabled()
+          ? observePhase('theorem-proposal', () => cursor.next(goal.receipt))
+          : cursor.next(goal.receipt);
       goal.receipt = null;
       if (!next.done) goal.pendingEvent = { cursor, event: next.value };
       chargeSource();
@@ -1563,7 +1574,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       const goal = job.goal,
         construction = goal.pending!;
       const before = checkedTuples;
-      const point = acquireConstruction(construction);
+      const point = acquire(construction);
       acquisitions.push(immutable({ consumer: goal.id, request: construction, point, checkedBefore: before, checkedAfter: checkedTuples }));
       goal.receipts.set(stableKey(construction), point);
       if (point && construction.kind !== 'plane') goal.chainAcquired = true;
@@ -1603,9 +1614,9 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       if (!item.cursor && !item.pending) {
         if (!item.dirty) return;
         // Each fact is paid for once when its entry is built. A rule that declares its reads sees only those kinds.
-        while (forwardEntries.length < workspace.facts.length) {
+        while (forwardEntries.length < workspace.factCount) {
           if (!spend()) return;
-          const claim = workspace.facts[forwardEntries.length];
+          const claim = workspace.factAt(forwardEntries.length);
           forwardEntries.push(Object.freeze({ key: factKey(claim), claim }));
         }
         let view: FactSlice;
@@ -1659,8 +1670,12 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
             kinded = new Map<Claim['kind'], FactEntry[]>();
           for (const entry of view.facts) {
             const shape = factShape(entry.claim);
-            shaped.set(shape, [...(shaped.get(shape) ?? []), entry]);
-            kinded.set(entry.claim.kind, [...(kinded.get(entry.claim.kind) ?? []), entry]);
+            const shapeEntries = shaped.get(shape);
+            const kindEntries = kinded.get(entry.claim.kind);
+            if (shapeEntries) shapeEntries.push(entry);
+            else shaped.set(shape, [entry]);
+            if (kindEntries) kindEntries.push(entry);
+            else kinded.set(entry.claim.kind, [entry]);
           }
           view.byShape = shaped;
           view.byKind = kinded;
@@ -1684,7 +1699,8 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
         item.dispatches++;
       }
       if (!item.pending) {
-        const next = item.cursor!.next();
+        const cursor = item.cursor!;
+        const next = observationEnabled() ? observePhase('theorem-proposal', () => cursor.next()) : cursor.next();
         if (next.done) {
           item.cursor = undefined;
           if (state !== 'running') {
@@ -1725,10 +1741,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
         checkedTuples++;
         item.checks++;
         try {
-          const checked = workspace.intern(proposal.binding, premises, undefined, {
-            facts: limits.facts,
-            applications: limits.applications,
-          });
+          const checked = admitInference(proposal.binding, premises);
           if (checked) {
             item.checked.add(key);
             item.failed.delete(key);
@@ -1754,7 +1767,8 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
         item.iterator = tuples(item.premises);
         item.dirty = false;
       }
-      const next = item.iterator.next();
+      const iterator = item.iterator;
+      const next = observationEnabled() ? observePhase('premise-combinations', () => iterator.next()) : iterator.next();
       if (next.done) {
         item.iterator = undefined;
         if (item.dirty) enqueueRow(item);
@@ -1765,10 +1779,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       else {
         checkedTuples++;
         try {
-          const checked = workspace.intern(item.obligation.binding, next.value, undefined, {
-            facts: limits.facts,
-            applications: limits.applications,
-          });
+          const checked = admitInference(item.obligation.binding, next.value);
           if (checked) {
             item.checked.add(tuple);
             item.failed.delete(tuple);
@@ -1783,6 +1794,10 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       enqueue(item, { kind: 'row', row: item });
     }
   };
+  const admitInference = (binding: RuleBinding, premises: readonly number[]) =>
+    observationEnabled()
+      ? observePhase('inference-admission', () => workspace.intern(binding, premises, limits))
+      : workspace.intern(binding, premises, limits);
   // A retained arena can already contain checked worksheet ports when its first
   // consumer opens. Index them before source scans can spend this tranche.
   deliver();
@@ -1807,7 +1822,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
           snapshot: () => workspace.snapshot,
           points: () => Object.keys(workspace.snapshot.points),
           facts: () => workspace.facts,
-          factsOfKinds: (...kinds) => kinds.flatMap((kind) => (factsByKind.get(kind) ?? []).map((fact) => workspace.facts[fact])),
+          factsOfKinds: (...kinds) => kinds.flatMap((kind) => (factsByKind.get(kind) ?? []).map(workspace.factAt)),
           spend,
         }),
       };
@@ -1852,8 +1867,8 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
         work,
         goals: goals.size,
         rows: rows.size,
-        facts: workspace.facts.length,
-        applications: workspace.edges.length,
+        facts: workspace.factCount,
+        applications: workspace.edgeCount,
         depth: 0,
         auxiliaries: Object.entries(workspace.snapshot.points).filter(
           ([id, point]) => point.origin === 'auxiliary' && !request.authority.goalCorner?.(workspace.snapshot, id),
@@ -1939,7 +1954,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     /** Cheap lifecycle read for per-turn scheduling; `diagnostics` copies every goal and acquisition. */
     state: (): IncrementalSearchDiagnostics['state'] => state,
     /** Cheap scheduling counters of `diagnostics`, without copying goals or rows. */
-    progress: () => ({ state, work, held: toolHolds.held }),
+    progress: () => ({ state, work, checkedTuples, held: toolHolds.held }),
     roots: () => rootGoals.flatMap((goal) => goal?.facts ?? []),
     diagnostics(): IncrementalSearchDiagnostics {
       return immutable({

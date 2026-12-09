@@ -1,5 +1,6 @@
 /** The apothem of a regular pyramid meets a native side at its proved midpoint. */
-import type { Claim, ClaimPattern, Cycle, LineRef, ProofSnapshot, RuleBinding } from '../claim/types';
+import type { BackwardObligation, Claim, ClaimPattern, Cycle, FigureSource, LineRef, PointDefinition, ProofSnapshot, RuleBinding, Triple } from '../claim/types';
+import { planeTriple } from '../claim/planes';
 import { RAD_ONE, radAdd, radCmp, radEq, radFromRat, radMulRat, radSign, radSquare, radSub, type Rad } from '../../math/rad';
 import { rat } from '../../math/rational';
 import { validateFigureSource } from './figureSources';
@@ -9,7 +10,7 @@ import { altitudeRow } from './incrementalMeasures';
 import { centreId } from '../planning/structure/virtualPoints';
 import { acquireIndexedDefinition } from './incrementalObjects';
 import { definitionWitnesses } from '../definitions/declarations';
-import type { IncrementalGeometryCursor } from './incrementalGeometry';
+import type { IncrementalGeometryCursor, IncrementalGeometryEvent, IncrementalGeometryView } from './incrementalGeometry';
 
 const HALF = radFromRat(rat(1, 2));
 const isSide = (cycle: Cycle, side: LineRef) => cycle.some((point, at) => sameLine(side, [point, cycle[(at + 1) % cycle.length]]));
@@ -22,6 +23,81 @@ function midpointPremises(cycle: Cycle, midpoint: string, side: LineRef): readon
     { kind: 'regular-polygon', cycle },
     { kind: 'division', point: midpoint, a: side[0], b: side[1], t: HALF },
   ];
+}
+
+/** Use the stated apothem as the height of its own lateral triangle. */
+export function* statedPyramidLateralArea(
+  view: IncrementalGeometryView,
+  triangle: Triple,
+): Generator<IncrementalGeometryEvent, boolean, string | null> {
+  const figure = view.snapshot().figure;
+  if (figure?.kind !== 'regular-pyramid' || figure.mode !== 'side-apothem' || !triangle.includes(figure.apex)) return false;
+  const [a, b] = triangle.filter((point) => point !== figure.apex);
+  const side = line(a, b);
+  if (!isSide(figure.base, side) || !view.rules?.some(({ id }) => id === 'pyramid.stated-apothem') || !view.spend()) return false;
+  const midpoint = yield {
+    kind: 'acquire',
+    request: { kind: 'midpoint', a: side[0], b: side[1], preferredName: 'M', structural: true },
+  };
+  if (!midpoint) return false;
+  yield {
+    kind: 'row',
+    obligation: {
+      binding: { kind: 'pyramid.stated-apothem', apex: figure.apex, midpoint, side },
+      premises: midpointPremises(figure.base, midpoint, side),
+      conditions: [],
+    },
+  };
+  yield altitudeRow(triangle, figure.apex, midpoint, side);
+  return true;
+}
+
+/** The midpoint in a square pyramid's axial triangle belongs to a native base side. */
+export function squarePyramidBaseSide(figure: FigureSource | undefined, apex: string, midpoint: PointDefinition | undefined) {
+  if (figure?.kind !== 'regular-pyramid' || figure.base.length !== 4 || figure.apex !== apex || midpoint?.kind !== 'midpoint') return;
+  const side: LineRef = [midpoint.a, midpoint.b];
+  if (isSide(figure.base, side)) return { cycle: figure.base, side };
+}
+
+/** A native lateral face opposite a base vertex of a square pyramid with a stated height. */
+export function squarePyramidLateralFace(snapshot: ProofSnapshot, point: string, plane: string) {
+  const figure = snapshot.figure;
+  if (figure?.kind !== 'regular-pyramid' || figure.mode !== 'side-height' || figure.base.length !== 4 || !figure.base.includes(point)) return;
+  const face = planeTriple(snapshot, plane);
+  if (!face?.includes(figure.apex) || face.includes(point)) return;
+  const [a, b] = face.filter((vertex) => vertex !== figure.apex);
+  if (isSide(figure.base, [a, b])) return face;
+}
+
+/** An opposite base vertex and a native lateral face of a regular triangular pyramid with a stated height. */
+export function triangularPyramidLateralFace(snapshot: ProofSnapshot, point: string, plane: string) {
+  const figure = snapshot.figure;
+  if (figure?.kind !== 'regular-pyramid' || figure.mode !== 'side-height' || figure.base.length !== 3 || !figure.base.includes(point)) return;
+  const triple = planeTriple(snapshot, plane);
+  const side = figure.base.filter((vertex) => vertex !== point);
+  if (side.length !== 2 || !triple?.includes(figure.apex) || !side.every((vertex) => triple.includes(vertex))) return;
+  return { apex: figure.apex, side: line(side[0], side[1]), base: figure.base as readonly [string, string, string] };
+}
+
+/** Propose the native face altitude with its actual midpoint and source-side premise. */
+export function pyramidFaceApothemObligation(
+  snapshot: ProofSnapshot,
+  apex: string,
+  midpoint: string,
+  side: LineRef,
+  centre?: string,
+): BackwardObligation | null {
+  const figure = native(snapshot, apex, side);
+  if (figure?.mode !== 'side-height' || !pyramidInradiusFactor(figure.base.length)) return null;
+  return {
+    binding: { kind: 'pyramid.face-apothem', apex, midpoint, side, ...(centre ? { centre } : {}) },
+    premises: [
+      ...midpointPremises(figure.base, midpoint, side),
+      { kind: 'length-sq', segment: side },
+      ...(centre ? [{ kind: 'polygon-centre' as const, point: centre, cycle: figure.base }] : []),
+    ],
+    conditions: [],
+  };
 }
 export const pyramidStatedApothem = makeRule({
   id: 'pyramid.stated-apothem',
@@ -174,18 +250,9 @@ export const pyramidFaceApothem = makeRule({
       // An even base gives a centre with one midpoint, while the triangular base uses a separate median construction.
       const proposedCentre = goal.kind === 'distance-to-line-sq' && figure.base.length % 2 === 0 ? centreId(figure.base) : null;
       const centre = proposedCentre ? yield* acquireIndexedDefinition(view, proposedCentre, 'O', undefined, true) : null;
-      yield {
-        kind: 'row',
-        obligation: {
-          binding: { kind: 'pyramid.face-apothem', apex: figure.apex, midpoint, side, ...(centre ? { centre } : {}) },
-          premises: [
-            ...midpointPremises(figure.base, midpoint, side),
-            { kind: 'length-sq', segment: side },
-            ...(centre ? [{ kind: 'polygon-centre' as const, point: centre, cycle: figure.base }] : []),
-          ],
-          conditions: [],
-        },
-      };
+      const apothem = pyramidFaceApothemObligation(view.snapshot(), figure.apex, midpoint, side, centre ?? undefined);
+      if (!apothem) return;
+      yield { kind: 'row', obligation: apothem };
       if (goal.kind === 'triangle-area-sq') yield altitudeRow(goal.triangle, figure.apex, midpoint, side);
       else if (division) {
         const at = division.a === figure.apex ? division.b : division.a;
@@ -226,4 +293,10 @@ export const pyramidFaceApothem = makeRule({
       { kind: 'orthogonal-directions', first: line(b.apex, b.midpoint), second: b.side },
     );
   },
+});
+
+/** Families with their own normal section request the apothem after establishing its roles. */
+export const requestedPyramidFaceApothem = Object.freeze({
+  ...pyramidFaceApothem,
+  theorem: Object.freeze({ ...pyramidFaceApothem.theorem, inverse: undefined, backwardEarly: undefined }),
 });

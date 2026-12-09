@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { SYMBOL_SCALE } from '../math/dimension';
 import { sceneFromTemplate } from '../model/sceneTemplate';
 import { loadLibraryTask } from '../tasks/library';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
 import { replayCoordinateOperations } from './coordinateOperations';
 import { solve } from './solvers';
+import { reviewedTraceInput } from './traceOptimization.testSupport';
 
 const vertices = [
   ['A', 0, 0, 0],
@@ -120,5 +122,47 @@ describe('coordinate volume on a common square base', () => {
       'polyhedron-volume',
     ]);
     expect(result.solution.steps.at(-1)?.lines).toContain('S_{ABCD}=|\\vec u|^2=\\dfrac{25}{4}');
+  });
+});
+
+describe('coordinate volume of the hull of the box face centres', () => {
+  it.each([
+    ['4', '6', '8', '32'],
+    ['3/2', '4', '5', '5'],
+  ])('uses one coordinate frame and the two pyramids in a %s × %s × %s box', (a, b, c, volume) => {
+    const { input } = reviewedTraceInput('supplement1-box-polyhedron-volume-face-centres', (task) => {
+      task.template = { id: 'box', params: { a, b, c } };
+      task.polyhedra![0].reverse();
+    });
+    const result = solve('solid-volume', { ...input, method: 'coordinate' });
+    if (!result.ok) throw Error(result.error);
+    expect(result.solution.answerTex).toBe(`V = ${volume}`);
+    expect(result.solution.steps.map(({ id }) => id)).toEqual([
+      'face-centre-coordinates',
+      'polyhedron-bipyramid-partition',
+      'polyhedron-volume',
+    ]);
+    expect(result.solution.steps.at(-1)?.lines.at(-1)).toContain('(h_1+h_2)');
+  });
+
+  it('requires the original face-centre construction even for identical coordinates', () => {
+    const { input } = reviewedTraceInput('supplement1-box-polyhedron-volume-face-centres', (task) => {
+      const point = task.extras!.find(({ name }) => name === 'O1')!;
+      point.def = { kind: 'coords', x: '2', y: '3', z: '0' };
+    });
+    const result = solve('solid-volume', { ...input, method: 'coordinate' });
+    if (!result.ok) throw Error(result.error);
+    expect(result.solution.answerTex).toBe('V = 32');
+    expect(result.solution.steps.map(({ id }) => id)).not.toContain('face-centre-coordinates');
+  });
+
+  it('keeps normalized coordinate names and restores the volume scale', () => {
+    const { input } = reviewedTraceInput('supplement1-box-polyhedron-volume-face-centres');
+    const result = solve('solid-volume', { ...input, method: 'coordinate', scale: SYMBOL_SCALE });
+    if (!result.ok) throw Error(result.error);
+    expect(result.solution.answerTex).toBe('V = 32\\,a^{3}');
+    expect(result.solution.steps[0].id).toBe('scale-normalization');
+    expect(result.solution.steps[1].lines[1]).toContain('OZ');
+    expect(result.solution.steps[2].lines[0]).toMatch(/^Z=0/);
   });
 });

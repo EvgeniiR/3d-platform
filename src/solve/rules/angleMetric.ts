@@ -250,6 +250,37 @@ const legsGiveTangent = (adjacent: Rad, opposite: Rad): boolean => {
   return !!cosSquared && tangentAnswer(cosSquared);
 };
 
+/** The altitude bisects the angle at the apex. Its half-angle sine is half the base over a leg. */
+export const requestedIsoscelesApex = makeRule({
+  id: 'angle.isosceles-apex',
+  theorem: {
+    outputKinds: ['angle'],
+    reads: ['length-sq'],
+    outputs: ({ at, a, b }) => [{ kind: 'angle', target: { kind: 'rays', at, first: a, second: b } }],
+    dependencies: ({ at, a, b }) => ({ points: [at, a, b], planes: [] }),
+  },
+  family: 'planimetry',
+  chapter: 'planimetry',
+  cost: 1,
+  print: 'step',
+  *bindings() {},
+  hypotheses(snapshot, { at, a, b }, facts) {
+    if (new Set([at, a, b]).size !== 3 || !direction(snapshot, [at, a]) || !direction(snapshot, [at, b])) return null;
+    const first = length(facts, at, a),
+      second = length(facts, at, b),
+      base = length(facts, a, b);
+    return first && second && base && radEq(first.value, second.value) ? [first, second, base] : null;
+  },
+  conclude(_snapshot, { at, a, b }, [leg, , base]) {
+    if (leg.kind !== 'length-sq' || base.kind !== 'length-sq') return null;
+    const twiceSinSquared = radDiv(base.value, radMul(radFromInt(2), leg.value));
+    if (!twiceSinSquared) return null;
+    const cosine = radSub(RAD_ONE, twiceSinSquared),
+      cosSquared = radSquare(cosine);
+    return radSign(radSub(RAD_ONE, cosSquared)) > 0 ? result(ray(at, a, b, squareValue(cosSquared, radSign(cosine)))) : null;
+  },
+});
+
 const rightRatioSchema = makeRule({
   id: 'angle.right-ratio',
   theorem: {

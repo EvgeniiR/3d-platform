@@ -3,11 +3,15 @@ import { radIsZero } from '../../math/rad';
 import { vCross, vDot, vEq, vIsZero, vSub } from '../../math/vec3';
 import { canonicalLine, compare, immutable, stableKey } from '../claim/identity';
 import type { OrdinaryFamilyTask } from '../claim/ordinaryFamily';
+import type { LineRef } from '../claim/types';
 import type { SolveInput } from '../types';
 import { admitOrdinaryDistanceSource, type OrdinaryDistanceSource } from '../planning/ordinaryDistanceSource';
 import type { SkewQuestion } from './types';
 
 export type SkewSource = OrdinaryDistanceSource & { readonly question: SkewQuestion };
+export function skewGoal(first: LineRef, second: LineRef) {
+  return { kind: 'distance-between-lines-sq' as const, first, second };
+}
 export interface PreparedSkewTask extends SkewSource {
   readonly ordinary: OrdinaryFamilyTask;
   readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
@@ -51,7 +55,7 @@ export function prepareSkew(input: SolveInput): SkewPreparation {
   return immutable({
     ...prepared,
     originalSkewQuestion: question,
-    ordinary: { source, context, owner: 'ordinary.skew.v1', goal: { kind: 'distance-between-lines-sq', first, second } },
+    ordinary: { source, context, owner: 'ordinary.skew.v1', goal: skewGoal(first, second) },
   });
 }
 export function supportsSkew(input: SolveInput): boolean {

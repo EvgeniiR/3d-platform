@@ -42,7 +42,8 @@ const sides = (t: Triple): readonly LineRef[] => [
 
 /** Native topology follows the revalidated semantic template, never a coordinate hull. */
 export function sectionNativeFaces(figure: FigureSource): readonly Cycle[] {
-  if (figure.kind === 'general-prism' || figure.kind === 'general-pyramid') return figureFaces(figure);
+  if (figure.kind === 'general-prism' || figure.kind === 'general-pyramid' || figure.kind === 'parallelogram-base')
+    return figureFaces(figure);
   if (figure.kind === 'box' || figure.kind === 'regular-prism') {
     const b = figure.bottom,
       t = figure.top;

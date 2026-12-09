@@ -72,8 +72,7 @@ export function lowerTraceMeasureCertificate(input: {
     limits,
     discoveryProducers: [{ id: 'source.retained-trace-original-bindings', acquire: acquireTraceBindings }],
   });
-  const stats = (): SearchStats => {
-    const diagnostics = session.diagnostics();
+  const stats = (diagnostics = session.diagnostics()): SearchStats => {
     const extractionCaps: (keyof SearchLimits)[] = diagnostics.extraction.stats.caps.includes('work') ? ['expansions'] : [];
     return {
       ...empty,
@@ -99,7 +98,7 @@ export function lowerTraceMeasureCertificate(input: {
   };
   let inspected = 0;
   for (;;) {
-    session.advance(16);
+    const progress = session.advance(16);
     while (inspected < session.supports.length) {
       const materialized = session.workspace.materialize(session.supports[inspected++]);
       const checked = replay(session.workspace.snapshot, materialized.candidate, materialized.store, input.rules, limits, input.authority, {
@@ -115,11 +114,10 @@ export function lowerTraceMeasureCertificate(input: {
           stats: stats(),
         };
     }
-    const diagnostics = session.diagnostics();
-    if (diagnostics.extraction.status === 'resource' || (diagnostics.state !== 'running' && diagnostics.extraction.status !== 'running'))
-      break;
+    if (progress.extraction === 'resource' || (progress.state !== 'running' && progress.extraction !== 'running')) break;
   }
-  return session.diagnostics().state === 'bounded' || session.diagnostics().extraction.status === 'resource'
-    ? { status: 'bounded' as const, reason: 'search-budget', stats: stats(), ordinary: session.diagnostics() }
-    : { status: 'invalid' as const, reason: 'missing-original-prerequisites', stats: stats(), ordinary: session.diagnostics() };
+  const ordinary = session.diagnostics();
+  return ordinary.state === 'bounded' || ordinary.extraction.status === 'resource'
+    ? { status: 'bounded' as const, reason: 'search-budget', stats: stats(ordinary), ordinary }
+    : { status: 'invalid' as const, reason: 'missing-original-prerequisites', stats: stats(ordinary), ordinary };
 }

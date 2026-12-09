@@ -2,7 +2,7 @@ import { footOnLine, footOnPlane, planeFromPoints } from '../../geometry/section
 import { regularShortChordFrame, regularShortChordRightFrame } from '../rules/regularShortChords';
 import { regularPrismSurfaceGroups } from './nativeSolidReading';
 import { octahedralTetrahedronStages } from './octahedralTetrahedron';
-import { pyramidMedianSection } from './pyramidMedianSection';
+import { pyramidCentreSection, pyramidMedianSection } from './pyramidMedianSection';
 import { hexagonalPrismMidlevelFrame } from '../rules/hexagonalPrismMidlevel';
 import { traceConstructionGroups } from './traceConstructionReading';
 import { homotheticBaseAreaOrder } from './homotheticSectionReading';
@@ -73,7 +73,7 @@ import type { Application, Claim, Cycle, LineRef, ProofSnapshot, RenderedProof, 
 import { STEP_ROW_LIMIT, physicalRows } from './stepRows';
 import { planarAreaCompatibility } from './planarAreaParagraph';
 import { commonCutIntroductions } from './commonCutIntroductions';
-import { pointLineRightTriangle, regularPyramidAltitudeReading, sharedEdgeRightDihedral } from './rightTriangleReading';
+import { equilateralPrismFaceDistance, oppositeEquilateralEdgeAngle, oppositeEquilateralEdgeHeight, pointLineRightTriangle, regularPyramidAltitudeReading, sharedEdgeRightDihedral } from './rightTriangleReading';
 import { checkedPerpendicularCarrier } from './perpendicularCarrierReading';
 import { hexagonalPrismChordReading } from './hexagonalPrismChordReading';
 
@@ -318,6 +318,7 @@ export function renderSemanticProof(
   keepParagraphs = false,
   cueColors?: { readonly line: (line: LineRef) => CueColor; readonly plane: (id: string) => CueColor },
   sectionOrder?: RenderedProof['sectionOrder'],
+  compactCentreSection = true,
 ): { readonly rendered: RenderedProof; readonly plan: RenderPlan } {
   const renderSource = proofRenderSource(snapshot, proof);
   const graph = renderSource.graph;
@@ -399,6 +400,7 @@ export function renderSemanticProof(
     rootApp.binding.kind === 'angle.planes' ? sharedEdgeRightDihedral(triangleInference(rootApp.id), triangleInference) : undefined;
   const distanceTriangle =
     rootApp.binding.kind === 'distance.to-line' ? pointLineRightTriangle(triangleInference(rootApp.id), triangleInference) : undefined;
+  const prismFaceDistance = equilateralPrismFaceDistance(triangleInference(rootApp.id), triangleInference);
   const distanceFoot = distanceTriangle && graph.introductions.get(distanceTriangle.foot);
   const distanceTriangleOpening = distanceTriangle ? [distanceTriangle.right, ...distanceTriangle.sides] : [];
   const separateDistanceFoot =
@@ -1101,9 +1103,9 @@ export function renderSemanticProof(
       }
       if (binding.kind === 'area.square-face-diagonals')
         for (const [, first, , second] of trihedralFaces(binding)) segment([first, second]);
-      // Both the cosine rule and the equilateral argument use all three sides.
-      if (application.binding.kind === 'angle.cosine' || application.binding.kind === 'angle.equilateral')
-        segment([application.binding.a, application.binding.b]);
+      // Show the base as well as the two rays when a triangle supplies the angle.
+      if (binding.kind === 'angle.cosine' || binding.kind === 'angle.equilateral' || binding.kind === 'angle.isosceles-apex')
+        segment([binding.a, binding.b]);
       if (rootApp.binding.kind === 'section.area-goal' && binding.kind === 'section.nonparallel') {
         segment(binding.first);
         segment(binding.second);
@@ -1285,7 +1287,16 @@ export function renderSemanticProof(
       if (application.binding.kind === 'regular.side-altitude' && application.id !== baseChord && !compared) {
         const { cycle, vertex, side, foot } = application.binding;
         const opposite = side.find((end) => end !== foot);
-        if (cycle.length === 6 && side.includes(foot) && opposite && (cycle.indexOf(vertex) - cycle.indexOf(opposite) + 6) % 6 === 3)
+        const measuresAltitude = application.outputs.some(
+          (claim, output) => claim.kind === 'length-sq' && consumedOutputs.get(application.id)?.has(output),
+        );
+        if (
+          measuresAltitude &&
+          cycle.length === 6 &&
+          side.includes(foot) &&
+          opposite &&
+          (cycle.indexOf(vertex) - cycle.indexOf(opposite) + 6) % 6 === 3
+        )
           segment([vertex, opposite]);
       }
       if (application.binding.kind === 'regular.inscribed-right-angle' || application.binding.kind === 'regular.hexagon-diameter')
@@ -1939,10 +1950,24 @@ export function renderSemanticProof(
   });
   if (cornerAltitudeStages) suggested = cornerAltitudeStages;
   const pointLineStages = (() => {
-    if (!separateDistanceFoot) return;
     const application = (id: string) => graph.applications.get(id)!;
+    if (rootApp.binding.kind === 'distance.to-line') {
+      const { point, foot } = rootApp.binding;
+      const apothem = view.parentsOf(rootApp, 'length-sq').find(
+        ({ binding }) => binding.kind === 'pyramid.face-apothem' && binding.apex === point && binding.midpoint === foot,
+      );
+      const midpoint = graph.introductions.get(foot);
+      if (apothem?.binding.kind === 'pyramid.face-apothem' && apothem.binding.centre && midpoint) {
+        const centre = view.parentsOf(apothem, 'polygon-centre')[0];
+        if (centre?.binding.kind === 'regular.centre' && centre.binding.cycle.length === 6) {
+          // Establish the centre first, then take the side midpoint in the apothem calculation.
+          return view.stages([centre], [rootApp]);
+        }
+      }
+    }
+    if (!separateDistanceFoot) return;
     const { right, sides, projectedRight } = distanceTriangle;
-    const base = baseChord && projectedRight ? [application(projectedRight.owner), application(baseChord)] : [];
+    const base = baseChord && projectedRight ? [...new Set([projectedRight.owner, baseChord])].map(application) : [];
     const corner = [application(right)];
     const lengths = sides.map(application);
     for (const stages of [[[...corner, ...lengths]], [corner, lengths]]) {
@@ -1983,6 +2008,19 @@ export function renderSemanticProof(
   if (volumeHeight && heronBase) suggested = view.stages([volumeHeight], [heronBase], [rootApp]);
   const sharedVolumeStages = rootApp.binding.kind === 'distance.from-volume' ? sharedVolumeComparisonStages(proof) : undefined;
   if (sharedVolumeStages) suggested = sharedVolumeStages;
+  const triangularVolumeStages = (() => {
+    if (rootApp.binding.kind !== 'distance.from-volume') return;
+    const volume = view.parentsOf(rootApp, 'tetra-volume-sq').find(({ binding }) => binding.kind === 'volume.base-height');
+    const area = view.parentsOf(rootApp, 'triangle-area-sq').find(({ binding }) => binding.kind === 'area.base-altitude');
+    if (volume?.binding.kind !== 'volume.base-height' || !area) return;
+    const centre = volume.binding.foot;
+    const apothem = view.parentsOf(area, 'length-sq').find(({ binding }) => binding.kind === 'pyramid.face-apothem' && binding.centre === centre);
+    const height = view.parentsOf(volume, 'length-sq').find(({ binding }) => binding.kind === 'pyramid.stated-height');
+    if (!apothem || !height) return;
+    const centreRule = view.parentsOf(height, 'polygon-centre').find(({ binding }) => binding.kind === 'regular.centre' && binding.cycle.length === 3);
+    if (centreRule) return view.stages([centreRule], [volume], [area], [rootApp]);
+  })();
+  if (triangularVolumeStages) suggested = triangularVolumeStages;
   const octahedralTetrahedron = snapshot.figure?.kind === 'regular-octahedron' && rootApp.binding.kind === 'volume.base-height'
     ? octahedralTetrahedronStages(proof)
     : undefined;
@@ -1990,6 +2028,23 @@ export function renderSemanticProof(
   const medianSection =
     snapshot.figure?.kind === 'regular-pyramid' && rootApp.binding.kind === 'distance.perpendicular' ? pyramidMedianSection(proof) : undefined;
   if (medianSection) suggested = medianSection.stages;
+  const centreSection =
+    compactCentreSection && snapshot.figure?.kind === 'regular-pyramid' && rootApp.binding.kind === 'distance.affine-scale'
+      ? pyramidCentreSection(proof)
+      : undefined;
+  if (centreSection) suggested = centreSection.stages;
+  if (prismFaceDistance) suggested = [[...graph.order]];
+  const oppositeEdgeAngle = oppositeEquilateralEdgeAngle(triangleInference(rootApp.id), triangleInference);
+  const oppositeEdgeHeight = oppositeEdgeAngle && oppositeEquilateralEdgeHeight(triangleInference(rootApp.id), triangleInference);
+  if (oppositeEdgeAngle && oppositeEdgeHeight) {
+    const application = (id: string) => graph.applications.get(id)!;
+    suggested = view.stages(
+      [application(oppositeEdgeAngle.altitudes[0]), application(oppositeEdgeHeight.areaId)],
+      [application(oppositeEdgeAngle.angleId)],
+      [application(oppositeEdgeHeight.centreId), application(oppositeEdgeHeight.heightId)],
+      [rootApp],
+    );
+  }
   if (axial) {
     const view = presentationView(proof);
     suggested = view.stages(
@@ -2044,8 +2099,12 @@ export function renderSemanticProof(
         !!prismTrapezoidStages ||
         !!cornerAltitudeStages ||
         !!sharedVolumeStages ||
+        !!triangularVolumeStages ||
         !!octahedralTetrahedron ||
-        !!medianSection) &&
+        !!medianSection ||
+        !!centreSection ||
+        !!oppositeEdgeHeight ||
+        !!prismFaceDistance) &&
       suggested.length < graph.order.length &&
       suggested.every((owners) => fits(suggestedExplanation.checked, owners));
   } catch {
@@ -2253,8 +2312,8 @@ export function renderSemanticProof(
           return tr('Прямоугольный треугольник {{0}}', [goalNames.points(distanceTriangle.triangle)]);
         const baseAngle = distanceTriangle.projectedRight;
         if (baseChord && baseAngle && node.owners.includes(baseAngle.owner)) {
-          const { diameter, vertex } = baseAngle.binding;
-          return tr('Прямоугольный треугольник {{0}}', [goalNames.points([diameter[0], vertex, diameter[1]])]);
+          const frame = shortChordFrame(graph.applications.get(baseChord)!);
+          if (frame) return tr('Прямоугольный треугольник {{0}}', [goalNames.points(frame.right)]);
         }
         if (distanceTriangle.sides.some((id) => node.owners.includes(id) && graph.applications.get(id)!.binding.kind !== 'source.admit'))
           return tr('Стороны треугольника {{0}}', [goalNames.points(distanceTriangle.triangle)]);

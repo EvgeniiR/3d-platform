@@ -28,6 +28,8 @@ export function figureVertices(figure: FigureSource): Cycle {
       return [...figure.base.cycle, ...figure.top];
     case 'general-pyramid':
       return [...figure.base.cycle, figure.apex];
+    case 'parallelogram-base':
+      return figure.base.cycle;
     case 'regular-pyramid':
       return [...figure.base, figure.apex];
     case 'regular-octahedron':
@@ -55,6 +57,8 @@ export function figureFaces(figure: FigureSource): readonly Cycle[] {
       const b = figure.base.cycle;
       return [b, ...b.map((p, i) => [figure.apex, p, b[(i + 1) % b.length]])];
     }
+    case 'parallelogram-base':
+      return [figure.base.cycle];
     case 'six-edge-tetrahedron':
     case 'regular-tetrahedron':
       return figure.vertices.map((_, i) => figure.vertices.filter((__, j) => i !== j));
@@ -101,7 +105,7 @@ export function sectionTruth(
     };
     return inclusive[claim.property]?.includes(kind.code) ?? false;
   }
-  if (!snapshot.figure) return false;
+  if (!snapshot.figure || snapshot.figure.kind === 'parallelogram-base') return false;
   const cut = crossSection(
     figureFaces(snapshot.figure).map((face) => face.map(point)),
     plane(claim.plane),

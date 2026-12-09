@@ -85,7 +85,7 @@ function claimPlanes(claim: Claim | ClaimPattern): readonly string[] {
       throw Error('Unknown mathematical claim dependency');
   }
 }
-export function bindingDependencies(snapshot: ProofSnapshot, binding: RuleBinding, registry: RuleRegistry): DependencyFootprint {
+function bindingDependencies(snapshot: ProofSnapshot, binding: RuleBinding, registry: RuleRegistry): DependencyFootprint {
   const declared = registry.find((rule) => rule.id === binding.kind)?.theorem?.dependencies?.(binding);
   if (!declared) return { points: [], planes: [], complete: false };
   const knownPlanes = declared.planes.filter((plane) => !!snapshot.planes[plane]);

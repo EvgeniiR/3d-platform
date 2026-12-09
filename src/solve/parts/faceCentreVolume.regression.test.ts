@@ -87,7 +87,7 @@ it('rejects a non-centre, an omitted vertex and a partition stripped from the ce
   const omitted = assembleSolveInput({ scene, taskKind: 'solid-volume', slots: { body: [scene.polyhedra[0].id] } });
   expect(solve('solid-volume', { ...omitted, method: 'synthetic' }).ok).toBe(false);
 });
-it('derives the lengths of the diagonals and the axis from the frame translations and the halving of the axis', () => {
+it('requires the frame translations and partition before factoring the common-base formula', () => {
   for (const [a, b, c] of [
     ['6', '6', '6'],
     ['2', '3', '4'],
@@ -100,11 +100,11 @@ it('derives the lengths of the diagonals and the axis from the frame translation
     const r = solvePartVolume('solid-volume', { ...input, method: 'synthetic' });
     if (r.status !== 'proved') throw Error(`${a}/${b}/${c}: ${r.status}`);
     const transfers = r.proof.applications.filter((app) => app.rule === 'metric.equal-segment');
-    const halving = r.proof.applications.filter((app) => app.rule === 'metric.division-length');
+    const partition = r.proof.applications.find((app) => app.rule === 'volume.bipyramid-partition');
     expect(transfers.length).toBeGreaterThanOrEqual(3);
-    expect(halving.length).toBeGreaterThanOrEqual(1);
-    // Each derivation is checked: with one of them stripped from the certificate the replay refuses.
-    for (const stripped of [transfers[0], halving[0]]) {
+    if (!partition) throw Error('Missing common-base partition');
+    expect(r.proof.applications.some((app) => app.rule === 'metric.division-length')).toBe(false);
+    for (const stripped of [...transfers, partition]) {
       const candidate = { ...r.candidate, applications: r.candidate.applications.filter((id) => id !== stripped.id) };
       expect(
         replay(r.snapshot, candidate, r.store, PART_RULES, {}, partSourceAuthority(task.question), { context: r.proof.context }).ok,

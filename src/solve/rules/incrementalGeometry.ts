@@ -33,7 +33,8 @@ import { acquireIndexedDefinition, authoredSegmentCarrier } from './incrementalO
 import { positionedDivision } from './positionedDivision';
 import { equilateralTriangle } from '../planning/structure/shapes';
 import { squareDiagonals } from './pilotSquarePyramid';
-import { direction } from './pilotIncidence';
+import { regularAltitudeFoot } from './regularMetric';
+import { direction, sameLine } from './pilotIncidence';
 import { deferredPolygonAreaProjection } from './polygonAreaProjectionInverse';
 
 export interface IncrementalGeometryView {
@@ -267,14 +268,23 @@ function* subsegmentDirections(view: IncrementalGeometryView): IncrementalGeomet
     [goal.first, goal.second],
     [goal.second, goal.first],
   ] as const) {
+    const proposed = new Set<string>();
     for (const point of part) {
       const record = snapshot.points[point];
       if (record?.origin !== 'given' || !namedLines.some((line) => line.includes(point))) continue;
       const definition = record.definition;
       if (definition.kind !== 'division' && definition.kind !== 'midpoint') continue;
       const carrier = canonicalLine([definition.a, definition.b]);
-      if (!part.some((end) => carrier.includes(end)) || !holds(snapshot, goal)) continue;
+      const key = stableKey(carrier);
+      if (proposed.has(key) || key === stableKey(canonicalLine(part)) || !holds(snapshot, goal)) continue;
+      // Two authored division points can name a subsegment without naming either end of the side.
+      // The index proposes the carrier. Both memberships still have to be proved by the original rules.
+      if (!part.some((end) => carrier.includes(end))) {
+        const members = structuralIndex(snapshot).onLine(carrier);
+        if (!part.every((end) => members.includes(end))) continue;
+      }
       while (!view.spend()) yield { kind: 'checkpoint' };
+      proposed.add(key);
       const sameDirection: Claim = { kind: 'parallel-directions', first: part, second: carrier };
       yield row(
         { kind: 'parallel.on-line', first: part, second: carrier },
@@ -323,6 +333,36 @@ function* perpendiculars(view: IncrementalGeometryView): IncrementalGeometryCurs
   const angleLines = view
     .requestedGoals?.()
     .flatMap((root) => (root.kind === 'angle' && root.target.kind === 'lines' ? [root.target.first, root.target.second] : []));
+  // Only lateral edges of a regular prism can support this projection. Other figure normals
+  // must not consume the discovery budget before the ordinary perpendicular checks.
+  const prismNormals = angleLines?.length ? index.structure.normals.filter(({ source }) => source === 'prism-lateral') : [];
+  if (angleLines?.length && prismNormals.length) {
+    for (const [side, altitude] of [
+      [goal.first, goal.second],
+      [goal.second, goal.first],
+    ] as const) {
+      if (!angleLines.some((line) => sameLine(line, side))) continue;
+      const foot = altitude.find((point) => side.includes(point));
+      const vertex = altitude.find((point) => point !== foot);
+      if (!foot || !vertex) continue;
+      for (const support of prismNormals) {
+        if (!view.spend()) return;
+        if (support.foot !== vertex) continue;
+        const cycle = support.ring;
+        if (index.structure.rings.some((ring) => ring.cycle === cycle && ring.square)) continue;
+        const lifted = support.line.find((point) => point !== vertex)!;
+        if (!angleLines.some((line) => sameLine(line, [foot, lifted]))) continue;
+        const spec = regularAltitudeFoot(cycle, vertex, side);
+        if (!spec || !((spec.a === foot && radIsZero(spec.t)) || (spec.b === foot && radEq(spec.t, RAD_ONE)))) continue;
+        // The projection ends at a known foot on the base side, so the regular altitude proves the right angle directly.
+        yield row({ kind: 'regular.side-altitude', cycle, vertex, side, foot }, [
+          { kind: 'regular-polygon', cycle },
+          on(foot, side),
+          length(side[0], side[1]),
+        ], true);
+      }
+    }
+  }
   for (const [ray, carrier] of [
     [goal.first, goal.second],
     [goal.second, goal.first],

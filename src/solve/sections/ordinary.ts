@@ -19,6 +19,7 @@ import { sectionGoalPolicy, sectionConstructionGoalPolicy } from './goalPolicy';
 import { prepareSectionSource, type PreparedSectionSource, type PreparedSectionTask, type SectionPreparation } from './prepare';
 import { createSectionRenderPolicy } from './renderPolicy';
 import { SECTION_RULES } from './registry';
+import { sectionProofAuxiliaryLimit } from './sectionLimits';
 import type { SectionSolveOptions } from './solve';
 
 /** A section proof joins a construction, a metric argument and an area or kind argument; extracting it takes more than the default. */
@@ -124,6 +125,7 @@ export function solveOrdinarySection(task: PreparedSectionTask, options: Section
     equalValues: (first, second) => (typeof first === 'string' || typeof second === 'string' ? first === second : radEq(first, second)),
     limits: {
       expansions: SECTION_EXTRACTION_WORK,
+      auxiliaries: sectionProofAuxiliaryLimit(source),
       ...options.limits,
       goalCorners: Math.min(options.limits?.goalCorners ?? source.inventory.slots.length, source.inventory.slots.length),
     },

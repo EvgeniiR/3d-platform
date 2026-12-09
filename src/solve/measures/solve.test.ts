@@ -43,10 +43,11 @@ function book(id: string) {
 
 describe('native measure proof roots and shared presentation', () => {
   it.each([
-    ['cube-tetra-volume', '1024/9', 2],
-    ['school-box-oblique-triangle-area', '360', 2],
-    ['school-box-corner-tetrahedron', '576', 3],
-  ] as const)('proves and independently replays the actual %s target', (id, squared, maxBlocks) => {
+    ['cube-tetra-volume', '1024/9', 2, 5],
+    ['school-box-oblique-triangle-area', '360', 2, 5],
+    ['school-box-corner-tetrahedron', '576', 3, 7],
+    ['school-prism3-tetrahedron-third', '1728', 3, 6],
+  ] as const)('proves and independently replays the actual %s target', (id, squared, maxBlocks, maxCost) => {
     const { input, kind, task } = book(id),
       prepared = prepareMeasure(kind, input);
     expect(prepared.status).toBe('ready');
@@ -60,6 +61,12 @@ describe('native measure proof roots and shared presentation', () => {
     if (outcome.status !== 'proved') throw Error(outcome.status);
     expect(outcome.value.squared).toEqual(parseExact(squared));
     expect(outcome.solution.answerTex).toBe(task.expected);
+    expect(outcome.proof.quality?.cost).toBeLessThanOrEqual(maxCost);
+    if (id === 'cube-tetra-volume') {
+      expect(outcome.store[outcome.proof.root.app].rule).toBe('volume.trirectangular');
+      expect(outcome.proof.quality?.arithmetic).toMatchObject({ operations: 3, fractions: 1, unknown: [] });
+      expect(outcome.derivation.gaps).toEqual([]);
+    }
     expect(outcome.proof.context).toEqual({ chapter: input.chapter, method: 'synthetic', allowBeyondSyllabus: false });
     expect(outcome.proofBlocks).toBeLessThanOrEqual(maxBlocks);
     expect(outcome.attempts.length).toBeGreaterThan(0);

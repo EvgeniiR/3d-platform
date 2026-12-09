@@ -30,16 +30,24 @@ import { resolveScene } from '../model/resolveScene';
 import { addPoint } from '../model/sceneObjects';
 import type { Scene } from '../model/types';
 import { givenPlane } from './givenPlane';
+import { presentPublicSolution } from './publicPresentation';
 import { solve } from './solvers';
-import { traceConstruction } from './traces';
+import { measureTraceSection, proveTraceVertices } from './traceMeasurement';
+import { solveTraces, traceConstruction } from './traces';
 import { TRACE_NO_PARALLEL_START, TRACE_NO_START, TRACE_STUCK, TRACE_VERTEX_UNSUPPORTED, type TraceRoute } from './traceTypes';
 import type { PointHow } from './planarRatio';
-import { NOTE_BUDGET, type Pt, type SolutionStep, type SolveInput } from './types';
+import { NOTE_BUDGET, type Pt, type SolutionStep, type SolveInput, type TaskKind } from './types';
 import { withVertexProofs } from './sectionVertexRatios';
 import { wordRefusal } from './methodSupport';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
 import { templateScene } from '../test/scenes';
 import { DEEP, sweepSize } from '../test/deep.testSupport';
+
+/** Exercise the face-by-face continuation independently of selection of a complete school proof. */
+export function legacyTraces(kind: TaskKind, input: SolveInput) {
+  const outcome = solveTraces(kind, { ...input, method: 'traces' }, measureTraceSection, proveTraceVertices);
+  return outcome.ok ? { ...outcome, solution: presentPublicSolution(kind, input, outcome.solution, false) } : outcome;
+}
 
 /** Public metric support is separate from exact trace construction coverage. */
 export const tracePublicOutcomes = { answered: 0, unsupportedVertex: 0 };

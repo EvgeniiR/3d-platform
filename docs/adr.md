@@ -739,7 +739,7 @@ unless a triangular cut through three vertices has a right-corner altitude argum
 factory builds the objective for every family adapter; a rating is cached by plan, goal obligations,
 source snapshot, checked proof, registry, proof context and objective version, so it never depends on the
 engine, a focused rule subset or a rendering. The objective is applied to every complete candidate before
-any retention limit, in both search engines, so a candidate the base order would discard can still win;
+any retention limit, so a candidate the base order would discard can still win;
 presentability is decided afterwards, in rank order, by the one finalization. A domain is enrolled only after
 complete substantive measurement of its declared candidate domain and review of its changed winners; an
 explicit table owns the decision and its reason, and any other domain keeps the base objective. One

@@ -1,4 +1,6 @@
 import { expect, it } from 'vitest';
+import { addPoint } from '../../model/sceneObjects';
+import { templateScene } from '../../test/scenes';
 import { planeId } from '../claim/identity';
 import { factShape } from '../claim/factShape';
 import type { Claim, ClaimPattern, PlaneRecord, ProofSnapshot, Triple } from '../claim/types';
@@ -9,7 +11,36 @@ import { createFigureSnapshot } from './figureSources';
 import { perpendicularTwoDirections } from './pilotIncidence';
 import { definitionBox } from './definitionBoxPrism';
 import { sectionParallelMembership } from './sectionIncidence';
+import { parallelOnLine } from './angleMetric';
 import { incrementalGeometry, type IncrementalGeometryCursor, type IncrementalGeometryEvent } from './incrementalGeometry';
+
+it.each([
+  ['M', 'N'],
+  ['N', 'M'],
+] as const)('proposes a checked carrier for the two division points %s and %s', (first, second) => {
+  let scene = templateScene('cube', { a: '6' });
+  scene = addPoint(scene, { name: 'M', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'B' } }).scene;
+  scene = addPoint(scene, { name: 'N', role: 'aux', def: { kind: 'ratio', a: 'A', b: 'B', m: '1', n: '2' } }).scene;
+  const snapshot = createFigureSnapshot(scene, ['M', 'N'], {}, {})!;
+  const goal: ClaimPattern = { kind: 'parallel-directions', first: [first, second], second: ['C', 'D'] };
+  const cursor = incrementalGeometry({
+    goal,
+    requestedGoals: () => [goal],
+    snapshot: () => snapshot,
+    points: () => Object.keys(snapshot.points),
+    spend: () => true,
+  });
+  const incident = cursor.next(null).value;
+  if (!incident || incident.kind !== 'row') throw Error('Missing subsegment carrier');
+  const { binding, premises } = incident.obligation;
+  expect(binding).toEqual({ kind: 'parallel.on-line', first: [first, second], second: ['A', 'B'] });
+  expect(premises).toEqual([first, second].map((point) => ({ kind: 'on-line', point, line: ['A', 'B'] })));
+  expect(parallelOnLine.check(snapshot, binding, [premises[0] as Claim])).toBeNull();
+  expect(parallelOnLine.check(snapshot, binding, premises as Claim[])?.outputs).toHaveLength(1);
+  const transfer = cursor.next(null).value;
+  if (!transfer || transfer.kind !== 'row') throw Error('Missing transfer through the proved carrier');
+  expect(transfer.obligation.binding).toEqual({ kind: 'parallel.transitive', first: [first, second], via: ['A', 'B'], second: ['C', 'D'] });
+});
 
 it.each(incrementalGeometryFixtures)('discovers the edge foot only when the linear-angle obligation opens for $id', (fixture) => {
   const input = fixture.input();

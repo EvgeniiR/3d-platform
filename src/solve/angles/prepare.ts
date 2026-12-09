@@ -99,7 +99,7 @@ export type AngleSourcePreparation =
       readonly context: ProofContext;
     }
   | Extract<AnglePreparation, { status: 'invalid-input' | 'outside-framework' }>;
-export function prepareAngleSource(kind: AngleKind, input: SolveInput): AngleSourcePreparation {
+export function prepareAngleSource(kind: AngleKind, input: SolveInput, retainedPoints?: readonly string[]): AngleSourcePreparation {
   const ordinary = ordinaryPointPlaneInput(input, kind === 'angle-planes' ? ['plane1', 'plane2'] : []);
   if (typeof ordinary === 'string')
     return ordinary === 'plane-form' ? { status: 'outside-framework', reason: ordinary } : { status: 'invalid-input', reason: ordinary };
@@ -108,7 +108,13 @@ export function prepareAngleSource(kind: AngleKind, input: SolveInput): AngleSou
     return { status: 'outside-framework', reason: 'method' };
   const parsed = readQuestion(kind, input);
   if ('status' in parsed) return parsed;
-  const admitted = admitOrdinaryDistanceSource(input, parsed.points, parsed.planes, true);
+  const admitted = admitOrdinaryDistanceSource(
+    input,
+    parsed.points,
+    parsed.planes,
+    true,
+    kind === 'angle-lines' ? { retainedPoints } : undefined,
+  );
   if (admitted.status !== 'ready') return admitted;
   const { scene, figure: source, native, selected, base, context } = admitted;
 

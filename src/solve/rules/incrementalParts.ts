@@ -365,7 +365,12 @@ export function* incrementalParts(view: IncrementalGeometryView): IncrementalGeo
       const centre: string | null = yield { kind: 'acquire', request: { kind: 'midpoint', a: poles[0], b: poles[1], preferredName: 'O' } };
       if (!centre) continue;
       const frame = { equator, poles, centre, plane };
-      for (const kind of ['structure.box-centre-frame', 'volume.bipyramid-partition', 'volume.bipyramid-sum'] as const) {
+      for (const kind of [
+        'structure.box-centre-frame',
+        'volume.bipyramid-partition',
+        'volume.bipyramid-common-altitude',
+        'volume.bipyramid-sum',
+      ] as const) {
         const binding = { kind, ...frame };
         yield* emit(faceCentreBodyOutputs(view.snapshot(), binding), faceCentreBodyObligations(view.snapshot(), binding, view.spend));
       }

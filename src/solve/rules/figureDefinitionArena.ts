@@ -4,7 +4,7 @@ import { definitionParents } from '../claim/truth';
 import type { PointDefinition, PointRecord, ProofSnapshot } from '../claim/types';
 import { definitionSemanticKey } from '../definitions/declarations';
 import { figureVertices } from '../claim/sectionTruth';
-import { authoredFigureDefinition, createFigureSnapshot, selectedDefinitionClosure } from './figureSources';
+import { authoredFigureDefinition, createFigureSnapshot, selectedDefinitionClosure, sourceClosureEligible } from './figureSources';
 
 export interface FigureDefinitionArena {
   readonly entries: Readonly<Record<string, PointRecord>>;
@@ -13,7 +13,7 @@ export interface FigureDefinitionArena {
   readonly examined: number;
   readonly complete: boolean;
 }
-const arenas = new WeakMap<object, FigureDefinitionArena>();
+const arenas = new WeakMap<object, Map<NonNullable<ProofSnapshot['admission']>['scope'], FigureDefinitionArena>>();
 const MAX_DEFINITIONS = 512;
 const MAX_INVENTORY_BYTES = 131072;
 /** Inventory capacity is separate from the figure's forty-vertex and active theorem-domain bounds. */
@@ -21,7 +21,9 @@ export function figureDefinitionArena(snapshot: ProofSnapshot): FigureDefinition
   const scene = snapshot.admission?.scene;
   if (!scene || !snapshot.figure || snapshot.admission?.lifecycle !== 'definition-arena-v1')
     return immutable({ entries: {}, byDefinition: {}, rejected: [], examined: 0, complete: true });
-  const known = arenas.get(scene);
+  const scope = snapshot.admission.scope;
+  const byScope = arenas.get(scene) ?? new Map<typeof scope, FigureDefinitionArena>();
+  const known = byScope.get(scope);
   if (known) return known;
   const entries: Record<string, PointRecord> = {},
     byDefinition: Record<string, string[]> = {},
@@ -40,7 +42,10 @@ export function figureDefinitionArena(snapshot: ProofSnapshot): FigureDefinition
     if (point.role === 'vertex' || point.def.kind === 'coords') continue;
     const closure = selectedDefinitionClosure(scene, [point.id]);
     examined += closure?.size ?? 1;
-    const definition = closure && authoredFigureDefinition(scene, closure, snapshot.figure, point.id);
+    const definition =
+      closure &&
+      sourceClosureEligible(scene, closure, snapshot.figure) &&
+      authoredFigureDefinition(scene, closure, snapshot.figure, point.id);
     if (!definition) rejected.push(point.id);
     else {
       const record: PointRecord = { origin: 'given', definition, name: point.name };
@@ -56,7 +61,8 @@ export function figureDefinitionArena(snapshot: ProofSnapshot): FigureDefinition
     }
   }
   const made = immutable({ entries, byDefinition, rejected, examined, complete: !limited && scanned === scene.points.length });
-  arenas.set(scene, made);
+  byScope.set(scope, made);
+  arenas.set(scene, byScope);
   return made;
 }
 
@@ -77,6 +83,7 @@ export function activateFigureDefinition(snapshot: ProofSnapshot, point: string)
     snapshot.planes,
     auxiliaries,
     'definition-arena-v1',
+    snapshot.admission.scope,
   );
   if (!admitted) return null;
   const { id: _id, ...data } = admitted;
@@ -119,6 +126,7 @@ export function refreshFigureDefinitions(previous: ProofSnapshot, source: ProofS
     { ...previous.planes, ...source.planes },
     auxiliaries,
     'definition-arena-v1',
+    source.admission.scope,
   );
   if (!admitted) return null;
   const { id: _id, ...data } = admitted;

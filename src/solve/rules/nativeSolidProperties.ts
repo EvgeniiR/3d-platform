@@ -1,12 +1,19 @@
 /** Native source declarations and a closed three-square diagonal lemma (D-091). */
-import { radFromRat } from '../../math/rad';
+import { radEq, radFromRat } from '../../math/rad';
 import { factKey, stableKey } from '../claim/identity';
-import type { Claim, Cycle, RuleBinding, RuleSpec, RuleView, Square } from '../claim/types';
+import { figureVertices } from '../claim/sectionTruth';
+import { holds } from '../claim/truth';
+import type { Claim, Cycle, LineRef, RuleBinding, RuleSpec, RuleView, Square } from '../claim/types';
+import { definitionWitnesses } from '../definitions/declarations';
+import { figureStructure } from '../planning/structure/figureStructure';
 import { validateFigureSource } from './figureSources';
-import { direction, makeRule, planeNormal, result } from './pilotIncidence';
+import type { IncrementalGeometryCursor, IncrementalGeometryView } from './incrementalGeometry';
+import { direction, makeRule, planeNormal, result, sameLine } from './pilotIncidence';
 import { sectionNativeFaces } from './sectionIncidence';
 
 type NativeBinding = Extract<RuleBinding, { kind: 'definition.native-rectangle' | 'octahedron.central-axes' }>;
+type AxesBinding = Extract<NativeBinding, { kind: 'octahedron.central-axes' }>;
+type Division = Extract<Claim, { kind: 'division' }>;
 const half = radFromRat({ n: 1n, d: 2n });
 const cycleKey = (cycle: Cycle) => factKey({ kind: 'convex-polygon', cycle });
 const square = (cycle: Square): Claim => ({ kind: 'square', cycle });
@@ -48,15 +55,67 @@ export const definitionNativeRectangle = makeRule({
   conclude: (_snapshot, { cycle }) => result({ kind: 'shape', cycle, property: 'rectangle' }),
 });
 
+const axes = ({ equator: [a, b, c, d], poles }: AxesBinding): readonly LineRef[] => [[a, c], [b, d], poles];
+
+function axisMidpoint(binding: AxesBinding, claim: Claim): claim is Division {
+  return (
+    claim.kind === 'division' &&
+    claim.point === binding.centre &&
+    radEq(claim.t, half) &&
+    axes(binding).some((axis) => sameLine(axis, [claim.a, claim.b]))
+  );
+}
+
+export function octahedronAxesPremises({ equator, poles, plane }: AxesBinding, midpoint: Division): readonly Claim[] {
+  return [
+    square(equator),
+    square([poles[0], equator[0], poles[1], equator[2]]),
+    square([poles[0], equator[1], poles[1], equator[3]]),
+    midpoint,
+    ...equator.map((point): Claim => ({ kind: 'in-plane', point, plane })),
+  ];
+}
+
+/** A tetrahedron can use the normal of any central square that contains its base. */
+function* tetrahedronAxisNormal(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  const goal = view.goal;
+  if (goal.kind !== 'line-perp-plane' || !view.requestedGoals?.().some(({ kind }) => kind === 'tetra-volume-sq')) return;
+  const snapshot = view.snapshot(),
+    figure = snapshot.figure;
+  if (figure?.kind !== 'regular-octahedron') return;
+  const vertices = figureVertices(figure),
+    apex = goal.line.find((point) => vertices.includes(point)),
+    centre = goal.line.find((point) => !vertices.includes(point));
+  if (!apex || !centre || !snapshot.points[centre]) return;
+  const witnesses = definitionWitnesses(centre, snapshot.points[centre].definition);
+  for (const { cycle } of figureStructure(figure).rings) {
+    if (!view.spend()) return;
+    if (cycle.includes(apex) || !cycle.every((point) => holds(snapshot, { kind: 'in-plane', point, plane: goal.plane }))) continue;
+    const equator = cycle as Square;
+    const opposite = vertices.find((point) => point !== apex && !equator.includes(point));
+    if (!opposite) continue;
+    const binding = { kind: 'octahedron.central-axes', equator, poles: [apex, opposite], centre, plane: goal.plane } as const;
+    const midpoint = witnesses.find((witness): witness is Division => axisMidpoint(binding, witness));
+    if (midpoint) yield { kind: 'row', obligation: { binding, premises: octahedronAxesPremises(binding, midpoint), conditions: [] } };
+  }
+}
+
 export const octahedronCentralAxes = makeRule({
   id: 'octahedron.central-axes',
+  theorem: {
+    inverse: tetrahedronAxisNormal,
+    backwardEarly: true,
+    outputKinds: ['polygon-centre', 'on-line', 'in-plane', 'line-perp-plane'],
+    reads: ['square', 'division', 'in-plane'],
+  },
   family: 'stereometry',
   chapter: 'perpendicularity',
   cost: 2,
   *bindings(view) {
     yield* demanded(view, 'octahedron.central-axes');
   },
-  hypotheses(snapshot, { equator, poles, centre, plane }) {
+  hypotheses(snapshot, binding, facts) {
+    const { equator, poles, centre, plane } = binding;
     const figure = validateFigureSource(snapshot);
     if (
       figure?.kind !== 'regular-octahedron' ||
@@ -74,20 +133,16 @@ export const octahedronCentralAxes = makeRule({
       [b, d],
       [s, t],
     ].map((pair) => stableKey([...pair].sort()));
-    const selected = [[equator[0], equator[2]], [equator[1], equator[3]], poles].map((pair) => stableKey([...pair].sort()));
+    const selected = axes(binding).map((pair) => stableKey([...pair].sort()));
     if (
       !selected.every((pair) => antipodes.includes(pair)) ||
       !direction(snapshot, [poles[0], centre]) ||
       !direction(snapshot, [poles[1], centre])
     )
       return null;
-    return [
-      square(equator),
-      square([poles[0], equator[0], poles[1], equator[2]]),
-      square([poles[0], equator[1], poles[1], equator[3]]),
-      { kind: 'division', point: centre, a: equator[0], b: equator[2], t: half },
-      ...equator.map((point): Claim => ({ kind: 'in-plane', point, plane })),
-    ];
+    // Any of the three shared diagonals locates the same centre of the three squares.
+    const midpoint = facts.find((claim): claim is Division => axisMidpoint(binding, claim));
+    return midpoint ? octahedronAxesPremises(binding, midpoint) : null;
   },
   conclude: (_snapshot, { equator, poles, centre, plane }) =>
     result(

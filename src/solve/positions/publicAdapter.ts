@@ -4,7 +4,7 @@ import { otherMethodsTail } from '../methodSupport';
 import { noSearchDiagnostics, searchDiagnostics } from '../searchDiagnostics';
 import type { MethodSolveOutcome, SolveInput, TaskKind } from '../types';
 import { preparePosition } from './prepare';
-import { POSITION_ADAPTER_RULES } from './registry';
+import { positionRules } from './registry';
 import { solvePreparedPosition } from './solve';
 import { retainedEvidence } from '../claim/presentationFinalize';
 import type { PositionKind } from './types';
@@ -20,7 +20,8 @@ const KINDS: readonly TaskKind[] = [
 export function positionOutcome(kind: TaskKind, input: SolveInput): MethodSolveOutcome | null {
   if (input.method !== 'synthetic' || !KINDS.includes(kind)) return null;
   const prepared = preparePosition(kind as PositionKind, input);
-  const outcome = prepared.status === 'ready' ? solvePreparedPosition(prepared, { rules: POSITION_ADAPTER_RULES }) : prepared;
+  const outcome =
+    prepared.status === 'ready' ? solvePreparedPosition(prepared, { rules: positionRules(prepared.question, prepared.source) }) : prepared;
   const execution =
     prepared.status === 'outside-framework'
       ? noSearchDiagnostics('positions', prepared.status, prepared.reason)

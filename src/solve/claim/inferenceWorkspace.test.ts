@@ -90,6 +90,27 @@ function populate(rules: readonly RuleSpec[], materializationLimits?: InferenceM
 }
 
 describe('compact inference and independent finite extraction', () => {
+  it('publishes frozen snapshots on demand and keeps previously captured revisions unchanged', () => {
+    const workspace = createInferenceWorkspace(world(), context, graphRules(), authority);
+    workspace.intern({ kind: 'source.admit', source: 'edge' }, []);
+    const facts = workspace.facts;
+    const edges = workspace.edges;
+    const given = workspace.fact(factKey(R))!;
+    expect(workspace.facts).toBe(facts);
+    expect(workspace.edges).toBe(edges);
+    expect(workspace.factAt(given)).toBe(facts[given]);
+    expect(workspace.intern(x, [given])?.added).toBe(true);
+
+    expect(facts).toHaveLength(1);
+    expect(edges).toHaveLength(1);
+    expect(workspace.factCount).toBe(2);
+    expect(workspace.edgeCount).toBe(2);
+    expect(workspace.facts[0]).toBe(facts[0]);
+    expect(workspace.edges[0]).toBe(edges[0]);
+    expect(Object.isFrozen(workspace.facts)).toBe(true);
+    expect(Object.isFrozen(workspace.edges)).toBe(true);
+  });
+
   it('agrees with the exhaustive oracle over shared-lemma and direct-cost grids, including zero cost', () => {
     for (let direct = 0; direct <= 4; direct++)
       for (let shared = 0; shared <= 9; shared++) {

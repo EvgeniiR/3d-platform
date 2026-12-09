@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { searchLimits } from './claim/replay';
 import { searchBoundary, searchDiagnostics } from './searchDiagnostics';
-import type { AgendaDiagnostics, SearchStats } from './claim/types';
+import type { SearchStats } from './claim/types';
 
 const stats: SearchStats = {
   proposals: 4,
@@ -113,66 +113,33 @@ it('retains partial cap, generation, candidate and replay evidence without inven
   expect(structuredClone(summary)).toEqual(summary);
 });
 
-it('summarizes exact work and goal counts while distinguishing bounded presentation samples from totals', () => {
-  const root = { app: 'fixture', output: 0, fact: 'fixture' };
-  const proposalWork = {
-    queue: 1,
-    index: 0,
-    selection: 0,
-    domain: 0,
-    selector: 0,
-    registration: 1,
-    reconciliation: 0,
-    notification: 1,
-    legacy: 1,
-  };
-  const combinationWork = { queue: 1, frontier: 0, preparation: 0, leaf: 1 };
-  const agenda: AgendaDiagnostics = {
-    ruleCheckMemo: { hits: 7, misses: 3, evictions: 1, retained: 2, retainedBytes: 128 },
-    proposalWork,
-    combinationWork,
-    rules: [],
-    notificationProposalCharges: 1,
-    unchangedVectors: 2,
-    attemptedHits: 3,
-    frontierAdditions: 4,
-    frontierEvictions: 5,
-    chargedGoals: [
-      { root, accepted: true },
-      { root, accepted: false },
-      { root, accepted: true },
-    ],
-    renderRejectedCount: 20,
-    renderRejected: [{ root, rule: 'fixture', error: 'unprintable' }],
-  };
-  const observedStats = { ...stats, goals: 3 };
+it('summarizes checked tuples, extraction and source work from the ordinary search lifecycle', () => {
   const result = searchDiagnostics('fixture', {
     status: 'not-found',
-    reason: 'presentation',
-    stats: observedStats,
-    attempts: [
-      { id: 'only', allocatedLimits: searchLimits(), found: { status: 'not-found', reason: 'presentation', stats: observedStats, agenda } },
-    ],
+    reason: 'budget',
+    stats,
+    ordinary: {
+      session: { id: 'ordinary', turns: 5, revision: 2, cancelled: false },
+      agenda: { checkedTuples: 2, sourceWork: 4 },
+      extraction: { stats: { work: 3 } },
+      focusedWork: 6,
+    },
+    attempts: [{ id: 'only', allocatedLimits: searchLimits(), found: { status: 'not-found', reason: 'budget', stats } }],
   });
-  if (result.status !== 'searched') throw Error('Missing actual attempt');
-  const summary = result.attempts[0].agenda!;
-  expect(summary.ruleCheckMemo).toEqual(agenda.ruleCheckMemo);
-  expect(summary.proposalWork).toEqual(proposalWork);
-  expect(Object.values(summary.proposalWork!).reduce((a, b) => a + b, 0)).toBe(stats.proposals);
-  expect(Object.values(summary.combinationWork).reduce((a, b) => a + b, 0)).toBe(stats.combinations);
-  expect(summary).toMatchObject({
-    notificationProposalCharges: 1,
-    unchangedVectors: 2,
-    attemptedHits: 3,
-    frontierAdditions: 4,
-    frontierEvictions: 5,
-    goals: { charged: 3, accepted: 2, rejected: 1 },
-    presentationRejections: { total: 20, sample: agenda.renderRejected, sampleScope: 'retained-engine-sample' },
+  expect(result).toMatchObject({
+    status: 'searched',
+    lifecycle: {
+      id: 'ordinary',
+      turns: 5,
+      revision: 2,
+      cancelled: false,
+      checked: 2,
+      sourceWork: 4,
+      extractionWork: 3,
+      focusedWork: 6,
+    },
   });
-  expect(summary).not.toHaveProperty('rules');
-  expect(summary).not.toHaveProperty('chargedGoals');
-  expect(Object.isFrozen(summary)).toBe(true);
-  expect(structuredClone(summary)).toEqual(summary);
+  expect(searchBoundary(result)).toBe('resource-stop');
 });
 
 it('keeps resource stops, unsupported sources and finite search exhaustion distinct from missing premises', () => {

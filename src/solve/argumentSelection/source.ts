@@ -19,24 +19,14 @@ import { scopeRefusal } from '../methodScope';
 import { FIGURE_AUTHORITY, createFigureSnapshot } from '../rules/figureSources';
 import { ordinaryConstructorFrame, ORDINARY_CONSTRUCTOR_FRAME } from '../planning/ordinaryConstructorFrame';
 import { admitConstructionWorld } from '../planning/constructionRequests';
+import { angleArgument } from '../angles/argument';
 import { prepareAngleSource } from '../angles/prepare';
-import { ANGLE_RULES } from '../angles/registry';
-import { angleMethodPolicy } from '../angles/methodPolicy';
-import { createAngleRenderPolicy, renderAngleSolution } from '../angles/templates';
+import { pointPlaneArgument } from '../pointPlane/argument';
 import { preparePointPlaneSource } from '../pointPlane/prepare';
-import { pointPlaneMethodPolicy } from '../pointPlane/pointPlaneMethodPolicy';
-import { pointPlaneSemanticRenderPolicy, publishPointPlaneSemanticArgument } from '../pointPlane/publish';
-import { pointPlaneRules } from '../rules/pointPlaneRegistry';
+import { pointLineArgument } from '../pointLine/argument';
 import { preparePointLineSource } from '../pointLine/prepare';
-import { pointLineGoalPolicy } from '../pointLine/solve';
-import { POINT_LINE_RULES } from '../pointLine/registry';
-import { POINT_LINE_RENDER_POLICY } from '../pointLine/renderPolicy';
-import { renderPointLineSolution } from '../pointLine/templates';
+import { skewArgument } from '../skew/argument';
 import { prepareSkewSource } from '../skew/prepare';
-import { skewMethodPolicy } from '../skew/methodPolicy';
-import { SKEW_RULES } from '../skew/registry';
-import { SKEW_RENDER_POLICY } from '../skew/renderPolicy';
-import { renderSkewSolution } from '../skew/templates';
 import { prepareMeasureSource } from '../measures/prepare';
 import { measureGoalPattern, measureGoalPolicy } from '../measures/solve';
 import { MEASURE_RULES } from '../measures/registry';
@@ -49,7 +39,7 @@ import { createSolidRenderPolicy } from '../solids/renderPolicy';
 import { publishSolidArgument } from '../solids/publish';
 import { preparePosition } from '../positions/prepare';
 import { positionGoalPolicy } from '../positions/solve';
-import { POSITION_ADAPTER_RULES } from '../positions/registry';
+import { positionRules } from '../positions/registry';
 import { positionRenderPolicy } from '../positions/renderPolicy';
 import { renderPositionSolution } from '../positions/templates';
 import { preparePerpendicularSource } from '../perpendicular/prepare';
@@ -63,6 +53,7 @@ import { publishSectionSemanticArgument } from '../sections/finalize';
 import { sectionGoalPolicy } from '../sections/goalPolicy';
 import { createSectionRenderPolicy } from '../sections/renderPolicy';
 import { SECTION_RULES } from '../sections/registry';
+import { sectionProofAuxiliaryLimit } from '../sections/sectionLimits';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { DEFAULT_SECTION_AUXILIARIES } from '../sections/types';
 import { preparePartSource } from '../parts/prepare';
@@ -123,6 +114,34 @@ interface FamilySource {
   realize?(requested: ArgumentOwner): ProofSnapshot | null;
   configure(snapshot: ProofSnapshot): Configuration;
 }
+interface FamilyProof {
+  readonly goal: OutputRole;
+  readonly rules: RuleRegistry;
+  readonly authority: SourceAuthority;
+  goalPolicy(snapshot: ProofSnapshot): GoalProofPolicy;
+  renderPolicy(snapshot: ProofSnapshot): RenderPolicy;
+  finalize(snapshot: ProofSnapshot, proof: ReplayedProof, plan: RenderPlan): ReturnType<PreparedArgumentOwner['publish']>;
+}
+function proofFamilySource(
+  identity: Pick<FamilySource, 'family' | 'owner' | 'argument' | 'volume'>,
+  base: ProofSnapshot,
+  context: ProofContext,
+  proof: FamilyProof,
+): FamilySource {
+  return {
+    ...identity,
+    base,
+    context,
+    authority: proof.authority,
+    configure: (snapshot) => ({
+      goal: proof.goal,
+      goalPolicy: proof.goalPolicy(snapshot),
+      rules: proof.rules,
+      renderPolicy: proof.renderPolicy(snapshot),
+      publish: (replayed, plan) => proof.finalize(snapshot, replayed, plan),
+    }),
+  };
+}
 function ready<T extends { readonly status: string }>(task: T): Extract<T, { readonly status: 'ready' }> {
   if (task.status !== 'ready')
     throw new ArgumentSourceFailure(
@@ -165,89 +184,34 @@ function definitions(owner: ArgumentOwner): ProofSnapshot['points'] {
 function planes(owner: ArgumentOwner): ProofSnapshot['planes'] {
   return Object.fromEntries(owner.planes.map((entry) => [entry.id, 'triple' in entry ? { triple: entry.triple } : entry.definition]));
 }
-function familySource(kind: ArgumentKind, input: SolveInput, requestedGoal?: OutputRole, requestedBinding?: RuleBinding): FamilySource {
+function familySource(
+  kind: ArgumentKind,
+  input: SolveInput,
+  requestedGoal?: OutputRole,
+  requestedBinding?: RuleBinding,
+  requestedOwner?: ArgumentOwner,
+): FamilySource {
   const argument = input.method === 'volume' ? 'volume' : 'geometry',
     family = argumentFamily(kind, input),
     owner = semanticArgumentOwner(kind, input);
+  const identity = { family, owner, argument, volume: input.method === 'volume' };
   if (kind === 'angle-lines' || kind === 'angle-line-plane' || kind === 'angle-planes' || kind === 'dihedral-edge') {
-    const task = ready(prepareAngleSource(kind, input));
-    return {
-      base: task.base,
-      context: task.context,
-      family,
-      owner,
-      argument,
-      volume: input.method === 'volume',
-      authority: FIGURE_AUTHORITY,
-      configure: (snapshot) => ({
-        goal: { kind: 'angle', target: task.parsed.question.target },
-        goalPolicy: angleMethodPolicy(snapshot, task.parsed.question, argument),
-        rules: ANGLE_RULES,
-        renderPolicy: createAngleRenderPolicy(snapshot, ANGLE_RULES, task.parsed.question),
-        publish: (proof, plan) =>
-          finalizePresentation(renderAngleSolution(snapshot, proof, ANGLE_RULES, task.parsed.question, plan), proof, snapshot),
-      }),
-    };
+    const task = ready(prepareAngleSource(kind, input, requestedOwner?.points));
+    return proofFamilySource(identity, task.base, task.context, angleArgument(task.parsed.question, task.context.method, task.base));
   }
   if (kind === 'distance-point-plane') {
     const task = ready(preparePointPlaneSource(input));
-    const rules = pointPlaneRules(task.context.method);
-    return {
-      base: task.source,
-      context: task.context,
-      family,
-      owner,
-      argument,
-      volume: input.method === 'volume',
-      authority: FIGURE_AUTHORITY,
-      configure: (snapshot) => ({
-        goal: { kind: 'distance-sq', point: task.question.point, plane: task.question.plane },
-        goalPolicy: pointPlaneMethodPolicy(snapshot, task.question, input.method === 'volume' ? 'volume' : undefined),
-        rules,
-        renderPolicy: pointPlaneSemanticRenderPolicy,
-        publish: (proof, plan) => publishPointPlaneSemanticArgument(snapshot, proof, rules, task.question, plan),
-      }),
-    };
+    const proof = pointPlaneArgument(task, { argumentPlan: identity.volume ? 'volume' : undefined });
+    return proofFamilySource(identity, task.source, task.context, proof);
   }
   if (kind === 'distance-point-line') {
     const task = ready(preparePointLineSource(input));
-    return {
-      base: task.source,
-      context: task.context,
-      family,
-      owner,
-      argument,
-      volume: false,
-      authority: FIGURE_AUTHORITY,
-      configure: (snapshot) => ({
-        goal: { kind: 'distance-to-line-sq', point: task.question.point, line: task.question.line },
-        goalPolicy: pointLineGoalPolicy(snapshot, task.question),
-        rules: POINT_LINE_RULES,
-        renderPolicy: POINT_LINE_RENDER_POLICY,
-        publish: (proof, plan) =>
-          finalizePresentation(renderPointLineSolution(snapshot, proof, POINT_LINE_RULES, task.question, plan), proof, snapshot),
-      }),
-    };
+    return proofFamilySource({ ...identity, volume: false }, task.source, task.context, pointLineArgument(task.question));
   }
   if (kind === 'distance-skew-lines') {
     const task = ready(prepareSkewSource(input));
-    return {
-      base: task.source,
-      context: task.context,
-      family,
-      owner,
-      argument,
-      volume: input.method === 'volume',
-      authority: FIGURE_AUTHORITY,
-      configure: (snapshot) => ({
-        goal: { kind: 'distance-between-lines-sq', first: task.question.first, second: task.question.second },
-        goalPolicy: skewMethodPolicy(snapshot, task.question, input.method === 'volume' ? 'volume' : undefined),
-        rules: SKEW_RULES,
-        renderPolicy: SKEW_RENDER_POLICY,
-        publish: (proof, plan) =>
-          finalizePresentation(renderSkewSolution(snapshot, proof, SKEW_RULES, task.question, plan), proof, snapshot),
-      }),
-    };
+    const proof = skewArgument(task.question, undefined, identity.volume ? 'volume' : undefined);
+    return proofFamilySource(identity, task.source, task.context, proof);
   }
   if (kind === 'segment-length' || kind === 'segment-ratio' || kind === 'triangle-area' || kind === 'tetrahedron-volume') {
     const task = ready(prepareMeasureSource(kind, input));
@@ -360,8 +324,16 @@ function familySource(kind: ArgumentKind, input: SolveInput, requestedGoal?: Out
           goalPolicy: sectionGoalPolicy(snapshot, task.context),
           rules: SECTION_RULES,
           renderPolicy: policy,
-          replayLimits: { auxiliaries: DEFAULT_SECTION_AUXILIARIES, goalCorners: snapshot.section!.goalCorners.length },
-          publish: (proof, plan) => publishSectionSemanticArgument(task, snapshot, proof, plan, SECTION_RULES, input),
+          replayLimits: {
+            auxiliaries: task.context.method === 'traces' ? sectionProofAuxiliaryLimit(task) : DEFAULT_SECTION_AUXILIARIES,
+            goalCorners: snapshot.section!.goalCorners.length,
+          },
+          publish: (proof, plan) => {
+            const result = publishSectionSemanticArgument(task, snapshot, proof, plan, SECTION_RULES, input);
+            if (task.context.method === 'traces' && result.presentation !== 'task-order')
+              throw new ArgumentSourceFailure('unsupported', 'trace-section-presentation');
+            return result;
+          },
         };
       },
     };
@@ -436,6 +408,7 @@ function familySource(kind: ArgumentKind, input: SolveInput, requestedGoal?: Out
     };
   }
   const task = ready(preparePosition(kind, input));
+  const rules = positionRules(task.question, task.source);
   return {
     base: task.source!,
     context: task.context,
@@ -447,10 +420,9 @@ function familySource(kind: ArgumentKind, input: SolveInput, requestedGoal?: Out
     configure: (snapshot) => ({
       goal: requestedGoal ?? outputRole(task.goal!),
       goalPolicy: positionGoalPolicy(snapshot, task.question),
-      rules: POSITION_ADAPTER_RULES,
+      rules,
       renderPolicy: positionRenderPolicy(snapshot),
-      publish: (proof, plan) =>
-        finalizePresentation(renderPositionSolution(snapshot, proof, POSITION_ADAPTER_RULES, task.question, plan), proof, snapshot),
+      publish: (proof, plan) => finalizePresentation(renderPositionSolution(snapshot, proof, rules, task.question, plan), proof, snapshot),
     }),
   };
 }
@@ -468,7 +440,7 @@ export function prepareArgumentOwners(
   requireArgumentOperation(operation);
   if (scopeRefusal(kind, input) !== null) throw new ArgumentSourceFailure('unsupported', 'public-method-scope');
   operation.charge('preparations');
-  const family = familySource(kind, input, requestedGoal, requestedBinding);
+  const family = familySource(kind, input, requestedGoal, requestedBinding, requested);
   if (
     requested &&
     (requested.family !== family.family || (!legacy && (requested.plan !== family.owner || requested.argument !== family.argument)))
@@ -494,6 +466,7 @@ export function prepareArgumentOwners(
         legacy ? offeredPlanes : { ...offeredPlanes, ...family.base.planes },
         definitions(requested),
         'definition-arena-v1',
+        original.scope,
       );
       if (!admitted) throw new ArgumentSourceFailure('invalid', 'selected-source-definitions');
       const { id: _id, ...data } = admitted;

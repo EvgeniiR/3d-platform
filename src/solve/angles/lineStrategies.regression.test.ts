@@ -4,6 +4,7 @@ import { templateScene } from '../../test/scenes';
 import { LIBRARY, loadLibraryTask } from '../../tasks/library';
 import { parseExact } from '../../math/parse';
 import { radIsZero } from '../../math/rad';
+import { vEq } from '../../math/vec3';
 import type { LineRef } from '../claim/types';
 import { canonicalLine, factKey, stableKey } from '../claim/identity';
 import { prepareAngle } from './prepare';
@@ -110,6 +111,23 @@ describe('ordinary source-owned line angle matrix', () => {
 });
 
 describe('structural line-angle arguments over native role orbits', () => {
+  it.each([
+    [['A', 'C1'], ['A', 'F'], ['C', 'F']],
+    [['C', 'D'], ['F1', 'D'], ['C', 'F']],
+  ] as const)('proves the projected right angle from hexagon sides for %j and %j', (first, second, diameter) => {
+    const scene = templateScene('prism', { n: '6', a: '5', h: '7/3' });
+    const result = proveOrdinaryLines(scene, first, second);
+    const applications = result.proof.applications.map(({ rule }) => rule);
+    expect(applications).toContain('regular.side-altitude');
+    expect(applications).toContain('perpendicular.three');
+    expect(radIsZero(result.value.cosSquared)).toBe(true);
+    expect(result.proof.quality?.cost).toBeLessThanOrEqual(3);
+    expect(result.solution.steps.map((step) => step.note).join(' ')).toContain('120° − 30° = 90°');
+    const [a, b] = diameter.map((point) => result.proof.points[point]);
+    expect(result.solution.steps.flatMap((step) => step.cues).some(
+      (cue) => cue.kind === 'segment' && ((vEq(cue.from, a) && vEq(cue.to, b)) || (vEq(cue.from, b) && vEq(cue.to, a))),
+    )).toBe(false);
+  });
   it('avoids translated geometry for native box diagonal transport over exact positive dimensions', () => {
     for (const [a, b, c, reverse] of [
       ['4', '4', '4', false],
@@ -124,6 +142,13 @@ describe('structural line-angle arguments over native role orbits', () => {
       noTranslation(result);
       assertRetainedAngleEvidence(result);
     }
+  });
+  it.each([
+    ['4', '3', '12', ['A', 'C1'], ['C', 'B1'], '2025/2873'],
+    ['5/2', 'sqrt(3)', '7/2', ['C1', 'D'], ['D1', 'B'], '144/1591'],
+  ] as const)('proves the angle between skew box diagonals with edges %s, %s and %s', (a, b, c, first, second, cosineSquared) => {
+    const result = proveOrdinaryLines(templateScene('box', { a, b, c }), first, second);
+    expect(result.value.cosSquared).toEqual(parseExact(cosineSquared));
   });
   it('reads antipodal directions of even bases without a metric chain', () => {
     for (const [n, a, origin, offset] of [

@@ -1,9 +1,8 @@
 /** Frozen scan oracle compares bindings and ordered evidence, rather than only theorem conclusions. */
 import { describe, expect, it } from 'vitest';
 import { radAdd, radDiv, radFromInt, radMul, radSign, radSqrt } from '../../math/rad';
-import { createProofAgenda } from '../claim/agenda';
 import { fixed, q, R, X, Y, world } from '../claim/core.testSupport';
-import { createFactIndex } from '../claim/factIndex';
+import { createFactIndex } from '../claim/factIndex.testSupport';
 import { factShape } from '../claim/factShape';
 import { factKey, freezeSnapshot } from '../claim/identity';
 import type { Claim, Cycle, FactEntry, ProposalWorkPhase, RuleBinding, RuleProposal, RuleView, Square } from '../claim/types';
@@ -396,64 +395,6 @@ describe('indexed theorem discovery preserves the scan evidence language', () =>
           ).not.toBeNull();
       }
     }
-  });
-
-  it('retains added producer and output alternatives without restarting indexed incidence discovery', () => {
-    const index = createFactIndex(),
-      frontiers = new Map<string, { revision: number; alternatives: readonly string[] }>();
-    const visited: { proposal: RuleProposal; selected: readonly string[] }[] = [];
-    let starts = 0;
-    const rule = {
-      ...incidencePointOnContainedLine,
-      *propose(view: RuleView) {
-        starts++;
-        yield* incidencePointOnContainedLine.propose(view);
-      },
-    };
-    const agenda = createProofAgenda<string>({
-      rules: [rule],
-      publish: (claims, spend) => index.append(claims.map(entry), spend),
-      view: (spend, shapes) => {
-        const facts = index.capture(shapes, spend);
-        return facts && { snapshot, facts, byKey: index.keyed(facts), byShape: index.shaped(facts), spend };
-      },
-      frontier: (key) => frontiers.get(key) ?? { revision: 0, alternatives: [] },
-      identity: (producer) => producer,
-      spend: () => true,
-      stopped: () => false,
-      valid: () => true,
-      admit(proposal, selected) {
-        expect(
-          rule.check(
-            snapshot,
-            proposal.binding,
-            proposal.premises.map((key) => index.keyed(index.capture(undefined, () => true)!)!.get(key)!.claim),
-          ),
-        ).not.toBeNull();
-        visited.push({ proposal, selected });
-      },
-    });
-    function publish(claim: Claim, alternatives: readonly string[]) {
-      const key = factKey(claim),
-        previous = frontiers.get(key);
-      frontiers.set(key, { revision: (previous?.revision ?? 0) + 1, alternatives });
-      agenda.notify(previous ? [] : [claim], [key]);
-      expect(agenda.run()).toBe(true);
-    }
-    publish(on('H', 'A', 'B'), ['on:0']);
-    expect(visited).toEqual([]);
-    publish(contained('A', 'B'), ['plane:0']);
-    const before = starts;
-    publish(on('H', 'A', 'B'), ['on:0', 'on:1']);
-    publish(contained('A', 'B'), ['plane:0', 'plane:2']);
-    expect(starts).toBe(before);
-    publish(contained('A', 'B', 'alias'), ['alias:0']);
-    expect(visited.map(({ selected }) => selected.join('/')).sort()).toEqual(
-      ['on:0/plane:0', 'on:1/plane:0', 'on:0/plane:2', 'on:1/plane:2', 'on:0/alias:0', 'on:1/alias:0'].sort(),
-    );
-    expect(
-      new Set(visited.map(({ proposal }) => proposal.binding.kind === 'incidence.point-on-contained-line' && proposal.binding.plane)),
-    ).toEqual(new Set(['base', 'alias']));
   });
 
   it('keeps discovery selectors separate from replay and preserves repeated ordered premise roles', () => {

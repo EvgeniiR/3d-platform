@@ -22,15 +22,16 @@ Exact structured question
 Each boundary has one owner. `rules/` owns original source and theorem checks; `planning/` proposes
 roles and schedules their obligations; `claim/` owns immutable inference records, concrete evidence,
 replay, mathematical ranking and semantic publication. Family adapters authenticate their question,
-define its goal and curriculum obligations, and read and present its answer. Discovery hints, exact
-coordinates, serialized data, cache keys and diagnostics confer no proof authority.
+define its goal and curriculum obligations, and read and present its answer. Angle and distance
+families share these policies between search and saved-argument reconstruction. Discovery hints,
+exact coordinates, serialized data, cache keys and diagnostics confer no proof authority.
 
-Source admission rebuilds the original figure and retains the stated dimensions and authored
-construction definitions. A recovered dimension has a school derivation from its original givens;
-an inverse-volume proof consumes the stated volume and known dimensions independently of the length
-it recovers. An authored fixed position outside the native figure supplies no synthetic construction
-premise. Relative authored definitions use the shared source provider, including for general prisms
-and pyramids, rather than a family-specific figure recipe.
+Source admission rebuilds the original figure, or just the parallelogram base for a line-angle
+question about it, and retains the relevant stated dimensions and authored definitions. A recovered
+dimension has a school derivation from its original givens. An inverse-volume proof consumes the
+stated volume and known dimensions independently of the length it recovers. An authored fixed position
+outside the native figure supplies no synthetic construction premise. Relative authored definitions use
+the shared source provider, including for general prisms and pyramids, rather than a family-specific figure recipe.
 
 The exact model screens false proposals and positions candidate constructions. Routine guards, such
 as distinctness, non-collinearity or orientation within a proved carrier, are evaluated by their
@@ -116,7 +117,8 @@ list of rule names replaces this concrete certificate.
 
 Complete replayed proofs compete under the shared objective. Mathematical work, operand arithmetic,
 shared computations and construction burden are properties of the complete DAG; packing equations
-into fewer cards does not improve its price. Enrolled teaching profiles also count connected teaching
+into fewer cards does not improve its price. The drawing cost counts source declaration carriers
+consumed by the proof. Enrolled teaching profiles also count connected teaching
 ideas, transitions and reviewed preferences for structural arguments over general-purpose tools.
 The profile for vertex triangles at a stated right corner prices general tools and lets the altitude
 argument compete against three independently derived side lengths.

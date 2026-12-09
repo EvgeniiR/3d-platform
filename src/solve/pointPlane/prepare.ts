@@ -18,6 +18,9 @@ type PointPlaneInputReason = 'fields' | 'geometry' | 'point-mismatch' | 'definit
 export type PointPlaneSource = OrdinaryDistanceSource & {
   readonly question: { readonly kind: 'distance-point-plane'; readonly point: string; readonly plane: string };
 };
+export function pointPlaneGoal({ point, plane }: PointPlaneSource['question']) {
+  return { kind: 'distance-sq' as const, point, plane };
+}
 export interface PreparedPointPlaneTask extends PointPlaneSource {
   readonly ordinary: OrdinaryFamilyTask;
   readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
@@ -86,7 +89,7 @@ export function preparePointPlane(input: SolveInput): PointPlanePreparation {
       source,
       context,
       owner: 'ordinary.point-plane.v1',
-      goal: { kind: 'distance-sq', point: question.point, plane: question.plane },
+      goal: pointPlaneGoal(question),
     },
   });
 }

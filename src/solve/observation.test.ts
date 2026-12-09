@@ -1,9 +1,6 @@
 import { expect, it } from 'vitest';
 import { observePhase, observeSolve, observeProofEvent } from './observation';
-import { search } from './claim/search';
-import { factKey } from './claim/identity';
-import { PILOT_PROOF_CONTEXT } from './claim/policy';
-import { fixtureAuthority, graphRule, GOAL, R, source, world } from './claim/core.testSupport';
+import { resetRetainedSolverState } from './claim/retainedState';
 
 it('reports inclusive and exclusive spans with explicit unavailable phases and cleans up after errors', () => {
   let time = 0;
@@ -32,25 +29,6 @@ it('reports inclusive and exclusive spans with explicit unavailable phases and c
   expect(observeSolve(() => 8).value).toBe(8);
 });
 
-it('observation preserves complete selected provenance, search accounting and refusals across budget bounds', () => {
-  const rules = [source(), graphRule({ kind: 'metric.pythagoras', at: 'A', a: 'B', b: 'C' }, [R], [GOAL], 1)];
-  for (const proposals of [0, 1, 4, 30, 200]) {
-    const request = {
-      snapshot: world(),
-      rules,
-      authority: fixtureAuthority,
-      context: PILOT_PROOF_CONTEXT,
-      goal: (claim: typeof GOAL) => factKey(claim) === factKey(GOAL),
-      limits: { proposals },
-    };
-    const plain = search(request);
-    const observed = observeSolve(() => search(request));
-    expect(observed.value).toEqual(plain);
-    expect(observed.observation.phases.search.status).toBe('measured');
-    expect(plain.stats.proposals).toBeLessThanOrEqual(proposals);
-  }
-});
-
 it('public observation does not enter memoized results or change public solutions and diagnostic counters', async () => {
   const { findLibraryTask, loadLibraryTask } = await import('../tasks/library');
   const { taskSolveInput } = await import('../tasks/taskSolveInput');
@@ -68,12 +46,28 @@ it('public observation does not enter memoized results or change public solution
   });
   if (!input) throw Error('Missing fixture input');
   const plain = solve(task.kind, { ...input, method: 'synthetic' });
+  // A clone misses the input memo but can use the same retained source agenda.
+  resetRetainedSolverState();
   const fresh = { ...structuredClone(input), method: 'synthetic' as const };
   const captured = observeSolve(() => solve(task.kind, fresh));
-  expect(captured.value).toEqual(plain);
-  expect(solve(task.kind, fresh)).toEqual(plain);
+  expect(captured.value).toEqual({
+    ...plain,
+    search: { ...plain.search, lifecycle: { ...plain.search?.lifecycle, id: expect.any(String) } },
+  });
+  expect(captured.observation.phases.search.status).toBe('measured');
+  expect(captured.observation.phases['agenda-scheduling'].status).toBe('measured');
+  expect(captured.observation.phases['theorem-proposal'].status).toBe('measured');
+  expect(captured.observation.phases['premise-combinations'].status).toBe('measured');
+  expect(captured.observation.phases['inference-admission'].status).toBe('measured');
+  expect(captured.observation.phases['rule-check'].status).toBe('measured');
+  expect(captured.observation.phases['proof-extraction'].status).toBe('measured');
+  expect(captured.observation.phases['candidate-store'].status).toBe('measured');
+  expect(captured.observation.phases['candidate-verification'].status).toBe('measured');
+  expect(captured.observation.phases.presentation.status).toBe('measured');
+  expect(captured.observation.proofEvents['first-checked-goal'].status).toBe('measured');
+  expect(solve(task.kind, fresh)).toEqual(captured.value);
   const memo = observeSolve(() => solve(task.kind, fresh));
-  expect(memo.value).toEqual(plain);
+  expect(memo.value).toEqual(captured.value);
   expect(memo.observation.phases.search.status).toBe('unavailable');
   expect(captured.value).not.toHaveProperty('observation');
 });

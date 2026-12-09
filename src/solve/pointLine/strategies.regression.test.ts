@@ -93,7 +93,16 @@ describe('open point-line family programs', () => {
   it.each(BOOK)('publishes and independently replays %s', (id) => {
     const loaded = loadLibraryTask(findLibraryTask(id)!);
     if (!loaded.ok) throw Error(loaded.error);
-    certify(programs(loaded.loaded.scene, (loaded.loaded.slots.point as string[])[0], loaded.loaded.slots.line as [string, string]));
+    const { found } = certify(
+      programs(loaded.loaded.scene, (loaded.loaded.slots.point as string[])[0], loaded.loaded.slots.line as [string, string]),
+    );
+    if (id === 'school-prism3-point-face-diagonal' || id === 'school-prism6-triangle-altitude') {
+      const ceiling = id === 'school-prism3-point-face-diagonal' ? 14 : 15;
+      const quality = found.proof.quality;
+      if (!quality) throw Error('Expected measured proof quality');
+      expect(quality.cost).toBeLessThanOrEqual(ceiling);
+      expect(quality.arithmetic.unknown).toEqual([]);
+    }
   });
   it('uses the face altitude for the apex distance to every native base side', () => {
     for (const [vertices, a, h] of [
@@ -103,14 +112,15 @@ describe('open point-line family programs', () => {
     ]) {
       for (let index = 0; index < vertices.length; index++) {
         const side: LineRef = [vertices[index], vertices[(index + 1) % vertices.length]];
-        const scene = templateScene('pyramid', { n: String(vertices.length), a, h, origin: index % 2 ? 'center' : 'vertex' });
+        const origin = index % 2 ? 'center' : 'vertex';
+        const scene = templateScene('pyramid', { n: String(vertices.length), a, h, origin });
         if (index % 2) scene.points.push({ id: 'P', name: 'P', role: 'aux', def: { kind: 'midpoint', a: side[1], b: side[0] } });
         const { found } = certify(programs(scene, 'S', [side[1], side[0]]));
         const altitude = found.proof.applications.find((app) => app.binding.kind === 'pyramid.face-apothem');
         expect(altitude?.binding.kind).toBe('pyramid.face-apothem');
         if (index % 2 && altitude?.binding.kind === 'pyramid.face-apothem') expect(altitude.binding.midpoint).toBe('P');
         expect(found.derivation.gaps).toEqual([]);
-        expect(found.solution.steps.length).toBeLessThanOrEqual(2);
+        expect(found.solution.steps.length, `${vertices.length}-sided base with ${origin} origin, side ${side.join('')}`).toBeLessThanOrEqual(2);
       }
     }
     const square = templateScene('pyramid', { n: '4', a: '6', h: '4' });

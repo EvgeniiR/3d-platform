@@ -1,9 +1,10 @@
 /** Coordinate witnesses for the convex hull of three noncoplanar opposite pairs. */
 import { tr } from '../i18n/messages';
-import { displayName, escapeName, radToTex, vecToTex } from '../math/format';
+import { displayName, escapeName, radToTex, vecToTex, type CoordinateSymbols } from '../math/format';
 import { radAbs, radEq, radIsOne, radIsZero, radMulRat, radSquare, RAD_ZERO, type Rad } from '../math/rad';
 import { rat } from '../math/rational';
 import { v3, vCentroid, vEq, vLenSq, vMid, vNeg, vSub, vTriple, type V3 } from '../math/vec3';
+import { coordinateSymbols } from './dimensions';
 import type { PolygonLabel } from './helpers';
 import { authoredFaceCentre, checkedFigureSource, selectedDefinitionClosure } from './rules/figureSources';
 import type { Cue, Pt, SolutionStep, SolveInput } from './types';
@@ -22,7 +23,8 @@ export interface CentredOctahedron {
 interface BoxFaceCentreFrame {
   readonly step: SolutionStep;
   readonly halfLengths: readonly Rad[];
-  readonly positiveEnds: readonly number[];
+  readonly pairs: readonly (readonly [number, number])[];
+  readonly symbols: CoordinateSymbols;
 }
 
 export function centredOctahedron(vertices: readonly V3[], faces: readonly number[][]): CentredOctahedron | null {
@@ -60,13 +62,13 @@ export function centredOctahedronFaces(
 ): SolutionStep {
   const origin = escapeName(centreName);
   const midpointNames = frame.axes.map(({ ends: [a, b] }) => `\\frac{${labels[a].tex}+${labels[b].tex}}2`);
-  const ordered = box?.positiveEnds ?? frame.axes.map(({ ends }) => ends[1]);
+  const ordered = (box?.pairs ?? frame.axes.map(({ ends }) => ends)).map(([, positive]) => positive);
   const positive = ordered.map((i) => vertices[i]);
   const triangle = ordered.map((i) => labels[i].display).join('');
   const coordinateAxes = ordered.map((i) => `\\overrightarrow{${origin}${labels[i].tex}}`);
   const signedPlane = box?.halfLengths
     .map((length, index) => {
-      const variable = 'xyz'[index];
+      const variable = box.symbols[index];
       return radIsOne(length) ? variable : `\\frac{${variable}}{${radToTex(length)}}`;
     })
     .join('\\pm');
@@ -153,13 +155,14 @@ export function boxFaceCentreCoordinates(
   });
   const directions = targets.map((target) => escapeName(a.name) + escapeName(target.name));
   const axisLabels = targets.map((target) => displayName(a.name) + displayName(target.name));
+  const symbols = coordinateSymbols(input.scale);
   const origin = escapeName(centreName);
   const step: SolutionStep = {
     id: 'face-centre-coordinates',
     title: tr('Координаты центров противоположных граней'),
     lines: [
       `${origin}=\\frac{${escapeName(a.name)}+${escapeName(across.name)}}2`,
-      `${origin}x\\uparrow\\uparrow ${directions[0]},\\quad ${origin}y\\uparrow\\uparrow ${directions[1]},\\quad ${origin}z\\uparrow\\uparrow ${directions[2]}`,
+      symbols.map((symbol, index) => `${origin}${symbol}\\uparrow\\uparrow ${directions[index]}`).join(',\\quad '),
       ...lines,
     ],
     note: tr(
@@ -180,5 +183,5 @@ export function boxFaceCentreCoordinates(
       })),
     ],
   };
-  return { step, halfLengths, positiveEnds: pairs.map(([, positive]) => positive) };
+  return { step, halfLengths, pairs, symbols };
 }

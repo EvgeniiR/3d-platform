@@ -1,9 +1,30 @@
 import { DEVELOPMENT_CASES, DEVELOPMENT_CORPUS, DEVELOPMENT_CORPUS_ID, FOCUSED_DEVELOPMENT_IDS } from './development-corpus.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { parseRuntimeArguments, RUNTIME_CASES, runtimeDistribution, runtimeObservations } from './runtime.mjs';
+import { pairedRuntimeOrder, parseRuntimeArguments, RUNTIME_CASES, runtimeDistribution, runtimeObservations } from './runtime.mjs';
+
+function runRuntime(args) {
+  const directory = mkdtempSync(join(tmpdir(), 'runtime-cli-test-'));
+  const stdout = join(directory, 'stdout');
+  const stderr = join(directory, 'stderr');
+  const descriptors = [];
+  try {
+    descriptors.push(openSync(stdout, 'w'));
+    descriptors.push(openSync(stderr, 'w'));
+    const cli = fileURLToPath(new URL('./runtime.mjs', import.meta.url));
+    const result = spawnSync(process.execPath, [cli, ...args], { stdio: ['ignore', ...descriptors], timeout: 15_000 });
+    assert.ifError(result.error);
+    return { status: result.status, stdout: readFileSync(stdout, 'utf8'), stderr: readFileSync(stderr, 'utf8') };
+  } finally {
+    descriptors.forEach(closeSync);
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
 
 test('runtime CLI validates all numeric ranges, cases, formats and duplicate flags before loading solvers', () => {
   const defaults = parseRuntimeArguments([]);
@@ -27,19 +48,29 @@ test('runtime CLI validates all numeric ranges, cases, formats and duplicate fla
     RUNTIME_CASES[0].id,
     '--format',
     'json',
+    '--baseline-root',
+    '../previous',
+    '--pause-ms',
+    '200',
+    '--heap-mib',
+    '1024',
   ]);
   assert.equal(options.samples, 1);
   assert.equal(options.coldSamples, 2);
   assert.equal(options.warmup, 0);
   assert.equal(options.memoCalls, 3);
   assert.equal(options.format, 'json');
+  assert.equal(options.baselineRoot, '../previous');
+  assert.equal(options.pauseMs, 200);
+  assert.equal(options.heapMiB, 1024);
   assert.deepEqual(options.cases, [RUNTIME_CASES[0].id]);
-  for (const flag of ['--samples', '--cold-samples', '--warmup', '--memo-calls']) {
+  for (const flag of ['--samples', '--cold-samples', '--warmup', '--memo-calls', '--pause-ms', '--heap-mib']) {
     for (const value of ['-1', '1.5', 'NaN', 'Infinity', '1e3', '9007199254740992', ''])
       assert.throws(() => parseRuntimeArguments([flag, value]));
     assert.throws(() => parseRuntimeArguments([flag]));
     assert.throws(() => parseRuntimeArguments([flag, '1', flag, '2']));
-    if (flag !== '--warmup') assert.throws(() => parseRuntimeArguments([flag, '0']));
+    if (['--samples', '--warmup', '--pause-ms'].includes(flag)) assert.doesNotThrow(() => parseRuntimeArguments([flag, '0']));
+    else assert.throws(() => parseRuntimeArguments([flag, '0']));
   }
   for (const args of [
     ['--cases', ''],
@@ -47,18 +78,31 @@ test('runtime CLI validates all numeric ranges, cases, formats and duplicate fla
     ['--cases', `${RUNTIME_CASES[0].id},${RUNTIME_CASES[0].id}`],
     ['--cases', `${RUNTIME_CASES[0].id},`],
     ['--format', 'csv'],
+    ['--baseline-root', ''],
+    ['--pause-ms', '2147483648'],
     ['--unknown', '1'],
     ['--list', '--format', 'json'],
   ])
     assert.throws(() => parseRuntimeArguments(args));
-  const cli = fileURLToPath(new URL('./runtime.mjs', import.meta.url));
-  const invalid = spawnSync(process.execPath, [cli, '--samples', '0'], { encoding: 'utf8' });
+  const invalid = runRuntime(['--cold-samples', '0']);
   assert.equal(invalid.status, 2);
   assert.equal(invalid.stdout, '');
   assert.match(invalid.stderr, /positive safe integer/u);
-  const list = spawnSync(process.execPath, [cli, '--list'], { encoding: 'utf8' });
+  const list = runRuntime(['--list']);
   assert.equal(list.status, 0);
   for (const { id } of RUNTIME_CASES) assert.ok(list.stdout.includes(id));
+});
+
+test('paired runtime trials alternate which checkout runs first', () => {
+  assert.deepEqual(
+    Array.from({ length: 4 }, (_, index) => pairedRuntimeOrder(index)),
+    [
+      ['baseline', 'current'],
+      ['current', 'baseline'],
+      ['baseline', 'current'],
+      ['current', 'baseline'],
+    ],
+  );
 });
 
 test('nearest-rank runtime percentiles preserve input order, zeros and outliers without wall-time thresholds', () => {

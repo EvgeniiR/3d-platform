@@ -4,6 +4,7 @@ import { radSign, radSquare } from '../../math/rad';
 import { factKey } from '../claim/identity';
 import type { Claim, GeneralFigureSource, ProofSnapshot, RuleBinding, RuleRegistry, RuleSpec, RuleView } from '../claim/types';
 import { validateFigureSource } from './figureSources';
+import { hasGeneralBase } from './figureCapabilities';
 import { boundPremises, line, makeRule, result } from './pilotIncidence';
 
 type HeightBinding = Extract<RuleBinding, { kind: 'definition.general-height' }>;
@@ -83,15 +84,18 @@ const baseSchema = makeRule({
   cost: 0,
   *bindings() {},
   bound: {
-    domain: (view, binding) => binding.source === 'figure' && source(view.snapshot)?.base.kind === 'parallelogram',
+    domain: (view, binding) => {
+      const figure = validateFigureSource(view.snapshot);
+      return binding.source === 'figure' && hasGeneralBase(figure) && figure.base.kind === 'parallelogram';
+    },
     *select() {
       yield [];
     },
   },
   hypotheses: () => [],
   conclude(snapshot, binding) {
-    const figure = source(snapshot);
-    if (binding.source !== 'figure' || figure?.base.kind !== 'parallelogram') return null;
+    const figure = validateFigureSource(snapshot);
+    if (binding.source !== 'figure' || !hasGeneralBase(figure) || figure.base.kind !== 'parallelogram') return null;
     const [a, b, c, d] = figure.base.cycle;
     return result(
       { kind: 'shape', cycle: figure.base.cycle, property: 'parallelogram' },

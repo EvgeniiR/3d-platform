@@ -9,7 +9,7 @@ import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { replay, searchLimits } from '../claim/replay';
 import * as ordinary from '../claim/ordinaryFamily';
 import { compatibleSourceExtension } from '../claim/sourceLifecycle';
-import type { ReplayedProof, SearchStats } from '../claim/types';
+import type { ReplayedProof, RuleRegistry, SearchStats } from '../claim/types';
 import { compareProofRank } from '../claim/ranking';
 import type { CompetitionPool } from '../claim/competition';
 import { observeRankedPools } from '../observation';
@@ -18,6 +18,7 @@ import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
 import { NOTE_BUDGET, type Solution, type SolveInput } from '../types';
 import { preparePointPlane } from './prepare';
+import { pointPlaneArgument } from './argument';
 import { pointPlaneMethodPolicy } from './pointPlaneMethodPolicy';
 import { templateScene } from '../../test/scenes';
 import { solve } from '../solvers';
@@ -38,7 +39,6 @@ const REFUSED = new Set([
   'school-box-distance-diagonal-plane/synthetic',
   'school-prism3-oblique-plane-distance/volume',
   'school-pyramid4-far-vertex-face-distance/synthetic',
-  'school-pyramid3-vertex-face-distance/volume',
 ]);
 const ROWS = [
   'cube-distance-point-plane',
@@ -99,7 +99,13 @@ function verifyReadable(solution: Solution) {
   }
 }
 
-function verifyCertificate(input: SolveInput, result: ReturnType<typeof solvePointPlane>) {
+function libraryRegressionRules(input: SolveInput) {
+  const prepared = preparePointPlane(input);
+  if (prepared.status !== 'ready') return POINT_PLANE_RULES;
+  return pointPlaneArgument(prepared).rules;
+}
+
+function verifyCertificate(input: SolveInput, result: ReturnType<typeof solvePointPlane>, rules: RuleRegistry = POINT_PLANE_RULES) {
   expect(
     result.status,
     `${input.method}: ${JSON.stringify('stats' in result ? { status: result.status, stats: result.stats } : result)}`,
@@ -136,7 +142,7 @@ function verifyCertificate(input: SolveInput, result: ReturnType<typeof solvePoi
   expect(new Set(Object.values(result.rendered.diagnostics).flat())).toEqual(new Set(result.proof.applications));
   const roles = { point: rootClaim.point, plane: rootClaim.plane };
   expect(
-    replay(result.snapshot, result.proof, result.applications, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {
+    replay(result.snapshot, result.proof, result.applications, rules, undefined, FIGURE_AUTHORITY, {
       context: result.checkedProof.context,
       goalPolicy: pointPlaneMethodPolicy(result.snapshot, roles, result.argumentPlan),
     }).ok,
@@ -170,7 +176,7 @@ function verifyCertificate(input: SolveInput, result: ReturnType<typeof solvePoi
       found,
       diagnostic.proof!,
       diagnostic.applications,
-      POINT_PLANE_RULES,
+      rules,
       diagnostic.allocatedLimits,
       FIGURE_AUTHORITY,
       {
@@ -192,7 +198,7 @@ function verifyCertificate(input: SolveInput, result: ReturnType<typeof solvePoi
   const pools: CompetitionPool[] = [];
   const again = observeRankedPools(
     (pool) => void pools.push(pool),
-    () => solvePointPlane(input, { rules: POINT_PLANE_RULES }),
+    () => solvePointPlane(input, { rules }),
   );
   expect(again.status === 'proved' && stableKey(again.proof)).toBe(stableKey(result.proof));
   const ranked = pools.at(-1)!.candidates.map((candidate) => ({ proof: candidate.proof, rank: candidate.rank! }));
@@ -208,14 +214,14 @@ function verifyCertificate(input: SolveInput, result: ReturnType<typeof solvePoi
       ? distanceTemplates.renderDistanceSolution(
           result.snapshot,
           result.checkedProof,
-          POINT_PLANE_RULES,
+          rules,
           { kind: 'distance-point-plane', point: rootClaim.point, plane: rootClaim.plane },
           result.plan,
         )
       : templates.renderPointPlaneSolution(
           result.snapshot,
           result.checkedProof,
-          POINT_PLANE_RULES,
+          rules,
           { target: rootClaim.point, targetPlane: rootClaim.plane },
           result.plan,
         )
@@ -240,7 +246,8 @@ describe('bounded semantic point-plane solver', () => {
         const result = solve('distance-point-plane', input);
         expect(result.ok, !result.ok ? result.error : '').toBe(true);
         if (!result.ok) continue;
-        expect(result.diagnostics?.kind).toBe('semantic-proof');
+        if (result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked cube distance proof');
+        expect(result.diagnostics.proof.cost).toBeLessThanOrEqual(8);
         const coordinate = solve('distance-point-plane', { ...input, method: 'coordinate' });
         expect(coordinate.ok).toBe(true);
         if (coordinate.ok) expect(result.solution.answerTex).toBe(coordinate.solution.answerTex);
@@ -259,12 +266,13 @@ describe('bounded semantic point-plane solver', () => {
       for (const method of ['synthetic', 'volume'] as const) {
         if (REFUSED.has(`${id}/${method}`)) continue;
         const input = { ...bookInput(id), method, scale: SYMBOL_SCALE };
-        const result = solvePointPlane(input, { rules: POINT_PLANE_RULES });
+        const rules = libraryRegressionRules(input);
+        const result = solvePointPlane(input, { rules });
         if (method === 'volume' && id === 'school-tetrahedron-height') {
           expect(result).toEqual({ status: 'unsupported-method', reason: 'tetrahedron-height-volume' });
           continue;
         }
-        verifyCertificate(input, result);
+        verifyCertificate(input, result, rules);
       }
     },
     60_000,
@@ -277,12 +285,18 @@ describe('bounded semantic point-plane solver', () => {
       for (const method of ['synthetic', 'volume'] as const) {
         if (REFUSED.has(`${id}/${method}`)) continue;
         const input = { ...bookInput(id), method };
-        const result = solvePointPlane(input, { rules: POINT_PLANE_RULES });
+        const rules = libraryRegressionRules(input);
+        const result = solvePointPlane(input, { rules });
         if (id === 'school-tetrahedron-height' && method === 'volume') {
           expect(result).toEqual({ status: 'unsupported-method', reason: 'tetrahedron-height-volume' });
           continue;
         }
-        verifyCertificate(input, result);
+        verifyCertificate(input, result, rules);
+        if (id === 'school-pyramid4-far-vertex-face-distance' && method === 'volume' && result.status === 'proved') {
+          expect(result.checkedProof.quality!.cost).toBeLessThanOrEqual(24);
+          expect(result.solution.steps.length).toBeLessThanOrEqual(2);
+          expect(result.derivation.gaps).toEqual([]);
+        }
       }
     },
     60_000,
@@ -299,10 +313,11 @@ describe('bounded semantic point-plane solver', () => {
         for (const method of ['synthetic', 'volume'] as const) {
           if (REFUSED.has(`${id}/${method}`)) continue;
           const input = { ...bookInput(id, dimensions), method };
-          const result = solvePointPlane(input, { rules: POINT_PLANE_RULES });
+          const rules = libraryRegressionRules(input);
+          const result = solvePointPlane(input, { rules });
           if (method === 'volume' && id === 'school-tetrahedron-height') {
             expect(result).toEqual({ status: 'unsupported-method', reason: 'tetrahedron-height-volume' });
-          } else verifyCertificate(input, result);
+          } else verifyCertificate(input, result, rules);
         }
       }
     },
@@ -546,17 +561,25 @@ describe('the apex of a regular pyramid and its base plane', () => {
 });
 
 describe('the base vertex and the axial plane of a square pyramid', () => {
-  it('proves the perpendicular by the diagonals of the square, without a median, a chord or a converse theorem', () => {
-    const scene = templateScene('pyramid', { n: '4', baseMeasure: 'side', a: '6', heightMode: 'height', h: '3', origin: 'center' });
-    const input = assembleSolveInput({ scene, slots: { point: ['B'], plane: ['A', 'S', 'C'] }, taskKind: 'distance-point-plane' });
-    const result = solve('distance-point-plane', { ...input, method: 'synthetic' });
-    expect(result.ok, result.ok ? '' : result.error).toBe(true);
-    if (!result.ok) return;
-    const steps = result.solution.steps;
-    expect(result.solution.answerTex).toContain('3\\sqrt{2}');
-    expect(steps.length).toBeLessThanOrEqual(6);
-    expect(new Set(steps.map((step) => step.title)).size).toBe(steps.length);
-    const text = steps.map((step) => `${step.title} ${step.note}`).join(' ');
-    for (const word of ['медиан', 'Центральный угол', 'Хорда', 'Обратная теорема Пифагора']) expect(text).not.toContain(word);
-  });
+  it.each([
+    { point: 'B', plane: ['A', 'S', 'C'] },
+    { point: 'A', plane: ['D', 'B', 'S'] },
+  ])(
+    'proves the perpendicular from $point by the diagonals of the square, without a median, a chord or a converse theorem',
+    ({ point, plane }) => {
+      const scene = templateScene('pyramid', { n: '4', baseMeasure: 'side', a: '6', heightMode: 'height', h: '3', origin: 'center' });
+      const input = assembleSolveInput({ scene, slots: { point: [point], plane }, taskKind: 'distance-point-plane' });
+      const result = solve('distance-point-plane', { ...input, method: 'synthetic' });
+      expect(result.ok, result.ok ? '' : result.error).toBe(true);
+      if (!result.ok) return;
+      if (result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked proof of the square diagonal construction');
+      expect(result.diagnostics.proof.applications.map(({ rule }) => rule)).toContain('square.diagonals');
+      const steps = result.solution.steps;
+      expect(result.solution.answerTex).toContain('3\\sqrt{2}');
+      expect(steps.length).toBeLessThanOrEqual(6);
+      expect(new Set(steps.map((step) => step.title)).size).toBe(steps.length);
+      const text = steps.map((step) => `${step.title} ${step.note}`).join(' ');
+      for (const word of ['медиан', 'Центральный угол', 'Хорда', 'Обратная теорема Пифагора']) expect(text).not.toContain(word);
+    },
+  );
 });

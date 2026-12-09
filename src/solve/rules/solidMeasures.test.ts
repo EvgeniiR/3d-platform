@@ -7,6 +7,7 @@ import { auxiliaryId, canonicalSurfaceTerms, factKey, freezeSnapshot } from '../
 import { figureFaces } from '../claim/sectionTruth';
 import type { Claim, PointRecord, RuleBinding, Square, Tetra, Triple } from '../claim/types';
 import { createFigureSnapshot } from './figureSources';
+import { hasGeneralBase } from './figureCapabilities';
 import {
   SOLID_MEASURE_RULES,
   areaNativeCongruentFaces,
@@ -24,7 +25,7 @@ function fixture(kind = 'box', n = '4', scale = '1') {
   const scene = templateScene(kind, { n, a: `2*(${scale})`, b: `3*(${scale})`, c: `5*(${scale})`, h: `3*(${scale})` });
   const initial = createFigureSnapshot(scene, [], {}, {})!,
     figure = initial.figure!;
-  if (figure.kind === 'general-prism' || figure.kind === 'general-pyramid') throw new Error('Expected a regular native fixture');
+  if (hasGeneralBase(figure)) throw new Error('Expected a regular native fixture');
   const base =
     figure.kind === 'box' || figure.kind === 'regular-prism'
       ? figure.bottom

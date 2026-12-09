@@ -14,7 +14,8 @@ import { divideOrRefuse, requirePositive, sqrtPositive, zero } from './templateG
  * field, so every coordinate stays exact (D-003). The angle is a choice, not a second
  * symbolic parameter (D-004): the problem variants vary lengths only.
  */
-const BASE_ANGLES = ['30', '45', '60', '90', '120', '135', '150'];
+export const BASE_ANGLES = ['30', '45', '60', '90', '120', '135', '150'] as const;
+export type GeneralBaseAngle = (typeof BASE_ANGLES)[number];
 
 /**
  * Where the top vertex projects, by the base kind. Each option is a sentence a statement

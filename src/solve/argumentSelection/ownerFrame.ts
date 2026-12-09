@@ -136,6 +136,7 @@ export function selectedArgumentOwner(
         planes,
         Object.fromEntries([...used].map((id) => [id, snapshot.points[id]])),
         'definition-arena-v1',
+        snapshot.admission.scope,
       )
     : null;
   if (!restricted) throw new ArgumentSourceFailure('invalid', 'selected-source-closure');

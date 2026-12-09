@@ -1,28 +1,25 @@
 /** Angle source requests feed the shared resident ordinary session. */
 import { createOrdinaryFamilySession, ordinaryFamilySession } from '../claim/ordinaryFamilySession';
 import { ordinarySourceChecks } from '../rules/ordinarySourceChecks';
-import { FIGURE_AUTHORITY } from '../rules/figureSources';
+import { angleArgument } from './argument';
 import { INCREMENTAL_ANGLE_PLAN } from './incrementalCapability';
 import type { PreparedAngleTask } from './types';
 import type { AngleSolveOptions } from './solve';
 
-function incrementalSourceChecks(options: Pick<AngleSolveOptions, 'rules'>) {
-  return ordinarySourceChecks(options.rules);
-}
 export function angleSessionRequest(task: PreparedAngleTask, options: AngleSolveOptions) {
   if (!task.incremental) throw Error('Missing original angle source');
+  const { goal, ...argument } = angleArgument(task.question, task.context.method, task.incremental.source, options.rules);
   return {
     task: {
       owner: INCREMENTAL_ANGLE_PLAN,
       source: task.incremental.source,
       context: task.context,
       question: task.question,
-      goal: { kind: 'angle' as const, target: task.question.target },
+      goal,
     },
-    rules: options.rules,
-    authority: FIGURE_AUTHORITY,
+    ...argument,
     limits: options.limits,
-    stableChecks: incrementalSourceChecks(options),
+    stableChecks: ordinarySourceChecks(argument.rules),
   };
 }
 export function createIncrementalAngleSession(task: PreparedAngleTask, options: AngleSolveOptions) {

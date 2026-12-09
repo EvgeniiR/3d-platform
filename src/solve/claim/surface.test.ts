@@ -4,11 +4,10 @@ import { rat } from '../../math/rational';
 import { radSquare, radMul } from '../../math/rad';
 import { v3int, vAdd, vScale } from '../../math/vec3';
 import { templateScene } from '../../test/scenes';
-import { shape } from '../planning/demands';
-import { focusRules } from '../planning/focus';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
 import { application, candidate, fixtureAuthority, graphRule, q, R, ref, world } from './core.testSupport';
 import { applicationShape, canonicalSurfaceTerms, factKey, freezeSnapshot, stableKey } from './identity';
+import { factShape } from './factShape';
 import { PILOT_PROOF_CONTEXT } from './policy';
 import { replay } from './replay';
 import { claimPoints, holds, resolvePoint } from './truth';
@@ -215,19 +214,9 @@ describe('native exact surface root', () => {
     expect(original.id).not.toBe(numeric.id);
     expect(applicationShape(original)).toBe(applicationShape(numeric));
     expect(applicationShape(original)).not.toBe(applicationShape(application(snapshot, binding, [], [other])));
-    expect(shape(claim)).toBe(shape(changed));
-    expect(shape(claim)).not.toBe(shape(other));
-    const rule = graphRule(binding, [claim], [R]);
-    const [focused] = focusRules(
-      snapshot,
-      [{ binding, facts: [{ kind: 'solid-surface-area', vertices: [...vertices].reverse() }] }],
-      [rule],
-    );
-    expect(focused.check).toBe(rule.check);
-    expect(focused.cost).toBe(rule.cost);
-    expect([...focused.propose({ snapshot, facts: [{ key: factKey(claim), claim }], spend: () => true })]).toEqual([
-      { binding, premises: [factKey(claim)] },
-    ]);
+    expect(factShape(claim)).toBe(factShape(changed));
+    expect(factShape(claim)).not.toBe(factShape(other));
+    expect(factShape({ kind: claim.kind, vertices: [...vertices].reverse() })).toBe(factShape(claim));
   });
 
   it('requires source authority and retained premises even when the surface total is true', () => {

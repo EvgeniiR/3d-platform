@@ -3,6 +3,7 @@ import type { Solution, SolveInput } from '../types';
 import { argumentIntentIdentity } from './codec';
 import { ArgumentInterruption, requireArgumentOperation, type ArgumentOperation, type ArgumentUsage } from './operation';
 import { recheckArgument, reconstructArgument, type ArgumentFailure, type ArgumentPublication } from './reconstruct';
+import { expandTraceSectionIntent } from './traceSectionEncoding';
 import type { ArgumentKind, StoredArgumentIntent } from './types';
 
 /** @public Result returned by the caller-supplied arithmetic comparison. */
@@ -37,7 +38,7 @@ export type SeriesInstantiation =
     };
 /** Literal binding choices may reopen, but the first transport language admits structural payloads only. */
 function transportSupported(intent: StoredArgumentIntent): boolean {
-  return intent.nodes.every((n) => n.binding.kind !== 'construction.division');
+  return expandTraceSectionIntent(intent).nodes.every((n) => n.binding.kind !== 'construction.division');
 }
 export function prepareArgumentSeries(
   kind: ArgumentKind,

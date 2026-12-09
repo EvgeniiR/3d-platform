@@ -25,14 +25,21 @@ export function octahedralTetrahedronVolume(proof: ReplayedProof) {
   const normal = source.find(({ claim }) => claim.kind === 'line-perp-plane');
   if (
     area?.claim.kind !== 'triangle-area-sq' ||
-    area.app.binding.kind !== 'area.right-triangle' ||
     height?.claim.kind !== 'length-sq' ||
     height.app.binding.kind !== 'regular.radius' ||
     normal?.claim.kind !== 'line-perp-plane' ||
     !sameLine(normal.claim.line, [apex, foot])
   )
     return;
-  const { triangle, rightVertex } = area.app.binding;
+  const areaBinding = area.app.binding;
+  const { triangle } = area.claim;
+  const rightVertex =
+    areaBinding.kind === 'area.right-triangle'
+      ? areaBinding.rightVertex
+      : areaBinding.kind === 'area.base-altitude' && triangle.includes(areaBinding.foot)
+        ? areaBinding.foot
+        : undefined;
+  if (!rightVertex) return;
   const legNames = triangle.filter((point) => point !== rightVertex).map((point): LineRef => [rightVertex, point]);
   const areaProof = parents(area.app);
   const squareDeclaration = areaProof.find(

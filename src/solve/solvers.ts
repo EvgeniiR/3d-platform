@@ -38,7 +38,7 @@ import { parallelPlaneSlot, planeOfSlot } from './givenPlane';
 import type { MethodSolveOutcome, SemanticProofDiagnostics, SolveProofDiagnostics, Solution, SolutionMethod } from './types';
 import { coordinateSectionOutcome } from './coordinates/publicAdapter';
 import { applyMeasureScale } from './dimensions';
-import { POINT_PLANE_ACTIVATION_ENABLED, pointPlaneRules } from './rules/pointPlaneRegistry';
+import { POINT_PLANE_ACTIVATION_ENABLED } from './rules/pointPlaneRegistry';
 import { preparePointPlane } from './pointPlane/prepare';
 import { solvePreparedPointPlane } from './pointPlane/solve';
 import { ANGLE_ACTIVATION_ENABLED, ANGLE_RULES } from './angles/registry';
@@ -299,7 +299,7 @@ function semanticPointPlane(kind: TaskKind, input: SolveInput): MethodSolveOutco
   const prepared = preparePointPlane(input);
   if (prepared.status === 'outside-framework')
     return frameworkRefusal(kind, input, noSearchDiagnostics('point-plane', prepared.status, prepared.reason, prepared.generation));
-  const outcome = prepared.status === 'ready' ? solvePreparedPointPlane(prepared, { rules: pointPlaneRules(input.method) }) : prepared;
+  const outcome = prepared.status === 'ready' ? solvePreparedPointPlane(prepared) : prepared;
   const execution = searchDiagnostics(
     'point-plane',
     outcome,

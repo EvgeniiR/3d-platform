@@ -5,7 +5,7 @@ import { freezeConstructorCatalogue } from './constructorCatalogue';
 import { bindingPoints } from './replay';
 import { compatibleSourceExtension, mathematicalPoint, preservesOriginalMathematics } from './sourceLifecycle';
 import { snapshotReadFootprint, type SnapshotReadFootprint } from './snapshotReadFootprint';
-import type { RuleCheckMemo } from './ruleCheckMemo';
+import { observationEnabled, observePhase } from '../observation';
 import { claimPoints, definitionParents, holds, resolvePoint } from './truth';
 import type { InferenceEdge, InferenceGraph, InferenceSupportRef } from './inferenceExtraction';
 import type {
@@ -21,6 +21,12 @@ import type {
   SearchLimits,
   SourceAuthority,
 } from './types';
+
+function checkRule(rule: RuleSpec, snapshot: ProofSnapshot, binding: RuleBinding, inputs: readonly Claim[]) {
+  return observationEnabled()
+    ? observePhase('rule-check', () => rule.check(snapshot, binding, inputs))
+    : rule.check(snapshot, binding, inputs);
+}
 
 export interface InferenceMaterializationLimits {
   readonly nodes: number;
@@ -42,7 +48,7 @@ interface InferenceMaterializationStats {
   retainedBytes: number;
 }
 
-export interface InferenceTemplate extends InferenceEdge {
+interface InferenceTemplate extends InferenceEdge {
   readonly key: string;
   /** Exact checked output representation, independently of interned semantic fact identity. */
   readonly conclusions: readonly Claim[];
@@ -64,17 +70,21 @@ export interface InferenceWorkspace extends InferenceGraph {
   readonly registry: RuleRegistry;
   readonly facts: readonly Claim[];
   readonly edges: readonly InferenceTemplate[];
+  readonly factCount: number;
+  readonly edgeCount: number;
   readonly authorized: boolean;
+  /** Read by an already issued fact index without creating an array snapshot. */
+  factAt(index: number): Claim;
+  edgeAt(index: number): InferenceTemplate;
   fact(key: string): number | undefined;
   witness(fact: number): InferenceSupportRef | undefined;
   establish(fact: number, support: InferenceSupportRef, options?: { readonly preferred: true }): void;
   intern(
     binding: RuleBinding,
     premises: readonly number[],
-    memo?: RuleCheckMemo,
     capacity?: Pick<SearchLimits, 'facts' | 'applications'>,
   ): { readonly edge: InferenceTemplate; readonly added: boolean } | null;
-  materialize(root: InferenceSupportRef, memo?: RuleCheckMemo): { readonly candidate: Candidate; readonly store: ApplicationStore };
+  materialize(root: InferenceSupportRef): { readonly candidate: Candidate; readonly store: ApplicationStore };
   matches(snapshot: ProofSnapshot, context: ProofContext, registry: RuleRegistry, authority: SourceAuthority): boolean;
   /** A new mutable index over shared immutable records; no rival's mutable search state escapes. */
   fork(): InferenceWorkspace;
@@ -126,6 +136,11 @@ export function createExtensibleInferenceWorkspace(
 }
 
 // Factory membership authenticates the producer object, not a caller's choice of authority.
+interface InferenceEdgeReader {
+  readonly count: () => number;
+  readonly at: (index: number) => InferenceEdge;
+}
+
 const ownedWorkspaces = new WeakMap<
   object,
   {
@@ -133,6 +148,7 @@ const ownedWorkspaces = new WeakMap<
     readonly properties: PropertyDescriptorMap;
     readonly producerFrame: () => boolean;
     readonly guardWork: number;
+    readonly edges: InferenceEdgeReader;
   }
 >();
 
@@ -224,6 +240,11 @@ export function isOwnedInferenceWorkspace(value: unknown): value is InferenceWor
   );
 }
 
+/** An issued reader can inspect immutable records without borrowing the mutable edge array. */
+export function ownedInferenceEdgeReader(graph: InferenceGraph): InferenceEdgeReader | undefined {
+  return isOwnedInferenceWorkspace(graph) ? ownedWorkspaces.get(graph)!.edges : undefined;
+}
+
 export function createInferenceWorkspace(
   input: ProofSnapshot,
   inputContext: ProofContext,
@@ -248,7 +269,8 @@ function createWorkspace(
   const originalSnapshot = immutable(input),
     context = proofContext(inputContext);
   const registry = Object.freeze(inputRegistry.map((rule) => Object.freeze({ ...rule })));
-  if (new Set(registry.map((rule) => rule.id)).size !== registry.length) throw Error('Duplicate rule registration');
+  const byRule = new Map(registry.map((rule) => [rule.id, rule]));
+  if (byRule.size !== registry.length) throw Error('Duplicate rule registration');
   const producerFrame = producerMetadataFrame(registry);
   const namespace = immutable({});
   const contextKey = stableKey(context);
@@ -288,6 +310,7 @@ function createWorkspace(
     };
     const facts: Claim[] = [...(archive?.facts ?? [])];
     const edges: InferenceTemplate[] = [...(archive?.templates ?? [])];
+    const edgeAt = (index: number) => edges[index];
     const witnesses: (InferenceSupportRef | undefined)[] = [...(archive?.witnesses ?? [])];
     const factIds = new Map(facts.map((claim, index) => [factKey(claim), index]));
     const templateIds = new Map(edges.map((edge) => [edge.key, edge.id]));
@@ -309,8 +332,9 @@ function createWorkspace(
       }
       return id;
     };
-    let factView = Object.freeze([...facts]),
-      edgeView = Object.freeze([...edges]);
+    // Indexed consumers can read immutable records without copying a snapshot.
+    // Array consumers still get a frozen view of one revision.
+    let factView: readonly Claim[] | undefined, edgeView: readonly InferenceTemplate[] | undefined;
     const workspace: InferenceWorkspace = {
       get snapshot() {
         return snapshot;
@@ -322,11 +346,19 @@ function createWorkspace(
       },
       namespace,
       get facts() {
-        return factView;
+        return (factView ??= Object.freeze([...facts]));
       },
       get edges() {
-        return edgeView;
+        return (edgeView ??= Object.freeze([...edges]));
       },
+      get factCount() {
+        return facts.length;
+      },
+      get edgeCount() {
+        return edges.length;
+      },
+      factAt: (index) => facts[index],
+      edgeAt,
       fact: (key) => factIds.get(key),
       witness: (fact) => witnesses[fact],
       establish(fact, support, options) {
@@ -339,11 +371,11 @@ function createWorkspace(
         if (!witnesses[fact] || options?.preferred) witnesses[fact] = immutable(support);
       },
       producers: (fact) => Object.freeze([...(producers.get(fact) ?? [])]),
-      intern(binding, premises, memo, capacity) {
+      intern(binding, premises, capacity) {
         binding = immutable(binding);
         premises = immutable(premises);
         if (!authorized || premises.some((id) => !facts[id])) return null;
-        const rule = registry.find((item) => item.id === binding.kind);
+        const rule = byRule.get(binding.kind);
         if (!rule || !ruleAllowed(rule, context)) return null;
         const key = stableKey([rule.id, rule.revision, binding, premises]);
         const previous = templateIds.get(key);
@@ -354,12 +386,7 @@ function createWorkspace(
         const inputs = premises.map((id) => facts[id]);
         extension.checked++;
         const footprint = allowExtension && !stableChecks.has(rule.check) ? snapshotReadFootprint(snapshot) : undefined;
-        // A memo hit cannot stand in for observation of an unknown checker's reads.
-        const checked = footprint
-          ? rule.check(footprint.snapshot, binding, inputs)
-          : memo
-            ? memo.check(snapshot, context, rule, binding, inputs)
-            : rule.check(snapshot, binding, inputs);
+        const checked = checkRule(rule, footprint?.snapshot ?? snapshot, binding, inputs);
         if (!checked || !checked.outputs.length || checked.introduces.length > 1) return null;
         const keys = checked.outputs.map(factKey);
         if (new Set(keys).size !== keys.length || !checked.outputs.every((claim) => holds(snapshot, claim))) return null;
@@ -398,8 +425,8 @@ function createWorkspace(
         if (footprint) footprints.set(edge, footprint);
         templateIds.set(key, edge.id);
         edges.push(edge);
-        factView = Object.freeze([...facts]);
-        edgeView = Object.freeze([...edges]);
+        factView = undefined;
+        edgeView = undefined;
         for (const [output, fact] of edge.outputs.entries()) {
           const refs = producers.get(fact) ?? [];
           refs.push({ inference: edge.id, output });
@@ -407,7 +434,7 @@ function createWorkspace(
         }
         return { edge, added: true };
       },
-      materialize(root, memo) {
+      materialize(root) {
         if (allowExtension && !authorized) throw Error('Invalidated inference source');
         const store: Record<string, Application> = Object.create(null);
         const built = new Map<InferenceSupportRef['node'], Application>();
@@ -452,9 +479,7 @@ function createWorkspace(
           const rule = registry.find((item) => item.id === edge.rule)!;
           const checked = inputs.every((claim, index) => stableKey(claim) === stableKey(facts[edge.premises[index]]))
             ? { outputs: edge.conclusions, introduces: edge.introduces }
-            : memo
-              ? memo.check(snapshot, context, rule, edge.binding, inputs)
-              : rule.check(snapshot, edge.binding, inputs);
+            : checkRule(rule, snapshot, edge.binding, inputs);
           if (
             !checked ||
             stableKey(checked.outputs.map(factKey)) !== stableKey(edge.outputs.map((id) => factKey(facts[id]))) ||
@@ -569,10 +594,11 @@ function createWorkspace(
             if (footprint.compatible(next)) continue;
             // A collection read can change after an append even when the theorem's actual result does not.
             // Recheck that original application, preserving every ordered premise and full cooutput bundle.
-            const rule = registry.find((rule) => rule.id === edge.rule)!;
+            const rule = byRule.get(edge.rule)!;
             const observation = snapshotReadFootprint(next);
             extension.checked++;
-            const checked = rule.check(
+            const checked = checkRule(
+              rule,
               observation.snapshot,
               edge.binding,
               edge.premises.map((fact) => facts[fact]),
@@ -633,6 +659,7 @@ function createWorkspace(
       properties: Object.getOwnPropertyDescriptors(workspace),
       producerFrame: producerFrame.valid,
       guardWork: 24 + producerFrame.work,
+      edges: Object.freeze({ count: () => edges.length, at: edgeAt }),
     });
     return workspace;
   };

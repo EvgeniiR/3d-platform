@@ -3,7 +3,7 @@ import { radEq } from '../../../math/rad';
 import { figureCapabilities } from '../../rules/figureCapabilities';
 import { figureFaces } from '../../claim/sectionTruth';
 import { canonicalLine } from '../../claim/identity';
-import type { Cycle, FigureSource, LineRef, PointId } from '../../claim/types';
+import type { Cycle, FigureSource, LineRef, PointId, Square } from '../../claim/types';
 import type { FigureNormal, FigureRing, FigureStructure } from './types';
 import { centreId, nativeEdges } from './virtualPoints';
 
@@ -22,6 +22,10 @@ const pairs = (bottom: Cycle, top: Cycle): readonly (readonly [PointId, PointId]
 const lateral = (bottom: Cycle, top: Cycle): readonly LineRef[] => bottom.map((p, i) => line(p, top[i]));
 const sides = (cycle: Cycle): readonly LineRef[] => cycle.map((p, i) => line(p, cycle[(i + 1) % cycle.length]));
 const classes = (...groups: (readonly LineRef[])[]): readonly (readonly LineRef[])[] => groups.filter((group) => group.length > 1);
+const oppositeSides = ([a, b, c, d]: Square): readonly (readonly LineRef[])[] => [
+  [line(a, b), line(c, d)],
+  [line(b, c), line(d, a)],
+];
 
 type Foot = readonly [LineRef, PointId | 'centre'];
 function normalsOf(rings: readonly FigureRing[], lines: (ring: FigureRing) => readonly Foot[], source: FigureNormal['source']) {
@@ -135,6 +139,11 @@ function build(figure: FigureSource): FigureStructure {
         equalClasses: classes(nativeEdges(faces)),
       };
     }
+    case 'parallelogram-base': {
+      const cycle = f.base.cycle,
+        edgeClasses = oppositeSides(cycle);
+      return { ...EMPTY, faces, rings: [ring(cycle, false, false, true)], parallelClasses: edgeClasses, equalClasses: edgeClasses };
+    }
     case 'general-prism':
     case 'general-pyramid': {
       const cycle = f.base.cycle,
@@ -153,13 +162,7 @@ function build(figure: FigureSource): FigureStructure {
           ? cycle.map((p, i) => [line(p, cycle[(i + 1) % cycle.length]), line(f.top[i], f.top[(i + 1) % cycle.length])])
           : [];
       // Opposite sides are a consequence of the stated parallelogram, not of its measured shape.
-      const opposite =
-        f.base.kind === 'parallelogram'
-          ? [
-              [line(cycle[0], cycle[1]), line(cycle[2], cycle[3]!)],
-              [line(cycle[1], cycle[2]), line(cycle[3]!, cycle[0])],
-            ]
-          : [];
+      const opposite = f.base.kind === 'parallelogram' ? oppositeSides(f.base.cycle) : [];
       const edgeClasses = classes(...(f.kind === 'general-prism' ? [lateral(cycle, f.top)] : []), ...corresponding, ...opposite);
       return {
         faces,

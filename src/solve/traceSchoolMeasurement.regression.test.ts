@@ -8,7 +8,10 @@ import { solve } from './solvers';
 import { sectionInput } from './sections/prepare.testSupport';
 import { schoolTraceMeasurement } from './traceSchoolMeasurement';
 import * as sections from './sections/solve';
+import { sectionTraceProofCertificate } from './sections/traceCertificate';
 import { routeKey } from './routes';
+import { measureTraceSection, proveTraceVertices } from './traceMeasurement';
+import { solveTraces } from './traces';
 
 afterEach(() => {
   setAppLocale('ru');
@@ -67,18 +70,19 @@ describe('trapezoid area after trace construction', () => {
           ),
         }
       : task;
-    const result = solve('section', { ...libraryInput(source).input, method: 'traces' });
+    const input = { ...libraryInput(source).input, method: 'traces' as const };
+    const result = solve('section', input);
     if (!result.ok) throw Error(result.error);
     const { solution } = result;
     const area = solution.steps.at(-1)!;
     expect(solution.answerTex.split(' \\approx ')[0]).toBe(`S = ${expected}`);
-    expect(solution.steps.length).toBeLessThanOrEqual(11);
     expect(area.lines.at(-1)).toContain(expected);
     expect(area.cues.filter(({ kind }) => kind === 'point').length).toBeGreaterThanOrEqual(4);
     for (const line of area.lines) expect(() => renderToString(line, { throwOnError: true })).not.toThrow();
     const pointLabels = (cueStep: typeof area | undefined) =>
       cueStep?.cues.flatMap((cue) => (cue.kind === 'point' ? [cue.label] : [])) ?? [];
     if (reading === 'right') {
+      expect(solution.steps.length).toBeLessThanOrEqual(11);
       expect(solution.argument).toBe('school');
       if (result.diagnostics?.kind !== 'semantic-proof') throw Error('Missing checked right trapezoid');
       expect(result.diagnostics.derivation?.gaps).toEqual([]);
@@ -88,6 +92,8 @@ describe('trapezoid area after trace construction', () => {
       expect(apps.some(({ rule }) => rule === 'metric.pythagoras-converse')).toBe(true);
       expect(solution.steps.flatMap(({ lines }) => lines).some((line) => line.startsWith('AC\\cos\\angle BAC='))).toBe(true);
       if (!changed) {
+        expect(result.diagnostics.proof.quality?.cost).toBeLessThanOrEqual(36);
+        expect(apps.filter(({ rule }) => rule === 'metric.equal-segment')).toHaveLength(2);
         const leg = solution.steps.find(({ lines }) => lines.includes('BB_{1}=AA_{1}=4'));
         const bases = solution.steps.find(({ lines }) => lines.includes('B_{1}C_{1}=BC=5\\sqrt{3}'));
         expect(leg?.note).toContain('Перенос между основаниями даёт BB₁ = AA₁');
@@ -97,7 +103,27 @@ describe('trapezoid area after trace construction', () => {
       expect(area.cues.some(({ kind }) => kind === 'angle')).toBe(true);
       expect(area.lines.filter((line) => line.includes('\\times'))).toHaveLength(0);
     } else {
-      const [construction, boundary] = solution.steps;
+      if (result.diagnostics?.kind !== 'semantic-proof' || !result.diagnostics.snapshot)
+        throw Error('The two face traces and their area must belong to the same checked proof');
+      const { proof, snapshot, derivation } = result.diagnostics;
+      const certificate = sectionTraceProofCertificate(snapshot, proof);
+      expect(certificate?.cycle).toHaveLength(4);
+      expect(derivation?.gaps).toEqual([]);
+      if (changed) expect(solution.steps.map(({ title, note }) => `${title} ${note ?? ''}`).join(' ')).not.toMatch(/[А-Яа-яЁё]/);
+      const rules = proof.applications.map(({ rule }) => rule);
+      expect(rules).toContain('section.area-parallel-bases');
+      expect(rules).toContain('metric.foot-line-lengths');
+      const similarities = proof.applications.filter(({ rule }) => rule === 'section.thales' || rule === 'section.thales-converse');
+      expect(similarities.length).toBeGreaterThanOrEqual(2);
+      if (!changed) expect(proof.quality?.cost).toBeLessThanOrEqual(75);
+
+      const fallback = solveTraces('section', input, measureTraceSection, proveTraceVertices);
+      if (!fallback.ok) throw Error(fallback.error);
+      const { steps } = fallback.solution;
+      const [construction, boundary] = steps;
+      const fallbackArea = steps.at(-1)!;
+      expect(fallback.solution.answerTex).toBe(solution.answerTex);
+      expect(steps.length).toBeLessThanOrEqual(11);
       expect(construction.id).toBe('traces-section-paired-triangles');
       expect(construction.definedPoints).toEqual(expect.arrayContaining(['P₁', 'P₂']));
       expect(construction.lines.filter((line) => line.includes('\\sim'))).toHaveLength(2);
@@ -105,14 +131,16 @@ describe('trapezoid area after trace construction', () => {
         `\\dfrac{AP_{2}}{AC}=\\dfrac{KP_{2}}{SC}=\\dfrac{AK}{AS}=${changed ? '\\dfrac{3}{5}' : '\\dfrac{2}{3}'}`,
       );
       expect(boundary.id).toBe('traces-close');
-      const upper = solution.steps.find(({ lines }) => lines.some((line) => line.startsWith('S=(0;0;h)')));
+      const upper = steps.find(({ lines }) => lines.some((line) => line.startsWith('S=(0;0;h)')));
       expect(pointLabels(upper)).toContain('O');
-      expect(area.cues.filter((cue) => cue.kind === 'vector').map((cue) => cue.label)).toEqual(expect.arrayContaining(['SC', 'P₂P₁']));
-      expect(area.note).toContain(
+      expect(fallbackArea.cues.filter((cue) => cue.kind === 'vector').map((cue) => cue.label)).toEqual(
+        expect.arrayContaining(['SC', 'P₂P₁']),
+      );
+      expect(fallbackArea.note).toContain(
         changed ? 'component of vector P₂P₁ perpendicular to the bases' : 'составляющей вектора P₂P₁, перпендикулярной основаниям',
       );
-      expect(area.lines.filter((line) => line.includes('\\times'))).toHaveLength(1);
-      expect(solution.steps.some(({ id }) => id === 'traces-given-divisions')).toBe(false);
+      expect(fallbackArea.lines.filter((line) => line.includes('\\times'))).toHaveLength(1);
+      expect(steps.some(({ id }) => id === 'traces-given-divisions')).toBe(false);
     }
   });
 });
@@ -144,17 +172,19 @@ describe('section shape from parallel traced bases', () => {
     expect(steps).toHaveLength(5);
     expect(midline.id).toBe('traces-section-face-centre');
     expect(midline.cues).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ kind: 'segment', label: 'BD₁' }),
-          expect.objectContaining({ kind: 'segment', label: 'B₁D₁' }),
-          expect.objectContaining({ kind: 'segment', label: 'KX' }),
-        ]),
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'segment', label: 'BD₁' }),
+        expect.objectContaining({ kind: 'segment', label: 'B₁D₁' }),
+        expect.objectContaining({ kind: 'segment', label: 'KX' }),
+      ]),
     );
     expect(symmetry.id).toBe('traces-section-reflected-trace');
-    expect(symmetry.lines).toEqual(expect.arrayContaining([
-      expect.stringMatching(/\\cap\[A_\{1\}B_\{1\}\]=P_\{1\}/),
-      expect.stringMatching(/^B_\{1\}P_\{1\}=D_\{1\}L=/),
-    ]));
+    expect(symmetry.lines).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/\\cap\[A_\{1\}B_\{1\}\]=P_\{1\}/),
+        expect.stringMatching(/^B_\{1\}P_\{1\}=D_\{1\}L=/),
+      ]),
+    );
     expect(similar.id).toBe('traces-section-opposite-face-similarity');
     expect(similar.lines.at(-1)).toContain(`C_{1}P_{2}=\\dfrac{${numerator}}{${denominator}}\\cdot B_{1}K`);
     expect(close.id).toBe('traces-close');

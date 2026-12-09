@@ -7,6 +7,7 @@ import type { Rad } from '../../math/rad';
 export const ANGLE_ARGUMENT_OWNER = 'ordinary.angle.acyclic-v1' as const;
 export const LEGACY_ARGUMENT_PROFILE = 'ordinary-school-argument-v1' as const;
 export const ARGUMENT_PROFILE = 'ordinary-school-argument-v2' as const;
+export const TRACE_SECTION_ARGUMENT_PROFILE = 'ordinary-trace-section-argument-v1' as const;
 export const ARGUMENT_LIMITS = Object.freeze({ bytes: 65536, nodes: 128, ports: 2048, depth: 24, string: 1024, entries: 8192 });
 export const ARGUMENT_KINDS = [
   'angle-lines',
@@ -95,7 +96,14 @@ export interface ArgumentNode {
   readonly outputs: readonly OutputRole[];
   readonly introduces: readonly string[];
 }
-export interface StoredArgumentIntent {
+export type StoredTraceSectionInstruction = readonly [
+  binding: StoredBinding,
+  revision: number,
+  premisePorts: readonly number[],
+  outputs: readonly OutputRole[],
+  introduces: readonly string[],
+];
+export interface ArgumentChoices {
   readonly profile: typeof ARGUMENT_PROFILE | typeof LEGACY_ARGUMENT_PROFILE;
   readonly kind: ArgumentKind;
   readonly context: ProofContext;
@@ -107,6 +115,13 @@ export interface StoredArgumentIntent {
   readonly root: ArgumentPort;
   readonly goal: OutputRole;
 }
+interface PackedTraceSectionIntent extends Omit<ArgumentChoices, 'profile' | 'nodes'> {
+  readonly profile: typeof TRACE_SECTION_ARGUMENT_PROFILE;
+  readonly identifiers: readonly string[];
+  readonly nodes: readonly [];
+  readonly program: readonly StoredTraceSectionInstruction[];
+}
+export type StoredArgumentIntent = ArgumentChoices | PackedTraceSectionIntent;
 export type ArgumentParseResult =
   | { readonly status: 'ready'; readonly intent: StoredArgumentIntent; readonly bytes: number }
   | { readonly status: 'invalid' | 'capacity' | 'unsupported'; readonly reason: string };

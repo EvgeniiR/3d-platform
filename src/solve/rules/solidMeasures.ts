@@ -151,7 +151,8 @@ export const solidTetrahedronVolume = makeRule({
   },
   hypotheses(snapshot, binding, facts) {
     const figure = validateFigureSource(snapshot);
-    if (!figure || !sameSet(binding.vertices, verticesOf(figure)) || binding.vertices.length !== 4) return null;
+    if (!figure || figure.kind === 'parallelogram-base' || !sameSet(binding.vertices, verticesOf(figure)) || binding.vertices.length !== 4)
+      return null;
     const measured = findClaim(facts, 'tetra-volume-sq', (c) => sameSet(c.tetra, binding.vertices) && radSign(c.value) > 0);
     return measured ? [measured] : null;
   },
@@ -352,7 +353,7 @@ export const solidSurfaceSum = makeRule({
       if (binding.kind === 'solid.surface-sum') yield binding;
     }
     const figure = figureCapabilities(view.snapshot.figure);
-    if (!figure) return;
+    if (!figure || figure.kind === 'parallelogram-base') return;
     const faces = figureFaces(figure);
     for (const _face of faces) if (!view.spend()) return;
     yield { kind: 'solid.surface-sum', vertices: verticesOf(figure), faces };
@@ -360,12 +361,12 @@ export const solidSurfaceSum = makeRule({
   hypotheses(snapshot, binding, facts) {
     if (!binding.faces.every(validCycle)) return null;
     const figure = validateFigureSource(snapshot);
-    if (figure && sameSet(binding.vertices, verticesOf(figure)) && faceSet(binding.faces, figureFaces(figure))) {
+    if (!figure || figure.kind === 'parallelogram-base') return null;
+    if (sameSet(binding.vertices, verticesOf(figure)) && faceSet(binding.faces, figureFaces(figure))) {
       const areas = binding.faces.map((face) => area(facts, face));
       return areas.every((measured) => measured !== undefined) ? areas : null;
     }
     // A selected body: its certified shape lists the exterior faces; every other face of a partition is internal.
-    if (!figure) return null;
     const body = facts.find((fact) => {
       const faces = selectedBodyFaces(fact);
       return !!faces && sameSet(binding.vertices, selectedBodyVertices(fact)) && faceSet(binding.faces, faces);

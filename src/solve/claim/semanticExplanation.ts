@@ -3,7 +3,7 @@ import { radAbs, radAdd, radDiv, radEq, radFromInt, radMul, radSign, radSqrt, ra
 import { exactCubeRoot } from '../../math/cubeRoot';
 import { octahedronDiagonal } from './octahedronDiagonal';
 import { octahedralTetrahedronVolume } from './octahedralTetrahedron';
-import { pyramidMedianSection } from './pyramidMedianSection';
+import { pyramidCentreSection, pyramidMedianSection } from './pyramidMedianSection';
 import { rat } from '../../math/rational';
 import { definitionParents } from '../definitions/declarations';
 import {
@@ -372,6 +372,10 @@ function proposeUnowned(snapshot: ProofSnapshot, proof: ReplayedProof, blocks: r
         snapshot.figure?.kind === 'regular-pyramid' && app.id === proof.root.app && app.binding.kind === 'distance.perpendicular'
           ? pyramidMedianSection(proof)
           : undefined;
+      const centreSection =
+        snapshot.figure?.kind === 'regular-pyramid' && app.id === proof.root.app && app.binding.kind === 'distance.affine-scale'
+          ? pyramidCentreSection(proof)
+          : undefined;
       const boxNormalEdges = (() => {
         const b = app.binding;
         if (snapshot.figure?.kind !== 'box') return;
@@ -484,6 +488,7 @@ function proposeUnowned(snapshot: ProofSnapshot, proof: ReplayedProof, blocks: r
         ...(principalDiagonal ? { octahedronDiagonal: principalDiagonal } : {}),
         ...(octahedralTetrahedron ? { octahedralTetrahedron } : {}),
         ...(medianSection ? { medianSection } : {}),
+        ...(centreSection ? { centreSection } : {}),
       };
       return frame.own({ assertions, inference });
     });
@@ -754,6 +759,7 @@ export function checkSemanticExplanation(
       requireThat(same(inference.octahedronSquareAxis, original.octahedronSquareAxis), 'altered axis of the central octahedron square');
       requireThat(same(inference.octahedralTetrahedron, original.octahedralTetrahedron), 'altered octahedral tetrahedron measurements');
       requireThat(same(inference.medianSection, original.medianSection), 'altered pyramid median section');
+      requireThat(same(inference.centreSection, original.centreSection), 'altered pyramid centre section');
       requireThat(
         !inference.octahedronDiagonal || same(inference.octahedronDiagonal, original.octahedronDiagonal),
         'altered octahedron diagonal or stated equatorial edge',

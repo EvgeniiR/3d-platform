@@ -191,7 +191,7 @@ describe('a dihedral construction precedes arithmetic and owns its finite witnes
         const notes = steps.map((step) => step.note).join(' ');
         expect(notes).toContain(locale === 'ru' ? 'H — середина отрезка AB' : 'H be the midpoint of the segment AB');
         expect(notes).toContain(locale === 'ru' ? 'Средняя линия OH треугольника ABD' : 'The midsegment OH in triangle ABD');
-        expect(notes).toContain(locale === 'ru' ? 'O между B и D, причём B ∈ AB' : 'O lies between B on AB and D');
+        expect(notes).toContain(locale === 'ru' ? 'O между B и D, причём B ∈ AB' : 'O lies between B and D, with B ∈ AB');
         expect(text).toContain('SO\\perp (ABD)');
         expect(final.cues.some((cue) => cue.kind === 'plane' && [...(cue.label ?? '')].sort().join('') === 'ABS')).toBe(true);
       }

@@ -1,6 +1,6 @@
 import { solveOrdinaryFamily, ordinarySourceChecks } from '../claim/ordinaryFamily';
 import { ordinaryDiscovery } from '../planning/ordinaryDiscovery';
-import { publishPointPlaneSemanticArgument, pointPlaneSemanticRenderPolicy } from './publish';
+import { pointPlaneArgument } from './argument';
 /** Registry-injected point-plane adapter. Semantic output is finished once by the production boundary. */
 import { radEq, type Rad } from '../../math/rad';
 import type { CandidateAccounting, ProofSelection } from '../claim/competition';
@@ -8,7 +8,6 @@ import { type Finalized, type PresentationRecord } from '../claim/presentationFi
 import { stableKey } from '../claim/identity';
 import { planeTriple } from '../claim/planes';
 import type {
-  AgendaDiagnostics,
   ApplicationStore,
   Candidate,
   ProofSnapshot,
@@ -22,15 +21,13 @@ import type {
   SearchStats,
   SearchResult,
 } from '../claim/types';
-import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import type { Solution, SolveInput } from '../types';
 import { preparePointPlane, type PointPlanePreparation, type PreparedPointPlaneTask } from './prepare';
-import { pointPlaneMethodPolicy } from './pointPlaneMethodPolicy';
-import { renderPointPlaneSolution } from './templates';
+import type { renderPointPlaneSolution } from './templates';
 import type { PointPlaneArgumentPlan } from './prepare';
 
 export interface PointPlaneSolveOptions {
-  readonly rules: RuleRegistry;
+  readonly rules?: RuleRegistry;
   readonly limits?: Partial<SearchLimits>;
 }
 interface PlanDiagnostic {
@@ -50,8 +47,6 @@ interface PlanDiagnostic {
   readonly selected?: boolean;
   readonly discoveryBestRoot?: import('../claim/types').EvidenceRef;
   readonly checkedProof?: ReplayedProof;
-  /** Goals this plan found but the presenter could not print (`claim/search.ts`). */
-  readonly renderRejected?: NonNullable<AgendaDiagnostics['renderRejected']>;
   /** Each bounded archive belongs to its own immutable snapshot; archives are never merged. */
   readonly applications: ApplicationStore;
   /** The snapshot this plan's proof was checked in; absent for a plan that does not record one. */
@@ -123,25 +118,22 @@ function volumeHeightIsDistance(task: PreparedPointPlaneTask): 'tetrahedron-heig
 }
 
 /** Source/method policy and publication are independent of theorem enumeration and selected optimizer plans. */
-export function solvePreparedPointPlane(task: PreparedPointPlaneTask, options: PointPlaneSolveOptions): PointPlaneOutcome {
+export function solvePreparedPointPlane(task: PreparedPointPlaneTask, options: PointPlaneSolveOptions = {}): PointPlaneOutcome {
   if (task.source.id !== task.ordinary.source.id || stableKey(task.context) !== stableKey(task.ordinary.context))
     return { status: 'invalid-input', reason: 'definitions', planDiagnostics: [] };
   const circular = volumeHeightIsDistance(task);
   if (circular) return { status: 'unsupported-method', reason: circular };
+  const argument = pointPlaneArgument(task, { rules: options.rules });
   const result = solveOrdinaryFamily<Rad>({
+    ...argument,
     task: task.ordinary,
-    rules: options.rules,
-    authority: FIGURE_AUTHORITY,
     discovery: ordinaryDiscovery,
-    stableChecks: ordinarySourceChecks(options.rules),
-    goalPolicy: (snapshot) => pointPlaneMethodPolicy(snapshot, task.question),
-    renderPolicy: () => pointPlaneSemanticRenderPolicy,
+    stableChecks: ordinarySourceChecks(argument.rules),
     teaching: { domain: 'distance-point-plane' },
     limits: options.limits,
     readValue: (claim) =>
       claim.kind === 'distance-sq' && claim.point === task.question.point && claim.plane === task.question.plane ? claim.value : null,
     equalValues: radEq,
-    finalize: (snapshot, proof, plan) => publishPointPlaneSemanticArgument(snapshot, proof, options.rules, task.question, plan),
   });
   const argumentPlan = (proof?: ReplayedProof): PointPlaneArgumentPlan =>
     proof?.applications.some((app) => app.rule === 'distance.from-volume') ? 'volume' : 'geometry';

@@ -11,6 +11,8 @@ import { solve } from '../solvers';
 import { templateScene } from '../../test/scenes';
 import type { SolveInput } from '../types';
 import { planeId } from '../claim/identity';
+import { pointPlaneRules } from '../rules/pointPlaneRegistry';
+import { pointPlaneArgument } from './argument';
 import { preparePointPlane, supportsPointPlane } from './prepare';
 
 const ROWS = [
@@ -66,6 +68,10 @@ describe('semantic point-plane source preparation', () => {
       expect(Object.isFrozen(task)).toBe(true);
       expect(Object.isFrozen(task.context)).toBe(true);
     }
+  });
+  it.each(['synthetic', 'volume'] as const)('uses the ordinary %s registry for a midpoint of a hexagonal base diagonal', (method) => {
+    const task = ready({ ...bookInput('school-pyramid6-centre-side-face'), method });
+    expect(pointPlaneArgument(task).rules).toBe(pointPlaneRules(method));
   });
   it('preserves selected definition ancestry and a separately eligible immutable definition arena', () => {
     const input = bookInput('school-pyramid4-far-vertex-face-distance');

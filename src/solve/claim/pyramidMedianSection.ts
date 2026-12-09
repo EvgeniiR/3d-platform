@@ -31,14 +31,20 @@ export function pyramidMedianSection(proof: ReplayedProof) {
   const planePair = parent(perpendicular.app, 'perpendicular.planes', 'planes-perpendicular');
   const criterion = planePair && parent(planePair.app, 'perpendicular.two-directions', 'line-perp-plane');
   if (!planePair || !criterion) return;
-  const median = parent(criterion.app, 'metric.isosceles-altitude', 'orthogonal-directions');
+  const isosceles = parent(criterion.app, 'metric.isosceles-altitude', 'orthogonal-directions');
+  const equilateral = parent(criterion.app, 'regular.side-altitude', 'orthogonal-directions');
+  const median = isosceles
+    ? { app: isosceles.app, vertex: isosceles.binding.vertex, foot: isosceles.binding.midpoint, side: [isosceles.binding.a, isosceles.binding.b] as LineRef }
+    : equilateral && equilateral.binding.cycle.length === 3
+      ? { app: equilateral.app, vertex: equilateral.binding.vertex, foot: equilateral.binding.foot, side: equilateral.binding.side }
+      : undefined;
   const apothem = parent(criterion.app, 'pyramid.face-apothem', 'orthogonal-directions');
   if (
-    median?.binding.vertex !== point ||
-    median.binding.midpoint !== midpoint ||
+    median?.vertex !== point ||
+    median.foot !== midpoint ||
     apothem?.binding.apex !== apex ||
     apothem.binding.midpoint !== midpoint ||
-    !sameLine(apothem.binding.side, [median.binding.a, median.binding.b])
+    !sameLine(apothem.binding.side, median.side)
   )
     return;
   const side = apothem.binding.side;
@@ -116,3 +122,51 @@ export function pyramidMedianSection(proof: ReplayedProof) {
 }
 
 export type PyramidMedianSection = NonNullable<ReturnType<typeof pyramidMedianSection>>;
+
+/** Project the centre through the same axial section, then scale the distance along the base median. */
+export function pyramidCentreSection(proof: ReplayedProof) {
+  const view = presentationView(proof);
+  const { root } = view;
+  if (root.binding.kind !== 'distance.affine-scale' || !root.binding.inverse) return;
+  const { point, a: midpoint, b: vertex, plane } = root.binding;
+  const source = view.parentsOf(root, 'distance-sq').find(({ binding }) => binding.kind === 'distance.perpendicular');
+  if (source?.binding.kind !== 'distance.perpendicular' || source.binding.point !== point || source.binding.plane !== plane) return;
+  const parent = <K extends RuleBinding['kind']>(app: Application, kind: K, output: Claim['kind']) => {
+    const owner = view.parentsOf(app, output).find(({ binding }) => binding.kind === kind);
+    return owner && { app: owner, binding: owner.binding as Extract<RuleBinding, { kind: K }> };
+  };
+  const normal = parent(source, 'perpendicular.plane-section', 'line-perp-plane');
+  const measure = parent(source, 'metric.right-triangle-altitude', 'length-sq');
+  if (!normal || !measure || measure.binding.at !== point || ![measure.binding.a, measure.binding.b].includes(midpoint)) return;
+  const apex = [measure.binding.a, measure.binding.b].find((vertex) => vertex !== midpoint);
+  if (!apex || !sameLine(normal.binding.edge, [apex, midpoint])) return;
+  const planePair = parent(normal.app, 'perpendicular.planes', 'planes-perpendicular');
+  const criterion = planePair && parent(planePair.app, 'perpendicular.two-directions', 'line-perp-plane');
+  const side = criterion?.binding.line;
+  if (!criterion || !side) return;
+  const radius = parent(criterion.app, 'regular.radius', 'orthogonal-directions');
+  if (radius?.binding.cycle.length !== 3 || radius.binding.centre !== point || radius.binding.sideMidpoint !== midpoint || !radius.binding.cycle.includes(vertex)) return;
+  const centre = parent(radius.app, 'regular.centre', 'polygon-centre');
+  if (!centre || centre.binding.medianMidpoint !== midpoint) return;
+  const across = parent(criterion.app, 'perpendicular.plane-direction', 'orthogonal-directions');
+  const corner = parent(measure.app, 'perpendicular.plane-direction', 'orthogonal-directions');
+  const height = across && parent(across.app, 'pyramid.height-direction', 'line-perp-plane');
+  const stated = parent(measure.app, 'pyramid.stated-height', 'length-sq');
+  if (!across || !corner || !height || !stated || !sameLine(across.binding.line, side) || !sameLine(corner.binding.line, [point, midpoint])) return;
+  if (height.binding.apex !== apex || height.binding.centre !== point || stated.binding.apex !== apex || stated.binding.centre !== point) return;
+  const stages = view.stages([centre.app, height.app, stated.app, radius.app], [across.app, corner.app], [normal.app], [root]);
+  if (stages.length !== 4) return;
+  return {
+    stages,
+    cycle: radius.binding.cycle,
+    centre: point,
+    apex,
+    midpoint,
+    side,
+    plane,
+    section: criterion.binding.plane,
+    foot: source.binding.foot,
+  };
+}
+
+export type PyramidCentreSection = NonNullable<ReturnType<typeof pyramidCentreSection>>;

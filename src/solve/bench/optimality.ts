@@ -19,9 +19,17 @@ import { solve } from '../solvers';
 import type { SolutionMethod } from '../types';
 import { textbookEntry, type TextbookEntry } from './textbookRoutes';
 
-export type OptimalityVerdict = 'optimal' | 'too-long' | 'extra-tool' | 'refused' | 'out-of-scope';
+export type OptimalityVerdict = 'optimal' | 'too-long' | 'extra-tool' | 'published-gaps' | 'unmeasured' | 'refused' | 'out-of-scope';
 /** From the best to the worst: an entry takes the best verdict of the methods that were run. */
-const VERDICT_ORDER: readonly OptimalityVerdict[] = ['optimal', 'too-long', 'extra-tool', 'refused', 'out-of-scope'];
+const VERDICT_ORDER: readonly OptimalityVerdict[] = [
+  'optimal',
+  'too-long',
+  'extra-tool',
+  'published-gaps',
+  'unmeasured',
+  'refused',
+  'out-of-scope',
+];
 /**
  * A proof with at least this many teaching ideas per board step of the shortest route is too long. The objective counts
  * every construction and incidence idea that the board omits, so ideas run 2-5 times the board steps of an optimal proof; the
@@ -37,6 +45,7 @@ export interface OptimalityRun {
   readonly ms: number;
   /** The general-purpose tool classes the proof applies, sorted. */
   readonly tools: readonly GeneralToolClass[];
+  readonly toolsMeasured: boolean;
   /** The rules behind `tools`, sorted. */
   readonly toolRules: readonly string[];
   /** Applications of each of those classes in the proof. */
@@ -44,6 +53,8 @@ export interface OptimalityRun {
   /** Applications that derive a fact an earlier application already derived. */
   readonly repeated: number;
   readonly ideas: number | null;
+  /** A null value means no checked displayed-derivation record was retained. */
+  readonly presentationGaps: readonly string[] | null;
   /** The proof's rules in application order, without definitions, incidences and source admissions. */
   readonly rules: readonly string[];
   readonly printedSteps: number;
@@ -63,7 +74,7 @@ export interface OptimalityRow {
   /** The fewest board steps among the routes. */
   readonly boardSteps: number | null;
   readonly printedSteps: number | null;
-  readonly runs: readonly OptimalityRun[];
+  readonly runs: readonly (OptimalityRun & { readonly verdict: OptimalityVerdict; readonly extraTools: readonly GeneralToolClass[] })[];
 }
 
 /** General-purpose tool classes of a proof's rules. */
@@ -90,9 +101,11 @@ function extraTools(entry: Pick<TextbookEntry, 'routes'>, tools: readonly Genera
 
 export function runVerdict(entry: TextbookEntry, run: OptimalityRun): OptimalityVerdict {
   if (!run.solved) return 'refused';
+  if (run.presentationGaps?.length) return 'published-gaps';
+  if (!run.toolsMeasured || run.ideas === null || run.presentationGaps === null) return 'unmeasured';
   if (extraTools(entry, run.tools).length) return 'extra-tool';
   const board = Math.min(...entry.routes.map((route) => route.boardSteps));
-  return run.ideas !== null && board > 0 && run.ideas >= TOO_LONG_RATIO * board ? 'too-long' : 'optimal';
+  return board > 0 && run.ideas >= TOO_LONG_RATIO * board ? 'too-long' : 'optimal';
 }
 
 /** The row of an entry: the best verdict of its runs. An entry without routes or outside the scope has no verdict to give. */
@@ -101,23 +114,27 @@ export function optimalityRow(
   runs: readonly OptimalityRun[],
   entry: TextbookEntry | undefined = textbookEntry(task.id),
 ): OptimalityRow {
-  const base = { task: task.id, collection: task.collection ?? 'core', kind: task.kind, runs };
-  if (!entry?.inScope || !entry.routes.length)
+  const inScope = entry?.inScope && entry.routes.length > 0;
+  const judged = runs.map((run) => ({
+    ...run,
+    verdict: inScope ? runVerdict(entry, run) : ('out-of-scope' as const),
+    extraTools: inScope ? extraTools(entry, run.tools) : [],
+  }));
+  const base = { task: task.id, collection: task.collection ?? 'core', kind: task.kind, runs: judged };
+  if (!inScope)
     return { ...base, verdict: 'out-of-scope', method: null, extraTools: [], tools: [], ideas: null, boardSteps: null, printedSteps: null };
-  const judged = runs.map((run) => ({ run, verdict: runVerdict(entry, run) }));
-  judged.sort((a, b) => VERDICT_ORDER.indexOf(a.verdict) - VERDICT_ORDER.indexOf(b.verdict));
-  const best = judged[0];
+  const best = [...judged].sort((a, b) => VERDICT_ORDER.indexOf(a.verdict) - VERDICT_ORDER.indexOf(b.verdict))[0];
   const boardSteps = Math.min(...entry.routes.map((route) => route.boardSteps));
   if (!best) return { ...base, verdict: 'refused', method: null, extraTools: [], tools: [], ideas: null, boardSteps, printedSteps: null };
   return {
     ...base,
     verdict: best.verdict,
-    method: best.run.method,
-    extraTools: extraTools(entry, best.run.tools),
-    tools: best.run.tools,
-    ideas: best.run.ideas,
+    method: best.method,
+    extraTools: best.extraTools,
+    tools: best.tools,
+    ideas: best.ideas,
     boardSteps,
-    printedSteps: best.run.solved ? best.run.printedSteps : null,
+    printedSteps: best.solved ? best.printedSteps : null,
   };
 }
 
@@ -135,11 +152,13 @@ function measureRun(task: LibraryTask, method: SolutionMethod): OptimalityRun {
     reason,
     ms,
     tools: [],
+    toolsMeasured: false,
     toolRules: [],
     toolCounts: {},
     rules: [],
     repeated: 0,
     ideas: null,
+    presentationGaps: null,
     printedSteps: 0,
     applications: 0,
     cost: null,
@@ -167,9 +186,11 @@ function measureRun(task: LibraryTask, method: SolutionMethod): OptimalityRun {
     return refused('THROW ' + (error instanceof Error ? error.message : String(error)), performance.now() - started);
   }
   const ms = performance.now() - started;
-  if (!outcome.ok) return refused(outcome.error, ms);
+  if (!outcome.ok) return refused(outcome.reason === 'internal-error' ? (outcome.detail ?? outcome.error) : outcome.error, ms);
   const diagnostics = outcome.diagnostics?.kind === 'semantic-proof' ? outcome.diagnostics : undefined;
-  if (!diagnostics) return { ...refused('', ms), solved: true, reason: null, printedSteps: outcome.solution.steps.length };
+  const presentationGaps = diagnostics?.derivation?.gaps ?? outcome.search?.selection?.finalization?.published?.gaps ?? null;
+  if (!diagnostics)
+    return { ...refused('', ms), solved: true, reason: null, presentationGaps, printedSteps: outcome.solution.steps.length };
   const proof = diagnostics.proof;
   const { tools, toolRules, counts: toolCounts } = proofTools(proof.applications.map((application) => application.rule));
   let ideas: number | null = null;
@@ -177,7 +198,8 @@ function measureRun(task: LibraryTask, method: SolutionMethod): OptimalityRun {
   const candidate = pool?.candidates.find((entry) => sameProof(entry.proof, proof));
   if (pool && candidate) {
     try {
-      ideas = checkedTeachingQuality(candidate.plan.snapshot, candidate.proof, pool.registry).features.ideas;
+      const quality = checkedTeachingQuality(candidate.plan.snapshot, candidate.proof, pool.registry);
+      if (quality.status === 'measured') ideas = quality.features.ideas;
     } catch {
       ideas = null;
     }
@@ -188,18 +210,24 @@ function measureRun(task: LibraryTask, method: SolutionMethod): OptimalityRun {
     reason: null,
     ms,
     tools,
+    toolsMeasured: true,
     toolRules,
     toolCounts,
     rules: proof.applications.map((application) => application.rule).filter((rule) => !/^(source\.|incidence\.|definition\.)/.test(rule)),
     repeated: repeatedFactApplications(proof),
     ideas,
+    presentationGaps,
     printedSteps: outcome.solution.steps.length,
     applications: proof.applications.length,
     cost: proof.quality?.cost ?? null,
   };
 }
 const sameProof = (a: CompetitionPool['candidates'][number]['proof'], b: CompetitionPool['candidates'][number]['proof']) =>
-  a.snapshot === b.snapshot && a.root.app === b.root.app && a.applications.length === b.applications.length;
+  a.snapshot === b.snapshot &&
+  a.root.app === b.root.app &&
+  a.root.output === b.root.output &&
+  a.applications.length === b.applications.length &&
+  a.applications.every((application, at) => application.id === b.applications[at].id);
 
 /** All runs of a task: the gate's unit of work. */
 export function measureTask(task: LibraryTask, enrollAll = false): OptimalityRow {
@@ -229,7 +257,9 @@ export interface OptimalitySummary {
   readonly toolEntries: number;
   readonly solved: number;
 }
-export function summarize(rows: readonly OptimalityRow[]): OptimalitySummary {
+type SummaryRow = Pick<OptimalityRow, 'verdict' | 'extraTools' | 'tools'>;
+
+export function summarize(rows: readonly SummaryRow[]): OptimalitySummary {
   const byVerdict = Object.fromEntries(VERDICT_ORDER.map((verdict) => [verdict, 0])) as Record<OptimalityVerdict, number>;
   const extraToolsByClass: Record<string, number> = {};
   let extraToolEntries = 0,
@@ -259,7 +289,9 @@ export interface OptimalityChange {
   readonly toTools: readonly GeneralToolClass[];
 }
 /** Entries whose verdict, or whose set of general-purpose tools, differs from the baseline rows. */
-export function compareRows(baseline: readonly OptimalityRow[], current: readonly OptimalityRow[]): OptimalityChange[] {
+type ComparisonRow = Pick<OptimalityRow, 'task' | 'verdict' | 'tools'>;
+
+export function compareRows(baseline: readonly ComparisonRow[], current: readonly ComparisonRow[]): OptimalityChange[] {
   const before = new Map(baseline.map((row) => [row.task, row]));
   const after = new Map(current.map((row) => [row.task, row]));
   const changes: OptimalityChange[] = [];
@@ -288,8 +320,8 @@ export interface AuditRow {
 const AUDIT_BEST: readonly string[] = ['optimal', 'same-idea-bookkeeping', 'non-optimal', 'refused', 'out-of-scope'];
 const auditClass = (verdict: string): AuditClass =>
   verdict === 'optimal' ? 'optimal' : verdict === 'refused' ? 'refused' : verdict === 'out-of-scope' ? 'out-of-scope' : 'not-optimal';
-const proxyClass = (verdict: OptimalityVerdict): AuditClass =>
-  verdict === 'too-long' || verdict === 'extra-tool' ? 'not-optimal' : verdict;
+const proxyClass = (verdict: Exclude<OptimalityVerdict, 'unmeasured'>): AuditClass =>
+  verdict === 'too-long' || verdict === 'extra-tool' || verdict === 'published-gaps' ? 'not-optimal' : verdict;
 /** The best audit verdict per task over the methods the audit ran, with the cause group of the first non-optimal row. */
 export function bestAudit(rows: readonly AuditRow[]): Map<string, { verdict: AuditClass; causeGroup: string | null }> {
   const best = new Map<string, AuditRow>();
@@ -314,7 +346,7 @@ export function auditAgreement(rows: readonly OptimalityRow[], audit: ReadonlyMa
     agree = 0;
   for (const row of rows) {
     const reference = audit.get(row.task);
-    if (!reference || reference.verdict === 'out-of-scope' || row.verdict === 'out-of-scope') continue;
+    if (!reference || reference.verdict === 'out-of-scope' || row.verdict === 'out-of-scope' || row.verdict === 'unmeasured') continue;
     const proxy = proxyClass(row.verdict);
     compared++;
     matrix[`${reference.verdict}>${proxy}`] = (matrix[`${reference.verdict}>${proxy}`] ?? 0) + 1;

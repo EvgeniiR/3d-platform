@@ -1,10 +1,20 @@
-// The measurement grid (docs: src/solve/bench/grid.ts). Manual tool: one child process per figure chunk, checkpoints per case.
+// The measurement grid (docs: src/solve/bench/grid.ts). Manual tool: a child process per batch of a figure chunk.
 // Never run it together with vitest or a second grid run; results go to --out, only --write-baseline writes into the repository.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
+import {
+  assertGridSource,
+  gridCheckpointPath,
+  gridRunPath,
+  identifyGridRun,
+  lockGridOutput,
+  openGridCheckpoints,
+  publishGridCheckpoint,
+  readGridCheckpoint,
+} from './gridCheckpoints.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const script = fileURLToPath(import.meta.url);
@@ -13,11 +23,11 @@ const MORE_WORK = 75;
 const usage = `Usage: NODE_OPTIONS=--max-old-space-size=2500 npm run solve:grid -- --tier core|mid|full --out DIR
          [--figure cube,box,prism-3,...] [--kind angle-lines,...] [--compare baseline.json] [--write-baseline]
          [--batch N] [--stride N] [--no-review] [--fresh]
---out        directory of checkpoints and results (outside the repository); a finished chunk is skipped on a rerun
+--out        directory outside the repository; checkpoints resume for the same code, scope, runtime and batch size
 --compare    gate the run against a baseline (default: none); exit status 1 when the gate fails
 --write-baseline  the core run on all figures and kinds becomes src/solve/bench/grid-baseline.json
 --stride     measure every N-th case of each chunk (a sample of the large tiers)
---fresh      discard the checkpoints of --out first`;
+--fresh      discard checkpoints for this run before measuring`;
 
 function parse(argv) {
   const options = {
@@ -32,6 +42,8 @@ function parse(argv) {
     review: null,
     fresh: false,
     child: null,
+    run: null,
+    stage: null,
   };
   const list = (v) => v.split(',').filter(Boolean);
   for (let i = 0; i < argv.length; i += 1) {
@@ -54,6 +66,8 @@ function parse(argv) {
     else if (flag === '--disable-recipes')
       throw new Error('--disable-recipes is retired; the current solver does not expose recipe-disable experiments.');
     else if (flag === '--child') options.child = value();
+    else if (flag === '--run') options.run = value();
+    else if (flag === '--stage') options.stage = value();
     else throw new Error(`Unknown option ${flag}`);
   }
   if (
@@ -65,8 +79,17 @@ function parse(argv) {
     options.stride < 1
   )
     throw new Error('Expected --tier core|mid|full, --out DIR, a positive --batch and a positive --stride');
+  const outFromRoot = relative(root, options.out);
+  if (!isAbsolute(outFromRoot) && outFromRoot !== '..' && !outFromRoot.startsWith(`..${sep}`))
+    throw new Error('--out must be outside the repository');
   if (options.write && (options.tier !== 'core' || options.figure || options.kind || options.review === false || options.stride !== 1))
     throw new Error('--write-baseline needs the whole core run: no --figure, --kind, --stride or --no-review');
+  if (
+    options.child
+      ? !/^[\w-]+\/[\w-]+$/.test(options.child) || !/^[a-f\d]{64}$/.test(options.run ?? '') || !/^batch-[\w-]+$/.test(options.stage ?? '')
+      : options.run || options.stage
+  )
+    throw new Error('Invalid internal checkpoint arguments');
   options.review ??= !options.figure && !options.kind;
   return options;
 }
@@ -81,29 +104,17 @@ async function openServer() {
     logLevel: 'silent',
   });
 }
-const tierDir = (options) => `${options.tier}${options.stride > 1 ? `-s${options.stride}` : ''}`;
-const checkpointOf = (options, chunk) => join(options.out, 'chunks', tierDir(options), `${chunk.replace('/', '__')}.jsonl`);
-const readLines = (file) =>
-  existsSync(file)
-    ? readFileSync(file, 'utf8')
-        .split('\n')
-        .filter(Boolean)
-        .map((line) => JSON.parse(line))
-    : [];
-
 // ---- child: measure the unmeasured cases of one chunk ------------------------------------------------
 
 async function runChild(options) {
   const server = await openServer();
   try {
     const grid = await server.ssrLoadModule('/src/solve/bench/gridCli.ts');
-    const record = grid;
-    const file = checkpointOf(options, options.child);
-    mkdirSync(dirname(file), { recursive: true });
-    const done = new Set(readLines(file).map((line) => line.key));
+    const path = gridRunPath(options.out, options.run);
+    const { rows } = readGridCheckpoint(gridCheckpointPath(path, options.child));
     let todo;
     if (options.child === 'review/review')
-      todo = record.REVIEW_INPUTS.map((review) => ({ key: review.task.id, run: () => record.measureReviewTask(review) }));
+      todo = grid.REVIEW_INPUTS.map((review) => ({ key: review.task.id, run: () => grid.measureReviewTask(review) }));
     else {
       const [figure, variant] = options.child.split('/');
       const def = grid.GRID_FIGURES.find((d) => d.id === figure);
@@ -111,16 +122,17 @@ async function runChild(options) {
         constructed: grid.gridConstructed(options.tier),
         kinds: options.kind ?? undefined,
       });
-      todo = cases.filter((_, at) => at % options.stride === 0).map((c) => ({ key: c.key, run: () => record.measureGridCase(c) }));
+      todo = cases.filter((_, at) => at % options.stride === 0).map((c) => ({ key: c.key, run: () => grid.measureGridCase(c) }));
     }
-    const pending = todo.filter((item) => !done.has(item.key));
+    if (rows.some((row, at) => row.key !== todo[at]?.key)) throw new Error(`Checkpoint cases do not match ${options.child}`);
+    const pending = todo.slice(rows.length);
     for (const item of pending.slice(0, options.batch)) {
       const measured = item.run();
-      appendFileSync(file, `${JSON.stringify({ key: item.key, measured: { ...measured, elapsedMs: Math.round(measured.elapsedMs) } })}\n`);
+      rows.push({ key: item.key, measured: { ...measured, elapsedMs: Math.round(measured.elapsedMs) } });
     }
-    if (pending.length > options.batch) return MORE_WORK;
-    writeFileSync(`${file}.done`, `${todo.length}\n`);
-    return 0;
+    const complete = rows.length === todo.length;
+    writeFileSync(join(path, options.stage, 'pending.json'), JSON.stringify({ complete, rows }), { flag: 'wx' });
+    return complete ? 0 : MORE_WORK;
   } finally {
     await server.close();
   }
@@ -146,7 +158,7 @@ function plan(options, grid) {
 
 function git(args) {
   try {
-    return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+    return execFileSync('git', ['--no-optional-locks', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   } catch {
     return null;
   }
@@ -161,86 +173,92 @@ function stringifyLines(doc) {
 }
 
 async function runParent(options) {
-  const server = await openServer();
-  let grid, record;
+  const run = identifyGridRun(root, options);
+  const { source } = run.manifest;
+  const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']);
+  if (options.write && source.worktree !== null) throw new Error('--write-baseline requires a clean committed tree');
+  const unlock = lockGridOutput(options.out);
   try {
-    grid = await server.ssrLoadModule('/src/solve/bench/gridCli.ts');
-    record = grid;
-  } finally {
-    await server.close();
-  }
-  mkdirSync(options.out, { recursive: true });
-  const lock = join(options.out, '.lock');
-  if (existsSync(lock)) {
-    const pid = Number(readFileSync(lock, 'utf8'));
-    let alive = false;
+    const server = await openServer();
+    let record;
     try {
-      process.kill(pid, 0);
-      alive = true;
-    } catch {
-      /* stale lock */
+      record = await server.ssrLoadModule('/src/solve/bench/gridCli.ts');
+    } finally {
+      await server.close();
     }
-    if (alive) throw new Error(`Another grid run (pid ${pid}) owns ${options.out}`);
-  }
-  writeFileSync(lock, String(process.pid));
-  try {
-    if (options.fresh) rmSync(join(options.out, 'chunks', tierDir(options)), { recursive: true, force: true });
-    const chunks = plan(options, grid);
+    assertGridSource(root, source);
+    const chunks = plan(options, record);
+    const path = openGridCheckpoints(options.out, run, options.fresh);
     const started = Date.now();
+    const measured = [];
     for (const chunk of chunks) {
-      const file = checkpointOf(options, chunk);
-      while (!existsSync(`${file}.done`)) {
-        const args = [
-          '--max-old-space-size=2500',
-          script,
-          '--tier',
-          options.tier,
-          '--out',
-          options.out,
-          '--batch',
-          String(options.batch),
-          '--stride',
-          String(options.stride),
-          '--child',
-          chunk,
-          ...(options.kind ? ['--kind', options.kind.join(',')] : []),
-        ];
-        const result = spawnSync(process.execPath, args, { stdio: ['ignore', 'inherit', 'inherit'], cwd: root });
-        const status = result.status;
+      const file = gridCheckpointPath(path, chunk);
+      let checkpoint = readGridCheckpoint(file);
+      while (!checkpoint.complete) {
+        const stage = mkdtempSync(join(path, 'batch-'));
+        try {
+          const args = [
+            '--max-old-space-size=2500',
+            script,
+            '--tier',
+            options.tier,
+            '--out',
+            options.out,
+            '--batch',
+            String(options.batch),
+            '--stride',
+            String(options.stride),
+            '--child',
+            chunk,
+            '--run',
+            run.id,
+            '--stage',
+            basename(stage),
+            ...(options.kind ? ['--kind', options.kind.join(',')] : []),
+          ];
+          const result = spawnSync(process.execPath, args, { stdio: ['ignore', 'inherit', 'inherit'], cwd: root });
+          const status = result.status;
+          if (status !== 0 && status !== MORE_WORK) throw new Error(`Chunk ${chunk} failed (status ${status ?? result.signal})`);
+          publishGridCheckpoint(root, source, join(stage, 'pending.json'), file);
+        } finally {
+          rmSync(stage, { recursive: true, force: true });
+        }
+        checkpoint = readGridCheckpoint(file);
         console.error(
-          `[${Math.round((Date.now() - started) / 1000)}s] ${chunk}: ${readLines(file).length} measured${status === MORE_WORK ? ', continuing' : ''}`,
+          `[${Math.round((Date.now() - started) / 1000)}s] ${chunk}: ${checkpoint.rows.length} measured${checkpoint.complete ? '' : ', continuing'}`,
         );
-        if (status !== 0 && status !== MORE_WORK) throw new Error(`Chunk ${chunk} failed (status ${status ?? result.signal})`);
       }
+      for (const row of checkpoint.rows) measured.push(row.measured);
     }
-    const measured = chunks.flatMap((chunk) => readLines(checkpointOf(options, chunk)).map((line) => line.measured));
+    assertGridSource(root, source);
     const ids = new Set();
     for (const m of measured) {
       if (ids.has(m.exportInput.inputId)) throw new Error(`Duplicate input ${m.exportInput.inputId} (${m.exportInput.taskId})`);
       ids.add(m.exportInput.inputId);
     }
-    const sha = git(['rev-parse', 'HEAD']);
+    const policy = record.gridPolicy(options.tier, options.figure, options.kind, options.stride);
+    const { node, ...gridRuntime } = run.manifest.runtime;
     const doc = record.assembleGridExport(
       {
         role: options.write ? 'baseline' : 'candidate',
-        commit: sha,
-        branch: git(['rev-parse', '--abbrev-ref', 'HEAD']),
-        dirty: !!git(['status', '--porcelain']),
+        commit: source.revision,
+        branch,
+        dirty: source.worktree !== null,
         collectedAt: null,
       },
-      record.gridPolicy(options.tier, options.figure, options.kind, options.stride),
+      { ...policy, selection: { ...policy.selection, review: options.review } },
       {
-        process: 'node tools/solve/grid.mjs, one child process per figure chunk',
-        node: process.version,
+        process: 'node tools/solve/grid.mjs, one child process per batch of a figure chunk',
+        node,
         cache: 'cold per child process',
-        note: 'synthetic method only',
+        note: `synthetic method only; checkpoint run ${run.id}`,
+        gridRuntime,
       },
       measured,
     );
     const text = stringifyLines(doc);
-    const suffix = `${options.figure || options.kind ? `-${[...(options.figure ?? []), ...(options.kind ?? [])].join('+')}` : ''}${options.stride > 1 ? `-s${options.stride}` : ''}`;
+    const suffix = `${options.figure || options.kind ? `-${[...(options.figure ?? []), ...(options.kind ?? [])].join('+')}` : options.review ? '' : '-no-review'}${options.stride > 1 ? `-s${options.stride}` : ''}`;
     writeFileSync(join(options.out, `grid-${options.tier}${suffix}.json`), text);
-    if (options.write) writeFileSync(BASELINE, text);
     const cells = record.summarizeGrid(doc);
     const summary = [record.formatHeadline(record.headline(cells)), record.formatReview(doc)].filter(Boolean).join('\n\n');
     writeFileSync(join(options.out, `summary-${options.tier}${suffix}.txt`), `${summary}\n\n${record.formatCells(cells)}\n`);
@@ -249,16 +267,33 @@ async function runParent(options) {
     if (options.compare) {
       const baseline = JSON.parse(readFileSync(options.compare, 'utf8'));
       const gate = record.gridGate(baseline, doc);
+      const { coverage } = gate;
       const report = [
+        `records compared: ${coverage.comparedRecords}; inputs only in baseline: ${coverage.baselineOnlyInputs}; only in candidate: ${coverage.candidateOnlyInputs}; unmeasured records: ${coverage.unmeasuredRecords}`,
+        `symmetry on shared records: ${coverage.comparedSymmetryPairs} pairs compared; only in baseline: ${coverage.baselineOnlySymmetryPairs}; only in candidate: ${coverage.candidateOnlySymmetryPairs}`,
+        ...(coverage.timingSkipped.length
+          ? [`timings incomparable for: ${coverage.timingSkipped.join(', ')} (runtime conditions: ${coverage.timingConditions})`]
+          : []),
         `transitions: ${JSON.stringify(gate.counts)}`,
         gate.ok ? 'gate: ok' : `gate: FAILED\n  ${gate.failures.join('\n  ')}`,
       ].join('\n');
-      writeFileSync(join(options.out, `gate-${options.tier}${suffix}.txt`), `${report}\n`);
+      const details = gate.regressions.map(({ kind, taskId, method, previousVerdict, verdict, image }) => {
+        const comparison = previousVerdict ? `${previousVerdict} -> ${verdict}` : verdict;
+        return `  ${taskId}/${method}: ${kind} (${comparison})${image ? `; image ${image}` : ''}`;
+      });
+      writeFileSync(join(options.out, `gate-${options.tier}${suffix}.txt`), [report, ...details, ''].join('\n'));
       console.log(`\n${report}`);
-      if (!gate.ok) process.exitCode = 1;
+      if (!gate.ok) {
+        process.exitCode = 1;
+        return;
+      }
+    }
+    if (options.write) {
+      assertGridSource(root, source);
+      writeFileSync(BASELINE, text);
     }
   } finally {
-    rmSync(lock, { force: true });
+    unlock();
   }
 }
 

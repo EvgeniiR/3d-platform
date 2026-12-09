@@ -161,5 +161,9 @@ it.each([
     expect(exit.lines[1]).toMatch(new RegExp(`=\\\\ell\\\\cap (B${opposite}|${opposite}B)$`));
     expect(exit.note).toContain(`направлении от S к ${opposite}`);
     expect(answerKey(traced.solution)).toBe(answerKey(coordinate.solution));
+    const conclusion = coordinate.solution.steps.at(-1)!;
+    expect(conclusion.id).toBe('construction-line');
+    expect(conclusion.lines.some((line) => line.includes('\\le 1'))).toBe(true);
+    expect(conclusion.note?.length).toBeLessThanOrEqual(NOTE_BUDGET);
   }
 });

@@ -10,7 +10,6 @@ import type { Claim, ClaimPattern, RuleRegistry, RuleSpec } from '../claim/types
 import { admitConstructionWorld } from '../planning/constructionRequests';
 import { createIncrementalSearch } from '../planning/incrementalSearch';
 import { ordinaryConstructorFrame } from '../planning/ordinaryConstructorFrame';
-import { bindingOutputs } from '../planning/theoremInference';
 import { constructionTranslation, incidenceTranslation } from './translation';
 
 const context = proofContext({ chapter: 'parallelism', method: 'synthetic', allowBeyondSyllabus: false });
@@ -97,7 +96,14 @@ describe('original theorem declaration packages', () => {
       replay(workspace.snapshot, materialized.candidate, materialized.store, withoutConstructor, {}, fixtureAuthority, { context }).ok,
     ).toBe(false);
     expect(
-      bindingOutputs({ kind: 'incidence.translation', point: translated, origin: 'C', from: 'A', to: 'B', plane: 'base' }, registry),
+      incidenceTranslation.theorem?.outputs?.({
+        kind: 'incidence.translation',
+        point: translated,
+        origin: 'C',
+        from: 'A',
+        to: 'B',
+        plane: 'base',
+      }),
     ).toEqual([root]);
   });
 
@@ -114,7 +120,6 @@ describe('original theorem declaration packages', () => {
       complete: true,
     });
     expect(obligationDependencies(workspace.snapshot, row, [{ ...incidenceTranslation, theorem: undefined }]).complete).toBe(false);
-    expect(bindingOutputs(row.binding, [seed])).toBeUndefined();
   });
 
   it.each(['construction.translation', 'incidence.translation'] as const)(

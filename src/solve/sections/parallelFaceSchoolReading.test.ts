@@ -3,6 +3,7 @@ import { setAppLocale } from '../../i18n/locale';
 import { findLibraryTask, type LibraryTask } from '../../tasks/library';
 import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
 import { solve } from '../solvers';
+import { legacyTraces } from '../traces.testSupport';
 
 afterEach(() => setAppLocale('ru'));
 
@@ -25,7 +26,12 @@ it('reads the projection and rise of the section height for another upper edge a
     h: '9',
     foot: 'A',
   });
-  const result = solve(task.kind, { ...libraryInput(task).input, method: 'traces' });
+  const input = { ...libraryInput(task).input, method: 'traces' as const };
+  const school = solve(task.kind, input);
+  if (!school.ok) throw Error(school.error);
+  expect(school.diagnostics?.kind).toBe('semantic-proof');
+  expect(school.solution.answerTex.split(' \\approx ')[0]).toBe('S = 6\\sqrt{21}');
+  const result = legacyTraces(task.kind, input);
   if (!result.ok) throw Error(result.error);
   const { solution } = result;
   expect(solution.argument).toBe('traces-coordinate');
@@ -52,7 +58,10 @@ it('closes the trace before classifying a resized box cut with a non-midpoint', 
   expect(steps[landing].lines).toContainEqual(expect.stringMatching(/\\dfrac\{2\}\{3\}/));
   expect(contour).toBeGreaterThan(landing);
   expect(shape).toBeGreaterThan(contour);
-  const boundary = steps[contour].lines.find((line) => line.includes('\\cap'))?.split('=').at(-1);
+  const boundary = steps[contour].lines
+    .find((line) => line.includes('\\cap'))
+    ?.split('=')
+    .at(-1);
   expect(steps[shape].lines).toContainEqual(expect.stringMatching(/\\perp.*\\perp/));
   expect(steps[shape].lines).toContain(`${boundary}\\text{ — rectangle}`);
 });

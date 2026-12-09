@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { POINT_PLANE_RULES, pointPlaneRules } from './pointPlaneRegistry';
 import { pyramidFaceApothem } from './pyramidDimensions';
+import { sectionScaleAsDivision, sectionScaleCompose } from './sectionRatios';
+import { sectionParallelogram } from './sectionShapes';
 
 describe('the production point-plane rule registry', () => {
   it('offers the native face apothem to the synthetic normal-section search', () => {
@@ -10,8 +12,23 @@ describe('the production point-plane rule registry', () => {
     expect(apothem?.theorem?.outputs).toBe(pyramidFaceApothem.theorem?.outputs);
     expect(apothem?.theorem?.inverse).toBeUndefined();
     expect(pyramidFaceApothem.theorem?.inverse).toBeDefined();
-    expect(pointPlaneRules('volume')).toBe(POINT_PLANE_RULES);
     expect(pointPlaneRules('volume').some(({ id }) => id === pyramidFaceApothem.id)).toBe(false);
+  });
+
+  it.each(['synthetic', 'volume'] as const)('uses the original intercept checks on request in %s', (method) => {
+    const ordinary = pointPlaneRules(method);
+    const rules = pointPlaneRules(method, { reflectedIntercept: true });
+    for (const original of [sectionParallelogram, sectionScaleAsDivision, sectionScaleCompose]) {
+      expect(
+        ordinary.some(({ id }) => id === original.id),
+        original.id,
+      ).toBe(false);
+      const rule = rules.find(({ id }) => id === original.id);
+      expect(rule?.check, original.id).toBe(original.check);
+      expect(rule?.backward, original.id).toBeUndefined();
+      expect(rule?.theorem?.forwardFacts, original.id).toBeUndefined();
+      expect(rule?.theorem?.inverse, original.id).toBeUndefined();
+    }
   });
 
   it('has one implementation per closed rule, including the independently derived volume spine', () => {

@@ -12,7 +12,7 @@ import { givenPlane } from './givenPlane';
 import { getMethodOptions } from './methods';
 import { callsForMethod } from './refusalProbe.testSupport';
 import { replay } from './claim/replay';
-import { POINT_PLANE_RULES } from './rules/pointPlaneRegistry';
+import { pointPlaneArgument } from './pointPlane/argument';
 import { FIGURE_AUTHORITY } from './rules/figureSources';
 import { pointPlaneMethodPolicy } from './pointPlane/pointPlaneMethodPolicy';
 import type { SearchStats } from './claim/types';
@@ -89,14 +89,15 @@ describe('point-plane activation boundary', () => {
       expect(proof).toBe(raw.checkedProof);
       const prepared = preparation.preparePointPlane(fixture(id));
       if (prepared.status !== 'ready') throw Error('The source must remain admitted');
-      expect(
-        createExtensibleInferenceWorkspace(prepared.source, proof.context, POINT_PLANE_RULES, FIGURE_AUTHORITY).extend(raw.snapshot),
-      ).toEqual({ ok: true });
-      const checked = replay(raw.snapshot, raw.proof, raw.applications, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {
+      const { rules } = pointPlaneArgument(prepared);
+      expect(createExtensibleInferenceWorkspace(prepared.source, proof.context, rules, FIGURE_AUTHORITY).extend(raw.snapshot)).toEqual({
+        ok: true,
+      });
+      const checked = replay(raw.snapshot, raw.proof, raw.applications, rules, undefined, FIGURE_AUTHORITY, {
         context: proof.context,
         goalPolicy: pointPlaneMethodPolicy(raw.snapshot, prepared.question, raw.argumentPlan),
       });
-      expect(checked.ok).toBe(true);
+      expect(checked.ok, checked.ok ? undefined : checked.error).toBe(true);
       expect(letter).not.toHaveBeenCalled();
       const coordinate = solve('distance-point-plane', { ...fixture(id), method: 'coordinate' });
       if (!coordinate.ok) throw Error(coordinate.error);

@@ -1,10 +1,12 @@
 import { validRuleRevision } from '../claim/ruleRevision';
+import { expandTraceSectionIntent, TRACE_SECTION_SELECTOR_NODES, traceSectionIdentifiers } from './traceSectionEncoding';
 /** Closed data-only codec. This module deliberately has no runtime solver/model imports. */
 import {
   ARGUMENT_KINDS,
   ARGUMENT_LIMITS,
   ARGUMENT_PROFILE,
   LEGACY_ARGUMENT_PROFILE,
+  TRACE_SECTION_ARGUMENT_PROFILE,
   type ArgumentParseResult,
   type StoredArgumentIntent,
 } from './types';
@@ -311,7 +313,7 @@ function own<T>(v: T): T {
   return Object.freeze(result) as T;
 }
 export class ArgumentDataCapacity extends Error {}
-export function assertArgumentPlainData(v: unknown): void {
+export function assertArgumentPlainData(v: unknown, exactJsonBytes = false): void {
   let entries = 0,
     bytes = 0;
   const seen = new Set<object>();
@@ -319,11 +321,11 @@ export function assertArgumentPlainData(v: unknown): void {
     if (++entries > ARGUMENT_LIMITS.entries || depth > ARGUMENT_LIMITS.depth) throw new ArgumentDataCapacity('structure-limit');
     if (typeof x === 'string') {
       if (x.length > ARGUMENT_LIMITS.string) throw new ArgumentDataCapacity('string-limit');
-      bytes += new TextEncoder().encode(x).length + 2;
+      bytes += exactJsonBytes ? new TextEncoder().encode(JSON.stringify(x)).length : new TextEncoder().encode(x).length + 2;
     } else if (typeof x === 'number') {
       if (!Number.isSafeInteger(x)) throw Error('number');
-      bytes += 16;
-    } else if (x === null || typeof x === 'boolean') bytes += 5;
+      bytes += exactJsonBytes ? String(x).length : 16;
+    } else if (x === null || typeof x === 'boolean') bytes += exactJsonBytes ? String(x).length : 5;
     else if (typeof x === 'object') {
       if (seen.has(x)) throw Error('cycle');
       seen.add(x);
@@ -334,13 +336,14 @@ export function assertArgumentPlainData(v: unknown): void {
       const names = Object.getOwnPropertyNames(x);
       if (names.length > ARGUMENT_LIMITS.ports + (array ? 1 : 0)) throw new ArgumentDataCapacity('field-limit');
       if (array && names.length !== x.length + 1) throw Error('sparse-array');
+      if (exactJsonBytes) bytes += 2 + Math.max(0, names.length - (array ? 2 : 1));
       for (const k of names) {
         if (array && k === 'length') continue;
         if (array && (!/^(0|[1-9][0-9]*)$/.test(k) || Number(k) >= x.length)) throw Error('array-property');
         const descriptor = Object.getOwnPropertyDescriptor(x, k)!;
         if (!descriptor.enumerable || !Object.hasOwn(descriptor, 'value')) throw Error('plain-data');
         if (k.length > ARGUMENT_LIMITS.string) throw new ArgumentDataCapacity('string-limit');
-        bytes += new TextEncoder().encode(JSON.stringify(k)).length + 2;
+        if (!array || !exactJsonBytes) bytes += new TextEncoder().encode(JSON.stringify(k)).length + (exactJsonBytes ? 1 : 2);
         visit(descriptor.value, depth + 1);
       }
       seen.delete(x);
@@ -350,12 +353,28 @@ export function assertArgumentPlainData(v: unknown): void {
   visit(v, 0);
 }
 /** Validation copies and freezes bounded plain JSON; unknown theorem revisions remain recoverable data. */
-export function parseArgumentIntent(value: unknown): ArgumentParseResult {
+export function parseArgumentIntent(raw: unknown): ArgumentParseResult {
   try {
-    assertArgumentPlainData(value);
+    const compact = record(raw) && Object.getOwnPropertyDescriptor(raw, 'profile')?.value === TRACE_SECTION_ARGUMENT_PROFILE;
+    // Compact selectors keep the identical serialized byte limit before any aliases or ports are expanded.
+    assertArgumentPlainData(raw, compact);
+    if (
+      compact &&
+      (!(raw.kind === 'section' || raw.kind === 'section-kind') ||
+        !record(raw.owner) ||
+        raw.owner.family !== 'section' ||
+        !record(raw.context) ||
+        raw.context.method !== 'traces')
+    )
+      throw Error('trace-section-scope');
+    const value = compact ? expandTraceSectionIntent(raw as unknown as StoredArgumentIntent) : raw;
     if (!record(value) || ![ARGUMENT_PROFILE, LEGACY_ARGUMENT_PROFILE].includes(value.profile as typeof ARGUMENT_PROFILE))
       return { status: 'unsupported', reason: 'profile' };
     const legacy = value.profile === LEGACY_ARGUMENT_PROFILE;
+    const traceMeasure = value.kind === 'segment-plane-ratio' || value.kind === 'segment-plane-length';
+    const traceContext = record(value.context) && value.context.method === 'traces';
+    const traceSection = traceContext && (value.kind === 'section' || value.kind === 'section-kind');
+    const canStoreRoute = !legacy && (traceMeasure || traceSection);
     const validBinding = legacy ? validStoredBinding : validStoredBindingV2;
     const validRole = legacy ? validOutputRole : validOutputRoleV2;
     const validDefinition = legacy ? validStoredDefinition : validStoredDefinitionV2;
@@ -376,20 +395,12 @@ export function parseArgumentIntent(value: unknown): ArgumentParseResult {
       throw Error('envelope');
     if (
       !(legacy ? ['distance-point-plane', 'solid-volume', 'angle-planes'] : ARGUMENT_KINDS).includes(value.kind as never) ||
-      !(
-        value.route === null ||
-        (!legacy &&
-          ['segment-plane-ratio', 'segment-plane-length'].includes(value.kind as string) &&
-          shape(value.route, { kind: ['traces'], sections: [cycle, 0, 40] }))
-      ) ||
+      !(value.route === null || (canStoreRoute && shape(value.route, { kind: ['traces'], sections: [cycle, 0, 40] }))) ||
       (value.selectedRoute !== undefined &&
-        (legacy ||
-          !['segment-plane-ratio', 'segment-plane-length'].includes(value.kind as string) ||
-          !shape(value.selectedRoute, { kind: ['traces'], sections: [cycle, 0, 40] }))) ||
+        (!canStoreRoute || !shape(value.selectedRoute, { kind: ['traces'], sections: [cycle, 0, 40] }))) ||
       !context(value.context, legacy) ||
-      (record(value.context) &&
-        value.context.method === 'traces' &&
-        !['segment-plane-ratio', 'segment-plane-length'].includes(value.kind as string)) ||
+      (traceContext && !traceMeasure && !traceSection) ||
+      (traceSection && value.selectedRoute === undefined) ||
       !match(value.sourceFingerprint, id) ||
       !match(value.root, port) ||
       !validRole(value.goal)
@@ -497,7 +508,11 @@ export function parseArgumentIntent(value: unknown): ArgumentParseResult {
       )
         throw Error('names');
     }
-    if (!Array.isArray(value.nodes) || !value.nodes.length || value.nodes.length > ARGUMENT_LIMITS.nodes)
+    if (
+      !Array.isArray(value.nodes) ||
+      !value.nodes.length ||
+      value.nodes.length > (compact ? TRACE_SECTION_SELECTOR_NODES : ARGUMENT_LIMITS.nodes)
+    )
       throw new ArgumentDataCapacity('node-limit');
     let ports = 0;
     for (let i = 0; i < value.nodes.length; i++) {
@@ -526,9 +541,13 @@ export function parseArgumentIntent(value: unknown): ArgumentParseResult {
     const root = value.root as { producer: number; output: number };
     if (root.producer >= value.nodes.length || root.output >= (value.nodes[root.producer] as { outputs: unknown[] }).outputs.length)
       throw Error('root-port');
-    const bytes = new TextEncoder().encode(JSON.stringify(value)).length;
+    if (compact) {
+      const available = traceSectionIdentifiers(owner as unknown as StoredArgumentIntent['owner']);
+      if ((raw.identifiers as string[]).some((id) => !available.has(id))) throw Error('trace-section-identifier-owner');
+    }
+    const bytes = new TextEncoder().encode(JSON.stringify(raw)).length;
     if (bytes > ARGUMENT_LIMITS.bytes) throw new ArgumentDataCapacity('byte-limit');
-    return { status: 'ready', intent: own(value) as unknown as StoredArgumentIntent, bytes };
+    return { status: 'ready', intent: own(raw) as unknown as StoredArgumentIntent, bytes };
   } catch (error) {
     return {
       status: error instanceof ArgumentDataCapacity ? 'capacity' : 'invalid',

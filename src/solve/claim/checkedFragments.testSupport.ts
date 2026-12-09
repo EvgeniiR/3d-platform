@@ -1,4 +1,4 @@
-/** Source-bound theorem fragments. Planning requests and transferred data carry no checked authority. */
+/** Source-bound fragment fixtures for authority and ordered replay tests. */
 import { applicationId, auxiliaryDefinitionMatches, factKey, freezeSnapshot, hasSnapshotIdentity, immutable, stableKey } from './identity';
 import { proofContext, ruleAllowed } from './policy';
 import { freezeConstructorCatalogue } from './constructorCatalogue';

@@ -100,7 +100,7 @@ export const volumeTrirectangular = makeRule({
   theorem: {
     outputKinds: ['tetra-volume-sq'],
     reads: ['length-sq', 'orthogonal-directions'],
-    inverse: incrementalMeasures,
+    backwardEarly: true,
     outputs: (binding) => {
       return [{ kind: 'tetra-volume-sq', tetra: [binding.vertex, ...binding.ends] }];
     },
@@ -110,17 +110,25 @@ export const volumeTrirectangular = makeRule({
   *backward(view) {
     if (view.goal.kind !== 'tetra-volume-sq') return;
     const tetra = view.goal.tetra;
+    // Try the short corner volume before exploring bases when all three edge lengths are stated.
+    // A volume needed inside another argument keeps its ordinary discovery order.
+    if (view.early && !view.requestedGoals?.().some((goal) => goal.kind === 'tetra-volume-sq' && sameVertices(goal.tetra, tetra))) return;
     for (const vertex of tetra) {
       if (!view.spend()) return;
       const ends = tetra.filter((point) => point !== vertex) as unknown as Triple;
       const binding = { kind: 'volume.trirectangular' as const, vertex, ends },
         premises = trirectangularRoles(binding);
-      if (
-        premises
-          .filter((claim) => claim.kind === 'orthogonal-directions')
-          .every((claim) => holds(view.snapshot, claim as Extract<Claim, { kind: 'orthogonal-directions' }>))
-      )
-        yield { binding, premises, conditions: ['positive-lengths'] };
+      if (!premises.filter((claim) => claim.kind === 'orthogonal-directions').every((claim) => holds(view.snapshot, claim))) continue;
+      if (view.early) {
+        const lengths = new Set(ends.map((end) => stableKey(line(vertex, end))));
+        for (const { claim } of Object.values(view.snapshot.sources)) {
+          if (!view.spend()) return;
+          if (claim.kind === 'length-sq') lengths.delete(stableKey(line(...claim.segment)));
+          if (!lengths.size) break;
+        }
+        if (lengths.size) continue;
+      }
+      yield { binding, premises, conditions: ['positive-lengths'] };
     }
   },
   family: 'formula',

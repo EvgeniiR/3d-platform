@@ -2,7 +2,7 @@ import { incidenceReplaceCarrier } from '../rules/parallelProjection';
 /** Standalone angle rule composition; production dispatch has a separate activation gate. */
 import type { RuleRegistry } from '../claim/types';
 import { METRIC_RULES } from '../rules/metricRegistry';
-import { ANGLE_METRIC_RULES } from '../rules/angleMetric';
+import { ANGLE_METRIC_RULES, requestedIsoscelesApex } from '../rules/angleMetric';
 import { ELEMENTARY_METRIC_RULES } from '../rules/elementaryMetric';
 import { TRANSLATION_RULES } from '../rules/translation';
 import { LATERAL_FACE_RULES } from '../rules/lateralFaces';
@@ -34,6 +34,7 @@ import { sectionThalesConverse } from '../rules/sectionRatios';
 import { SECTION_SHAPE_RULES } from '../rules/sectionShapes';
 import { definitionNativeRectangle } from '../rules/nativeSolidProperties';
 import { parallelogramCentreDiagonals } from '../rules/faceCentres';
+import { requestedPyramidFaceApothem } from '../rules/pyramidDimensions';
 
 export const ANGLE_ACTIVATION_ENABLED: boolean = true;
 
@@ -44,6 +45,7 @@ const composedRules: RuleRegistry = [
   metricParallelHeights,
   ...ELEMENTARY_METRIC_RULES,
   ...ANGLE_METRIC_RULES,
+  requestedIsoscelesApex,
   ...TRANSLATION_RULES,
   ...LATERAL_FACE_RULES,
   ...LINEAR_ANGLE_RULES,
@@ -61,6 +63,7 @@ const composedRules: RuleRegistry = [
   ...SECTION_SHAPE_RULES,
   definitionNativeRectangle,
   parallelogramCentreDiagonals,
+  requestedPyramidFaceApothem,
   angleDihedralRealization,
   sectionNativeFace,
   incidenceNoncollinear,

@@ -15,6 +15,7 @@ export function renderDistanceSolution(
   rules: RuleRegistry,
   question: DistanceQuestion,
   suppliedPlan?: RenderPlan,
+  { compactCentreSection = true }: { readonly compactCentreSection?: boolean } = {},
 ) {
   const root = proof.applications.find((app) => app.id === proof.root.app)?.outputs[proof.root.output];
   const matching =
@@ -26,7 +27,7 @@ export function renderDistanceSolution(
   if (!matching || (root?.kind !== 'distance-sq' && root?.kind !== 'distance-to-line-sq'))
     throw new Error('Distance template root does not match its semantic question');
   const originalPlan = suppliedPlan ?? buildRenderPlan(snapshot, proof, rules, { policy: DISTANCE_RENDER_POLICY });
-  const { plan, rendered } = renderSemanticProof(snapshot, proof, originalPlan);
+  const { plan, rendered } = renderSemanticProof(snapshot, proof, originalPlan, {}, false, undefined, undefined, compactCentreSection);
   const point = displayName(rendered.names[question.point]);
   const carrier = question.kind === 'distance-point-line' ? question.line : planeReference(snapshot.planes[question.plane]).refs;
   const label = carrier.map((id) => displayName(rendered.names[id])).join('');

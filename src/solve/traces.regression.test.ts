@@ -19,25 +19,13 @@ import { getMethodOptions } from './methods';
 import { sectionAreaSteps } from './sectionCoordinates';
 import { withVertexProofs } from './sectionVertexRatios';
 import { solve } from './solvers';
-import { measureTraceSection, proveTraceVertices } from './traceMeasurement';
-import { presentPublicSolution } from './publicPresentation';
-import { solveTraces, traceConstruction, traceOnPlane } from './traces';
+import { traceConstruction, traceOnPlane } from './traces';
 import { TRACE_NO_START, TRACE_STUCK, TRACE_VERTEX_UNSUPPORTED } from './traceTypes';
 import type { RouteCode } from './routes';
-import { NOTE_BUDGET, type Pt, type Solution, type SolveInput, type TaskKind } from './types';
+import { NOTE_BUDGET, type Pt, type SolveInput, type TaskKind } from './types';
 import { routeCost } from './routes';
-import { checkHow, constructionSteps, fixture, statedInput } from './traces.testSupport';
+import { checkHow, constructionSteps, fixture, legacyTraces, statedInput } from './traces.testSupport';
 import { reviewedTraceInput } from './traceOptimization.testSupport';
-
-/**
- * The face-by-face construction engine behind the trace method. Public dispatch reaches it for inputs the school framework does
- * not take and for a saved route; for a task the school framework proves, the public trace method prints that proof instead,
- * so the case-by-case checks of the construction itself call the engine here.
- */
-function legacyTraces(kind: TaskKind, input: SolveInput): { ok: true; solution: Solution } | { ok: false; error: string } {
-  const outcome = solveTraces(kind, { ...input, method: 'traces' }, measureTraceSection, proveTraceVertices);
-  return outcome.ok ? { ok: true, solution: presentPublicSolution(kind, input, outcome.solution, false) } : outcome;
-}
 
 it('closes a section even when another face only touches the plane at the apex', () => {
   const task = LIBRARY.find((entry) => entry.id === 'supplement1-pentagonal-pyramid-sac')!;
@@ -801,7 +789,7 @@ describe('the trace method on the task book', () => {
 describe('the metric tail of a trace construction', () => {
   it('uses the diagonals of the pyramid section through M and C parallel to BD', () => {
     const { task, input } = reviewedTraceInput('supplement1-pyramid-mc-parallel-bd');
-    const result = solve(task.kind, input);
+    const result = legacyTraces(task.kind, input);
     if (!result.ok) throw Error(result.error);
     expect(result.solution.answerTex).toContain('S = 6\\sqrt{6}');
     const step = (face: string) => result.solution.steps.find(({ id }) => id === `traces-face-${face}`)!;

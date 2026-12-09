@@ -5,19 +5,23 @@ import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { templateScene } from '../../test/scenes';
 import { auditPublishedSolution, retainedEvidence } from '../claim/presentationFinalize';
-import { pyramidMedianSection } from '../claim/pyramidMedianSection';
+import { pyramidCentreSection, pyramidMedianSection } from '../claim/pyramidMedianSection';
 import { buildRenderPlan } from '../claim/render';
+import { replay } from '../claim/replay';
 import { physicalRows, STEP_ROW_LIMIT } from '../claim/stepRows';
 import type { ReplayedProof } from '../claim/types';
 import { pointPlaneRules } from '../rules/pointPlaneRegistry';
+import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { NOTE_BUDGET } from '../types';
 import { preparePointPlane } from './prepare';
+import { pointPlaneArgument } from './argument';
 import { solvePointPlane } from './solve';
 import { POINT_PLANE_RENDER_POLICY, renderPointPlaneSolution } from './templates';
 
 afterEach(() => setAppLocale('ru'));
 
 const rules = pointPlaneRules('synthetic');
+const directMedianRules = rules.filter(({ id }) => id !== 'distance.affine-scale');
 
 function checkedMedianSection(proof: ReplayedProof) {
   const frame = pyramidMedianSection(proof);
@@ -34,18 +38,22 @@ function checkedMedianSection(proof: ReplayedProof) {
   );
 }
 
-it('keeps the library axial section and its measurements within the physical row bounds', () => {
+function triangularPyramidInput() {
   const task = findLibraryTask('school-pyramid3-vertex-face-distance')!;
   const loaded = loadLibraryTask(task);
   if (!loaded.ok) throw Error(loaded.error);
-  const input = assembleSolveInput({
+  return assembleSolveInput({
     scene: loaded.loaded.scene,
     slots: loaded.loaded.slots,
     taskKind: task.kind,
     statement: { mode: 'scene', nodes: loaded.loaded.statement, edited: false, generator: { kind: 'library', taskId: task.id } },
   });
+}
+
+it('keeps the library axial section and its measurements within the physical row bounds', () => {
+  const input = triangularPyramidInput();
   const method = 'synthetic' as const;
-  const outcome = solvePointPlane({ ...input, method }, { rules });
+  const outcome = solvePointPlane({ ...input, method }, { rules: directMedianRules });
   if (outcome.status !== 'proved') throw Error(outcome.status);
   const preparation = preparePointPlane({ ...input, method });
   if (preparation.status !== 'ready') throw Error(preparation.status);
@@ -93,6 +101,45 @@ it('keeps the library axial section and its measurements within the physical row
   }
 });
 
+it('uses the independent stated height and native lateral apothem within four bilingual volume steps', () => {
+  const input = { ...triangularPyramidInput(), method: 'volume' as const };
+  const prepared = preparePointPlane(input);
+  if (prepared.status !== 'ready') throw Error(prepared.status);
+  const { rules, goalPolicy } = pointPlaneArgument(prepared);
+  for (const locale of ['ru', 'en'] as const) {
+    setAppLocale(locale);
+    const outcome = solvePointPlane(input, {});
+    if (outcome.status !== 'proved') throw Error(outcome.status);
+    const certificate = replay(outcome.snapshot, outcome.proof, outcome.applications, rules, undefined, FIGURE_AUTHORITY, {
+      context: prepared.context,
+      goalPolicy: goalPolicy(outcome.snapshot),
+    });
+    expect(certificate.ok).toBe(true);
+    const { applications, root } = outcome.checkedProof;
+    const volume = applications.find(({ binding }) => binding.kind === 'volume.base-height');
+    const apothem = applications.find(({ binding }) => binding.kind === 'pyramid.face-apothem');
+    expect(applications.find(({ id }) => id === root.app)?.rule).toBe('distance.from-volume');
+    if (volume?.binding.kind !== 'volume.base-height' || apothem?.binding.kind !== 'pyramid.face-apothem') throw Error('Missing checked measures');
+    expect(apothem.binding.centre).toBe(volume.binding.foot);
+    expect(volume.premises.some(({ app }) => applications.find(({ id }) => id === app)?.rule === 'pyramid.stated-height')).toBe(true);
+    expect(outcome.squared).toEqual(parseExact('324/13'));
+    expect(outcome.solution.steps.length).toBeLessThanOrEqual(4);
+    expect(outcome.derivation.gaps).toEqual([]);
+    if (locale === 'en') expect(outcome.solution.steps.every(({ note }) => !/[А-Яа-я]/.test(note ?? ''))).toBe(true);
+  }
+});
+
+it('measures the base centre in the normal section before scaling along the median', () => {
+  const input = { ...triangularPyramidInput(), method: 'synthetic' as const };
+  const outcome = solvePointPlane(input, {});
+  if (outcome.status !== 'proved') throw Error(outcome.status);
+  expect(pyramidCentreSection(outcome.checkedProof)).toBeDefined();
+  expect(outcome.squared).toEqual(parseExact('324/13'));
+  expect(outcome.solution.steps.length).toBeLessThanOrEqual(4);
+  expect(outcome.checkedProof.quality!.cost).toBeLessThanOrEqual(25);
+  expect(outcome.derivation.gaps).toEqual([]);
+});
+
 it('reads the checked median section with changed scale and displayed vertex names', () => {
   const scene = templateScene('pyramid', { n: '3', a: '8', h: '8', origin: 'center' });
   const names: Record<string, string> = { A: 'X', B: 'Y', C: 'Z', S: 'T' };
@@ -101,7 +148,7 @@ it('reads the checked median section with changed scale and displayed vertex nam
     ...assembleSolveInput({ scene, taskKind: 'distance-point-plane', slots: { point: ['A'], plane: ['S', 'B', 'C'] } }),
     method: 'synthetic' as const,
   };
-  const outcome = solvePointPlane(input, { rules });
+  const outcome = solvePointPlane(input, { rules: directMedianRules });
   if (outcome.status !== 'proved') throw Error(outcome.status);
   expect(outcome.squared).toEqual(parseExact('576/13'));
   checkedMedianSection(outcome.checkedProof);
@@ -147,7 +194,7 @@ it('checks both median directions on another base edge after changing the dimens
     ...assembleSolveInput({ scene, taskKind: 'distance-point-plane', slots: { point: ['B'], plane: ['S', 'C', 'A'] } }),
     method: 'synthetic' as const,
   };
-  const outcome = solvePointPlane(input, { rules });
+  const outcome = solvePointPlane(input, { rules: directMedianRules });
   if (outcome.status !== 'proved') throw Error(outcome.status);
   expect(outcome.squared).toEqual(parseExact('36'));
   const proof = outcome.checkedProof;

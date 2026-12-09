@@ -1,25 +1,42 @@
 /** Individual inverse distance theorems over an authenticated growing domain; all hypotheses remain open. */
 import { footOnLine, footOnPlane } from '../../geometry/section';
-import { RAD_ONE, radDiv, radEq, radFromInt, radIsZero, radMul, radSign, radSquare, radSub } from '../../math/rad';
+import { RAD_ONE, radAdd, radDiv, radEq, radFromInt, radIsZero, radMul, radSign, radSquare, radSub, type Rad } from '../../math/rad';
 import { parseExact } from '../../math/parse';
-import { vAdd, vCross, vDot, vEq, vIsZero, vLenSq, vScale, vSub, type V3 } from '../../math/vec3';
+import { vAdd, vCross, vDot, vEq, vIsZero, vLenSq, vMid, vScale, vSub, type V3 } from '../../math/vec3';
 import { factShape } from '../claim/factShape';
 import { canonicalLine, stableKey } from '../claim/identity';
 import { planeAnchors, planeTriple } from '../claim/planes';
 import { holds, resolvePlane, resolvePoint } from '../claim/truth';
-import type { ClaimPattern, LineRef, RuleBinding, Triple } from '../claim/types';
-import { definitionWitnesses } from '../definitions/declarations';
+import type { ClaimPattern, LineRef, RuleBinding, Square, Triple } from '../claim/types';
+import { authoredDivisionWitnesses, definitionWitnesses } from '../definitions/declarations';
 import { structuralIndex } from '../planning/structure';
 import { equilateralTriangle } from '../planning/structure/shapes';
 import { acquireIndexedDefinition, acquireSemanticPlane, authoredSegmentCarrier } from './incrementalObjects';
 import { regularAltitudeFoot } from './regularMetric';
-import { isoscelesApex, projectedRightTriangleRoles } from './incrementalMeasures';
+import { altitudeRow, isoscelesApex, projectedRightTriangleRoles } from './incrementalMeasures';
 import type { IncrementalGeometryCursor, IncrementalGeometryEvent, IncrementalGeometryView } from './incrementalGeometry';
+import { pyramidFaceApothemObligation, squarePyramidBaseSide, triangularPyramidLateralFace } from './pyramidDimensions';
+import { affineScaleRoles, baseHeightRoles } from './tetraVolumeRoles';
+import { figureCapabilities, hasNativeTetrahedronHeight, hexagonalPrismBases, tetrahedronRegularityPremises } from './figureCapabilities';
 
 const length = (line: LineRef): ClaimPattern => ({ kind: 'length-sq', segment: canonicalLine(line) });
 const on = (point: string, line: LineRef): ClaimPattern => ({ kind: 'on-line', point, line: canonicalLine(line) });
 const member = (point: string, plane: string): ClaimPattern => ({ kind: 'in-plane', point, plane });
 const normal = (line: LineRef, plane: string): ClaimPattern => ({ kind: 'line-perp-plane', line: canonicalLine(line), plane });
+const directedEqual = (first: LineRef, second: LineRef) => ({ kind: 'equal-directed-segments' as const, first, second });
+const directedScale = (first: LineRef, second: LineRef, scale: Rad) => ({ kind: 'directed-scale' as const, first, second, scale });
+const division = (point: string, a: string, b: string, t: Rad) => ({ kind: 'division' as const, point, a, b, t });
+type Division = ReturnType<typeof division>;
+const divisionRef = ({ point, a, b }: Division) => ({ point, a, b });
+const rebaseDivision = (target: Division, first: Division, second?: Division) =>
+  row(
+    {
+      kind: 'section.division-solve',
+      equations: second ? [divisionRef(first), divisionRef(second)] : [divisionRef(first)],
+      target: divisionRef(target),
+    },
+    second ? [first, second] : [first],
+  );
 const orthogonal = (first: LineRef, second: LineRef): Extract<ClaimPattern, { kind: 'orthogonal-directions' }> => ({
   kind: 'orthogonal-directions',
   first: canonicalLine(first),
@@ -150,6 +167,29 @@ function* projectedEdgeDistance(
   }
 }
 
+/** The base altitude can provide both a leg and the right angle of the spatial distance triangle. */
+function* hexagonalPrismDistanceLeg(
+  view: IncrementalGeometryView,
+  goal: Extract<ClaimPattern, { kind: 'distance-to-line-sq' }>,
+): IncrementalGeometryCursor {
+  const bases = hexagonalPrismBases(view.snapshot().figure, goal.point);
+  if (!bases || !view.spend()) return;
+  const [cycle, opposite] = bases;
+  const vertex = goal.line.find((end) => cycle.includes(end));
+  const raised = goal.line.find((end) => opposite.includes(end));
+  if (!vertex || !raised) return;
+  const side = canonicalLine([goal.point, cycle[opposite.indexOf(raised)]]);
+  const spec = regularAltitudeFoot(cycle, vertex, side);
+  if (!spec) return;
+  const foot = radIsZero(spec.t) ? spec.a : radEq(spec.t, RAD_ONE) ? spec.b : undefined;
+  if (foot !== goal.point) return;
+  yield row(
+    { kind: 'regular.side-altitude', cycle, vertex, side, foot },
+    [{ kind: 'regular-polygon', cycle }, on(foot, side), length(side)],
+    true,
+  );
+}
+
 function* pointLine(view: IncrementalGeometryView): IncrementalGeometryCursor {
   const goal = view.goal;
   if (goal.kind !== 'distance-to-line-sq') return;
@@ -159,6 +199,7 @@ function* pointLine(view: IncrementalGeometryView): IncrementalGeometryCursor {
     return;
   }
   yield* projectedEdgeDistance(view, goal);
+  yield* hexagonalPrismDistanceLeg(view, goal);
   const index = structuralIndex(snapshot);
   // A named subdivision can put the perpendicular in a smaller triangle. Use its full carrier as
   // another base for the altitude, with the two memberships open to the original source.
@@ -253,24 +294,63 @@ function* divisionFoot(
       },
     };
     const placed = divided && resolvePoint(view.snapshot(), divided);
-    if (divided && divided !== point && placed && vEq(placed, exact)) return divided;
+    if (!divided || divided === point || !placed || !vEq(placed, exact)) continue;
+    if (immediate && hasNativeTetrahedronHeight(snapshot.figure)) {
+      // The two divisions on a native height triangle give both the perpendicular's direction and its length.
+      const at = feet[0] === division.a ? 0 : feet[1] === division.b ? 1 : -1;
+      if (at !== -1) {
+        const [vertex, apex] = at === 0 ? [division.a, division.b] : [division.b, division.a];
+        const centre = feet[1 - at];
+        const t = at === 0 ? division.t : radSub(RAD_ONE, division.t);
+        const height: LineRef = [apex, centre];
+        const perpendicular: LineRef = [point, divided];
+        yield row(
+          { kind: 'similarity.parallel-division', vertex, first: apex, second: centre, point, image: divided },
+          [division, { kind: 'division', point: divided, a: vertex, b: centre, t }, length(height)],
+          true,
+        );
+        yield row(
+          { kind: 'perpendicular.parallel-normal', line: perpendicular, normal: height, plane },
+          [{ kind: 'parallel-directions', first: perpendicular, second: height }, normal(height, plane)],
+          true,
+        );
+        yield row(
+          { kind: 'incidence.affine', point: divided, carrier: { kind: 'plane', plane } },
+          [{ kind: 'division', point: divided, a: vertex, b: centre, t }, member(vertex, plane), member(centre, plane)],
+          true,
+        );
+        yield row(
+          { kind: 'projection.foot-plane', point, foot: divided, plane },
+          [member(divided, plane), normal(perpendicular, plane)],
+          true,
+        );
+        yield row(
+          { kind: 'distance.from-foot', point, foot: divided, plane },
+          [{ kind: 'foot-plane', point, foot: divided, plane }, length(perpendicular)],
+          true,
+        );
+      }
+    }
+    return divided;
   }
   return null;
 }
 
-/** A square's diagonal midpoint supplies the endpoint foot without opening a second construction branch. */
-function squareCentreShare(view: IncrementalGeometryView, point: string, plane: string): boolean {
+/** A native base centre supplies the endpoint foot without opening a second construction branch. */
+function centralHeightShare(view: IncrementalGeometryView, point: string, plane: string): boolean {
   const snapshot = view.snapshot(),
     index = structuralIndex(snapshot);
   const definition = snapshot.points[point]?.definition;
   if (!definition) return false;
   const triple = planeTriple(snapshot, plane);
   if (!triple) return false;
+  const tetrahedralHeight = hasNativeTetrahedronHeight(snapshot.figure);
   for (const division of definitionWitnesses(point, definition)) {
     if (division.kind !== 'division' || radSign(division.t) <= 0 || radSign(radSub(RAD_ONE, division.t)) <= 0) continue;
     for (const ring of index.structure.rings) {
       if (!view.spend()) return false;
-      if (!ring.square || !triple.every((vertex) => ring.cycle.includes(vertex))) continue;
+      const tetrahedronBase = tetrahedralHeight && ring.regular && ring.cycle.length === 3;
+      if ((!ring.square && !tetrahedronBase) || !triple.every((vertex) => ring.cycle.includes(vertex))) continue;
       const centre = index.centre(ring.cycle);
       if (
         centre &&
@@ -306,6 +386,18 @@ function* rightAltitudeSection(view: IncrementalGeometryView, point: string, foo
       const edge = canonicalLine(definition.line),
         altitude = canonicalLine([point, foot]);
       const inPlane = (line: LineRef, plane: string): ClaimPattern => ({ kind: 'line-in-plane', line, plane });
+      for (const [apex, midpoint] of [[a, b], [b, a]] as const) {
+        const baseSide = squarePyramidBaseSide(snapshot.figure, apex, view.snapshot().points[midpoint]?.definition);
+        if (!baseSide) continue;
+        const { cycle, side } = baseSide;
+        const centre = { kind: 'polygon-centre' as const, point, cycle };
+        if (!holds(snapshot, centre)) continue;
+        yield row(
+          { kind: 'regular.radius', cycle, centre: point, vertex: cycle[0], sideMidpoint: midpoint },
+          [{ kind: 'regular-polygon', cycle }, centre, division(midpoint, side[0], side[1], parseExact('1/2')!), length(side)],
+          true,
+        );
+      }
       yield row(
         { kind: 'perpendicular.two-directions', line, first, second, intersection: point, plane: section },
         [acrossFirst, acrossSecond, inPlane(first, section), inPlane(second, section), on(point, first), on(point, second)],
@@ -623,12 +715,204 @@ function* symmetricDistances(
 }
 
 type PlaneDistanceGoal = Extract<ClaimPattern, { kind: 'distance-sq' }>;
+
+/** A plane through a square diagonal and its central normal has the other half-diagonal as a perpendicular. */
+function* squareDiagonalDistance(view: IncrementalGeometryView, goal: PlaneDistanceGoal): IncrementalGeometryCursor {
+  const snapshot = view.snapshot();
+  if (snapshot.points[goal.point]?.definition.kind !== 'fixed') return;
+  const { normals, rings } = structuralIndex(snapshot).structure;
+  const inside = (point: string) => holds(snapshot, { kind: 'in-plane', point, plane: goal.plane });
+  for (const { line, ring, foot, source } of normals) {
+    if (foot !== 'centre' || source !== 'pyramid-axis' || !rings.some(({ cycle, square }) => square && cycle === ring)) continue;
+    if (!view.spend()) return;
+    const at = ring.indexOf(goal.point);
+    if (at < 0) continue;
+    const a = ring[(at + 1) % 4],
+      b = ring[(at + 3) % 4];
+    const apex = line.find((point) => snapshot.points[point]?.definition.kind === 'fixed' && inside(point));
+    const ground = Object.keys(snapshot.planes).find((plane) => planeTriple(snapshot, plane)?.every((point) => ring.includes(point)));
+    if (!apex || !ground || !inside(a) || !inside(b)) continue;
+
+    const centre = yield { kind: 'acquire', request: { kind: 'midpoint', a, b, preferredName: 'O', structural: true } };
+    if (!centre) continue;
+    const square = ring as Square,
+      polygon = { kind: 'regular-polygon' as const, cycle: square },
+      centreClaim = { kind: 'polygon-centre' as const, point: centre, cycle: square },
+      midpoint = division(centre, a, b, parseExact('1/2')!);
+    const diagonal = canonicalLine([a, centre]),
+      axis = canonicalLine([apex, centre]),
+      radius = canonicalLine([goal.point, centre]);
+    const lineIn = (line: LineRef, plane: string): ClaimPattern => ({ kind: 'line-in-plane', line, plane });
+
+    yield row({ kind: 'regular.centre', cycle: square, centre }, [polygon, midpoint]);
+    yield row({ kind: 'square.diagonals', square, centre }, [{ kind: 'square', cycle: square }, centreClaim]);
+    yield row({ kind: 'regular.radius', cycle: square, centre, vertex: goal.point }, [
+      polygon,
+      centreClaim,
+      length([square[0], square[1]]),
+    ]);
+    yield row({ kind: 'incidence.affine', point: centre, carrier: { kind: 'plane', plane: goal.plane } }, [
+      midpoint,
+      member(a, goal.plane),
+      member(b, goal.plane),
+    ]);
+    yield row({ kind: 'pyramid.height-direction', apex, centre, base: ground }, [centreClaim]);
+    yield row({ kind: 'perpendicular.plane-direction', normal: axis, line: radius, plane: ground }, [
+      normal(axis, ground),
+      lineIn(radius, ground),
+    ]);
+    yield row(
+      { kind: 'perpendicular.two-directions', line: radius, first: diagonal, second: axis, plane: goal.plane, intersection: centre },
+      [
+        orthogonal(radius, diagonal),
+        orthogonal(radius, axis),
+        lineIn(diagonal, goal.plane),
+        lineIn(axis, goal.plane),
+        on(centre, diagonal),
+        on(centre, axis),
+      ],
+    );
+    yield row({ kind: 'distance.perpendicular', point: goal.point, foot: centre, plane: goal.plane }, [
+      member(centre, goal.plane),
+      normal(radius, goal.plane),
+      length(radius),
+    ]);
+    return;
+  }
+}
+
 const volumeDistance = ({ point, plane }: PlaneDistanceGoal, face: Triple) =>
   row({ kind: 'distance.from-volume', point, base: face, plane }, [
     { kind: 'tetra-volume-sq', tetra: [point, ...face] },
     { kind: 'triangle-area-sq', triangle: face },
     ...face.map((memberPoint) => member(memberPoint, plane)),
   ]);
+
+/** Reflect the plane's edge endpoint in a proved diagonal centre to meet the parallel divided edge. */
+function* reflectedEdgeDistance(view: IncrementalGeometryView, goal: PlaneDistanceGoal, base: Triple): IncrementalGeometryCursor {
+  const snapshot = view.snapshot();
+  const shares = authoredDivisionWitnesses(goal.point, snapshot.points[goal.point]);
+  if (!shares.length || !view.rules?.some(({ id }) => id === 'section.scale-as-division')) return;
+
+  const { parallelClasses } = structuralIndex(snapshot).structure;
+  const inside = (point: string) => holds(snapshot, { kind: 'in-plane', point, plane: goal.plane });
+  const half = parseExact('1/2')!;
+  const minusOne = radFromInt(-1);
+  const two = radFromInt(2);
+  for (const share of shares) {
+    // The reflected intercept is outside the edge, so both endpoint shares also
+    // have a nonzero ratio measured from the intercept.
+    if (radSign(share.t) < 0 || radSign(radSub(RAD_ONE, share.t)) < 0) continue;
+    if (inside(share.a) || inside(share.b)) continue;
+    for (const divided of [
+      [share.a, share.b],
+      [share.b, share.a],
+    ] as const) {
+      const [anchor, top] = divided;
+      const anchorAt = resolvePoint(snapshot, anchor);
+      if (!anchorAt) continue;
+      for (const family of parallelClasses) {
+        if (!view.spend()) return;
+        if (!family.some((edge) => edge.includes(anchor) && edge.includes(top))) continue;
+        for (const edge of family) {
+          if (!view.spend()) return;
+          const [reference, included] = inside(edge[0]) ? [edge[1], edge[0]] : edge;
+          if (inside(reference) || !inside(included)) continue;
+          const counterpart = [reference, included] as const;
+          const equal = directedEqual(counterpart, divided);
+          if (!holds(snapshot, equal)) continue;
+          const referenceAt = resolvePoint(snapshot, reference);
+          if (!referenceAt) continue;
+          const midpoint = vMid(referenceAt, anchorAt);
+          for (let at = 0; at < base.length; at++) {
+            if (!view.spend()) return;
+            const [a, b] = base.filter((_, i) => i !== at);
+            const first = resolvePoint(snapshot, a),
+              second = resolvePoint(snapshot, b);
+            const cycle: Square = [reference, a, anchor, b];
+            if (new Set(cycle).size !== 4 || !first || !second || !vEq(vMid(first, second), midpoint)) continue;
+            const opposite = directedEqual([reference, a], [b, anchor]);
+            if (!holds(snapshot, opposite)) continue;
+
+            const centre = yield { kind: 'acquire', request: { kind: 'midpoint', a, b, preferredName: 'O', structural: true } };
+            if (!centre) continue;
+            const outside = yield {
+              kind: 'acquire',
+              request: {
+                kind: 'definition',
+                definition: { kind: 'division', a: included, b: centre, t: two },
+                preferredName: 'N',
+                continuation: true,
+              },
+            };
+            if (!outside) continue;
+
+            const reflection = [anchor, outside] as const;
+            const bisected = division(centre, reference, anchor, half);
+            const oppositeVertex = division(anchor, centre, reference, minusOne);
+            const axisMidpoint = division(centre, a, b, half);
+            const extension = division(outside, included, centre, two);
+            const offset = division(outside, anchor, top, minusOne);
+            const part = share.a === anchor ? share.t : radSub(RAD_ONE, share.t);
+            const total = division(goal.point, outside, anchor, radAdd(RAD_ONE, part));
+            const parallelogram = { kind: 'shape' as const, cycle, property: 'parallelogram' as const };
+            yield row({ kind: 'section.parallelogram', cycle }, [opposite]);
+            yield row({ kind: 'section.diagonal-midpoints', cycle, point: centre }, [parallelogram, axisMidpoint]);
+            yield rebaseDivision(oppositeVertex, bisected);
+            yield row({ kind: 'section.thales-converse', apex: centre, first: counterpart, second: reflection }, [
+              { kind: 'noncollinear', triangle: [centre, ...counterpart] },
+              oppositeVertex,
+              extension,
+            ]);
+            yield row({ kind: 'section.scale-compose', first: reflection, via: counterpart, second: divided }, [
+              directedScale(reflection, counterpart, minusOne),
+              equal,
+            ]);
+            yield row({ kind: 'section.scale-as-division', point: outside, a: anchor, b: top }, [
+              directedScale(reflection, divided, minusOne),
+            ]);
+            yield rebaseDivision(total, share, offset);
+            yield row({ kind: 'incidence.affine', point: centre, carrier: { kind: 'plane', plane: goal.plane } }, [
+              axisMidpoint,
+              member(a, goal.plane),
+              member(b, goal.plane),
+            ]);
+            yield row({ kind: 'incidence.affine', point: outside, carrier: { kind: 'plane', plane: goal.plane } }, [
+              extension,
+              member(included, goal.plane),
+              member(centre, goal.plane),
+            ]);
+            // Both shares refer to this common base. Measure the native tetrahedron
+            // independently, transfer its volume, then derive the requested height.
+            const transferred = {
+              kind: 'volume.affine-scale' as const,
+              fixed: base,
+              a: centre,
+              b: reference,
+              point: anchor,
+              plane: goal.plane,
+            };
+            const scaled = {
+              kind: 'volume.affine-scale' as const,
+              fixed: base,
+              a: outside,
+              b: anchor,
+              point: goal.point,
+              plane: goal.plane,
+            };
+            yield row(
+              transferred,
+              affineScaleRoles(transferred, goal.plane, oppositeVertex, { kind: 'tetra-volume-sq', tetra: [reference, ...base] }),
+            );
+            yield row(scaled, affineScaleRoles(scaled, goal.plane, total, { kind: 'tetra-volume-sq', tetra: [anchor, ...base] }));
+            yield volumeDistance(goal, base);
+            return;
+          }
+        }
+      }
+    }
+  }
+}
 
 /** Only a proved target-plane membership lets an independent tetrahedron use its full face. */
 function* fullVolumeBases(view: IncrementalGeometryView, goal: PlaneDistanceGoal, anchors: Triple): IncrementalGeometryCursor {
@@ -679,6 +963,181 @@ function hasNativeRightVolumeBase(view: IncrementalGeometryView, point: string, 
   return alternate;
 }
 
+/** A divided apex may scale a tetrahedron that uses the stated central height over its native base. */
+function* nativeVolumeShare(view: IncrementalGeometryView, goal: PlaneDistanceGoal, base: Triple): IncrementalGeometryCursor {
+  const snapshot = view.snapshot();
+  const shares = authoredDivisionWitnesses(goal.point, snapshot.points[goal.point]);
+  if (!shares.length || !view.rules?.some(({ id }) => id === 'pyramid.face-apothem')) return;
+  const index = structuralIndex(snapshot);
+  for (const share of shares) {
+    if (radSign(share.t) <= 0 || radSign(radSub(RAD_ONE, share.t)) <= 0) continue;
+    for (const [apex, vertex] of [
+      [share.a, share.b],
+      [share.b, share.a],
+    ] as const) {
+      if (!base.includes(apex) || base.includes(vertex)) continue;
+      const side = canonicalLine(base.filter((point) => point !== apex) as [string, string]);
+      const nativeBase: Triple = [vertex, ...side];
+      for (const { line, ring, foot: role } of index.structure.normals) {
+        if (!view.spend()) return;
+        if (role !== 'centre' || !line.includes(apex) || !nativeBase.every((point) => ring.includes(point))) continue;
+        if (
+          !ring.some(
+            (point, index) =>
+              point === side[0] && [ring[(index + 1) % ring.length], ring[(index + ring.length - 1) % ring.length]].includes(side[1]),
+          )
+        )
+          continue;
+        const ground = Object.keys(snapshot.planes).find((plane) =>
+          ring.every((point) => holds(snapshot, { kind: 'in-plane', point, plane })),
+        );
+        const centre = index.centre(ring);
+        if (!ground || !centre) continue;
+        const foot = yield* acquireIndexedDefinition(view, centre, 'O', undefined, true, true);
+        if (!foot) continue;
+        const midpoint = yield {
+          kind: 'acquire',
+          request: { kind: 'midpoint', a: side[0], b: side[1], preferredName: 'H', structural: true, continuation: true },
+        };
+        if (!midpoint) continue;
+        const apothem = pyramidFaceApothemObligation(view.snapshot(), apex, midpoint, side);
+        if (apothem) yield { kind: 'row', obligation: apothem };
+        yield altitudeRow(base, apex, midpoint, side);
+        const native = {
+          kind: 'volume.base-height' as const,
+          tetra: [apex, ...nativeBase] as const,
+          apex,
+          base: nativeBase,
+          basePlane: ground,
+          foot,
+        };
+        yield row(native, baseHeightRoles(native));
+        const scaled = { kind: 'volume.affine-scale' as const, fixed: base, a: apex, b: vertex, point: goal.point, plane: goal.plane };
+        yield row(scaled, affineScaleRoles(scaled, goal.plane, share, { kind: 'tetra-volume-sq', tetra: native.tetra }));
+        yield volumeDistance(goal, base);
+        return;
+      }
+    }
+  }
+}
+
+/** One median of the native triangular base locates the centre and the foot of the lateral apothem. */
+function* triangularPyramidCentre(
+  vertex: string,
+  side: LineRef,
+): Generator<IncrementalGeometryEvent, { readonly centre: string; readonly midpoint: string; readonly share: Rad } | undefined, string | null> {
+  const midpoint = yield {
+    kind: 'acquire',
+    request: { kind: 'midpoint', a: side[0], b: side[1], preferredName: 'M', structural: true },
+  };
+  if (!midpoint) return;
+  const share = parseExact('2/3')!;
+  const centre = yield {
+    kind: 'acquire',
+    request: { kind: 'definition', definition: { kind: 'division', a: vertex, b: midpoint, t: share }, preferredName: 'O', structural: true, continuation: true },
+  };
+  if (!centre) return;
+  return { centre, midpoint, share };
+}
+
+/** The stated height and a lateral apothem measure the same triangular pyramid over its two faces. */
+function* triangularPyramidVolume(view: IncrementalGeometryView, goal: PlaneDistanceGoal): IncrementalGeometryCursor {
+  const roles = triangularPyramidLateralFace(view.snapshot(), goal.point, goal.plane);
+  if (!roles || !view.rules?.some(({ id }) => id === 'pyramid.face-apothem') || !view.spend()) return;
+  const { apex, base, side } = roles;
+  const section = yield* triangularPyramidCentre(goal.point, side);
+  if (!section) return;
+  const { centre, midpoint, share } = section;
+  const ground = yield* acquireSemanticPlane(view, base);
+  if (!ground) return;
+  const polygon = { kind: 'regular-polygon' as const, cycle: base };
+  const centreClaim = { kind: 'polygon-centre' as const, point: centre, cycle: base };
+  const midpointClaim = division(midpoint, side[0], side[1], parseExact('1/2')!);
+  yield row({ kind: 'regular.centre', cycle: base, centre, medianMidpoint: midpoint }, [
+    polygon,
+    midpointClaim,
+    division(centre, goal.point, midpoint, share),
+  ], true);
+  yield row({ kind: 'pyramid.stated-height', apex, centre, base: ground }, [centreClaim], true);
+  yield row({ kind: 'pyramid.height-direction', apex, centre, base: ground }, [centreClaim], true);
+  const apothem = pyramidFaceApothemObligation(view.snapshot(), apex, midpoint, side, centre);
+  if (apothem) yield { kind: 'row', obligation: apothem, eager: true };
+  const lateral: Triple = [apex, ...side];
+  yield altitudeRow(lateral, apex, midpoint, side);
+  const volume = { kind: 'volume.base-height' as const, tetra: [apex, ...base] as const, apex, base, basePlane: ground, foot: centre };
+  yield row(volume, baseHeightRoles(volume), true);
+  yield volumeDistance(goal, lateral);
+}
+
+/** The base centre on the median is closer to the lateral face by its known directed share. */
+function* triangularPyramidCentreDistance(view: IncrementalGeometryView, goal: PlaneDistanceGoal): IncrementalGeometryCursor {
+  const roles = triangularPyramidLateralFace(view.snapshot(), goal.point, goal.plane);
+  if (!roles || !view.rules?.some(({ id }) => id === 'distance.affine-scale') || !view.spend()) return;
+  const section = yield* triangularPyramidCentre(goal.point, roles.side);
+  if (!section) return;
+  const { centre, midpoint, share } = section;
+  const foot = yield {
+    kind: 'acquire',
+    request: {
+      kind: 'definition',
+      definition: { kind: 'foot-line', point: centre, line: [roles.apex, midpoint] },
+      preferredName: 'H',
+      structural: true,
+      continuation: true,
+    },
+  };
+  if (!foot || centre === foot) return;
+  const ground = yield* acquireSemanticPlane(view, roles.base);
+  const sectionPlane = yield* acquireSemanticPlane(view, [roles.apex, centre, midpoint]);
+  if (!ground || !sectionPlane) return;
+  const height: LineRef = [roles.apex, centre];
+  const radius: LineRef = [centre, midpoint];
+  const slant: LineRef = [roles.apex, midpoint];
+  const altitude: LineRef = [centre, foot];
+  const inPlane = (line: LineRef, plane: string): ClaimPattern => ({ kind: 'line-in-plane', line, plane });
+  const { side, apex } = roles;
+  const centreClaim = { kind: 'polygon-centre' as const, point: centre, cycle: roles.base };
+  const polygon = { kind: 'regular-polygon' as const, cycle: roles.base };
+  const half = division(midpoint, side[0], side[1], parseExact('1/2')!);
+  yield row({ kind: 'regular.centre', cycle: roles.base, centre, medianMidpoint: midpoint }, [polygon, half, division(centre, goal.point, midpoint, share)], true);
+  yield row({ kind: 'pyramid.height-direction', apex, centre, base: ground }, [centreClaim], true);
+  yield row(
+    { kind: 'regular.radius', cycle: roles.base, centre, vertex: goal.point, sideMidpoint: midpoint },
+    [polygon, centreClaim, half, length(side)],
+    true,
+  );
+  yield row({ kind: 'perpendicular.plane-direction', normal: height, line: side, plane: ground }, [normal(height, ground), inPlane(side, ground)], true);
+  yield row(
+    { kind: 'perpendicular.two-directions', line: side, first: height, second: radius, plane: sectionPlane, intersection: centre },
+    [orthogonal(side, height), orthogonal(side, radius), inPlane(height, sectionPlane), inPlane(radius, sectionPlane), on(centre, height), on(centre, radius)],
+    true,
+  );
+  yield row({ kind: 'perpendicular.plane-direction', normal: side, line: altitude, plane: sectionPlane }, [normal(side, sectionPlane), inPlane(altitude, sectionPlane)], true);
+  yield row(
+    { kind: 'perpendicular.two-directions', line: altitude, first: side, second: slant, plane: goal.plane, intersection: midpoint },
+    [orthogonal(altitude, side), orthogonal(altitude, slant), inPlane(side, goal.plane), inPlane(slant, goal.plane), on(midpoint, side), on(midpoint, slant)],
+    true,
+  );
+  yield row({ kind: 'pyramid.stated-height', apex, centre, base: ground }, [centreClaim], true);
+  yield row({ kind: 'perpendicular.plane-direction', normal: height, line: radius, plane: ground }, [normal(height, ground), inPlane(radius, ground)], true);
+  yield row({ kind: 'metric.pythagoras', at: centre, a: apex, b: midpoint }, [orthogonal(height, radius), length(height), length(radius)], true);
+  yield row(
+    { kind: 'metric.right-triangle-altitude', at: centre, a: apex, b: midpoint, foot },
+    [orthogonal(height, radius), length(height), length(radius), length(slant), { kind: 'foot-line', point: centre, line: slant, foot }],
+    true,
+  );
+  yield row({ kind: 'distance.perpendicular', point: centre, foot, plane: goal.plane }, [
+    member(foot, goal.plane),
+    normal(altitude, goal.plane),
+    length(altitude),
+  ], true);
+  yield row({ kind: 'distance.affine-scale', point: centre, a: midpoint, b: goal.point, plane: goal.plane, inverse: true }, [
+    member(midpoint, goal.plane),
+    division(centre, goal.point, midpoint, share),
+    { kind: 'distance-sq', point: centre, plane: goal.plane },
+  ], true);
+}
+
 function* pointPlane(view: IncrementalGeometryView): IncrementalGeometryCursor {
   const goal = view.goal;
   if (goal.kind !== 'distance-sq') return;
@@ -686,7 +1145,7 @@ function* pointPlane(view: IncrementalGeometryView): IncrementalGeometryCursor {
   if (holds(snapshot, member(goal.point, goal.plane) as Extract<ClaimPattern, { kind: 'in-plane' }>))
     yield row({ kind: 'distance.zero', point: goal.point, plane: goal.plane }, [member(goal.point, goal.plane)]);
   const dividedFoot =
-    view.context?.method !== 'volume' && squareCentreShare(view, goal.point, goal.plane)
+    view.context?.method !== 'volume' && centralHeightShare(view, goal.point, goal.plane)
       ? yield* divisionFoot(view, goal.point, goal.plane, true)
       : null;
   if (!dividedFoot && view.context?.method !== 'volume') {
@@ -696,14 +1155,18 @@ function* pointPlane(view: IncrementalGeometryView): IncrementalGeometryCursor {
   // Every original volume root separately proves its supporting height independent of this distance.
   const base = planeAnchors(snapshot, goal.plane);
   const original = base.length === 3 && !base.includes(goal.point) ? (base as Triple) : undefined;
+  const roots = view.requestedGoals?.() ?? [];
+  const pointPlaneRoot = roots.some((root) => root.kind === 'distance-sq' && root.point === goal.point && root.plane === goal.plane);
   if (view.context?.method === 'volume') {
     if (!original) return;
+    if (pointPlaneRoot) yield* triangularPyramidVolume(view, goal);
     yield* fullVolumeBases(view, goal, original);
+    if (pointPlaneRoot) yield* reflectedEdgeDistance(view, goal, original);
     yield volumeDistance(goal, original);
     return;
   }
-  const roots = view.requestedGoals?.() ?? [];
-  const pointPlaneRoot = roots.some((root) => root.kind === 'distance-sq' && root.point === goal.point && root.plane === goal.plane);
+  if (pointPlaneRoot) yield* squareDiagonalDistance(view, goal);
+  if (pointPlaneRoot) yield* triangularPyramidCentreDistance(view, goal);
   const skewReduction = roots.some(({ kind }) => kind === 'distance-between-lines-sq');
   const earlyVolume =
     original &&
@@ -713,7 +1176,13 @@ function* pointPlane(view: IncrementalGeometryView): IncrementalGeometryCursor {
       ? original
       : undefined;
   if (earlyVolume) yield volumeDistance(goal, earlyVolume);
-  if (pointPlaneRoot) yield* regularSideDivisionDistance(view, goal);
+  if (pointPlaneRoot) {
+    if (original) {
+      yield* reflectedEdgeDistance(view, goal, original);
+      yield* nativeVolumeShare(view, goal, original);
+    }
+    yield* regularSideDivisionDistance(view, goal);
+  }
   if (skewReduction) yield* symmetricDistances(view, goal, structuralIndex(snapshot));
   const footFallback = yield* perpendicularFeet(view, goal.point, goal.plane, dividedFoot);
   if (dividedFoot) yield* divisionScales(view, goal);
@@ -761,6 +1230,81 @@ function* pointPlane(view: IncrementalGeometryView): IncrementalGeometryCursor {
   if (footFallback) yield* footFallback();
 }
 
+/** The medians of two equilateral faces give a short angle proof for the opposite-edge volume formula. */
+function* equilateralEdgeDirections(
+  view: IncrementalGeometryView,
+  first: LineRef,
+  second: LineRef,
+  index: ReturnType<typeof structuralIndex>,
+): IncrementalGeometryCursor {
+  const medians = first.map((vertex) =>
+    index.structure.rings.find(({ cycle, regular }) => regular && cycle.length === 3 && [vertex, ...second].every((point) => cycle.includes(point))),
+  );
+  if (!medians.every((ring) => ring) || !view.spend()) return;
+  const [a, b] = second;
+  // This same midpoint can serve as the end of a median used to find the tetrahedron's base centre.
+  const midpoint = yield { kind: 'acquire', request: { kind: 'midpoint', a, b, preferredName: 'M', structural: true } };
+  if (!midpoint) return;
+  const plane = yield* acquireSemanticPlane(view, [first[0], first[1], midpoint]);
+  if (!plane) return;
+  const half = division(midpoint, a, b, parseExact('1/2')!);
+  const [left, right] = first.map((vertex) => canonicalLine([vertex, midpoint]));
+  const contained = (line: LineRef): ClaimPattern => ({ kind: 'line-in-plane', line, plane });
+  for (const [at, vertex] of first.entries()) {
+    const cycle = medians[at]!.cycle;
+    yield row({ kind: 'regular.side-altitude', cycle, vertex, side: second, foot: midpoint }, [
+      { kind: 'regular-polygon', cycle },
+      half,
+      on(midpoint, second),
+      length(second),
+    ]);
+  }
+  yield row({ kind: 'perpendicular.two-directions', line: second, first: left, second: right, plane, intersection: midpoint }, [
+    orthogonal(second, left),
+    orthogonal(second, right),
+    contained(left),
+    contained(right),
+    on(midpoint, left),
+    on(midpoint, right),
+  ]);
+  yield row({ kind: 'perpendicular.plane-direction', normal: second, line: first, plane }, [normal(second, plane), contained(first)]);
+  yield row({ kind: 'angle.lines-directions', first, second }, [orthogonal(first, second)]);
+
+  // Measure the full tetrahedron over an independently known face. The distance
+  // between the given lines could otherwise reappear as the altitude of triangle ABM.
+  const snapshot = view.snapshot();
+  const tetrahedron = figureCapabilities(snapshot.figure);
+  if (tetrahedron?.kind !== 'regular-tetrahedron' || ![...first, ...second].every((point) => tetrahedron.vertices.includes(point))) return;
+  const [apex, vertex] = first;
+  const base = medians[1]!.cycle as Triple;
+  const basePlane = yield* acquireSemanticPlane(view, base);
+  if (!basePlane) return;
+  const share = parseExact('2/3')!;
+  const centre = yield {
+    kind: 'acquire',
+    request: { kind: 'definition', definition: { kind: 'division', a: vertex, b: midpoint, t: share }, preferredName: 'O', structural: true, continuation: true },
+  };
+  if (!centre) return;
+  const polygon = { kind: 'regular-polygon' as const, cycle: base },
+    centreClaim = { kind: 'polygon-centre' as const, point: centre, cycle: base };
+  const height = canonicalLine([apex, centre]),
+    radius = canonicalLine([vertex, centre]);
+  yield row({ kind: 'regular.centre', cycle: base, centre, medianMidpoint: midpoint }, [polygon, half, division(centre, vertex, midpoint, share)]);
+  yield row({ kind: 'pyramid.height-direction', apex, centre, base: basePlane }, [centreClaim, ...tetrahedronRegularityPremises(snapshot)]);
+  yield row({ kind: 'regular.radius', cycle: base, centre, vertex }, [polygon, centreClaim, length([base[0], base[1]])]);
+  yield row({ kind: 'perpendicular.plane-direction', normal: height, line: radius, plane: basePlane }, [
+    normal(height, basePlane),
+    { kind: 'line-in-plane', line: radius, plane: basePlane },
+  ]);
+  yield row({ kind: 'metric.pythagoras-leg', at: centre, a: vertex, b: apex }, [
+    orthogonal(height, radius),
+    length(radius),
+    length(first),
+  ]);
+  const volume = { kind: 'volume.base-height' as const, tetra: [apex, ...base] as const, apex, base, basePlane, foot: centre };
+  yield row(volume, baseHeightRoles(volume));
+}
+
 function* skew(view: IncrementalGeometryView): IncrementalGeometryCursor {
   const goal = view.goal;
   if (goal.kind !== 'distance-between-lines-sq') return;
@@ -775,7 +1319,10 @@ function* skew(view: IncrementalGeometryView): IncrementalGeometryCursor {
           { kind: 'angle', target: { kind: 'lines', first: goal.first, second: goal.second } },
         ])
       : undefined;
-  if (view.context?.method === 'volume' && volume) yield volume;
+  if (view.context?.method === 'volume' && volume) {
+    yield* equilateralEdgeDirections(view, goal.first, goal.second, index);
+    yield volume;
+  }
   if (view.context?.method !== 'volume' && view.rules?.some(({ id }) => id === 'distance.lines-common-perpendicular')) {
     const stated = new Set(
       Object.values(snapshot.sources)

@@ -72,6 +72,15 @@ function certify(scene: Scene, target: SkewQuestion, argument: 'geometry' | 'vol
 
 describe('open skew family schemes', () => {
   afterEach(() => setAppLocale('ru'));
+  it('measures the full regular tetrahedron independently for the distance between opposite edges', () => {
+    const result = certify(templateScene('tetrahedron', { a: '6' }), question(['A', 'B'], ['C', 'D']), 'volume');
+    expect(result.store[result.candidate.root.app].rule).toBe('distance.lines-volume');
+    const volume = result.proof.applications.find(({ binding }) => binding.kind === 'volume.base-height');
+    expect(volume?.binding).toMatchObject({ tetra: expect.arrayContaining(['A', 'B', 'C', 'D']) });
+    expect(result.proof.quality!.cost).toBeLessThanOrEqual(28);
+    expect(result.solution.steps.length).toBeLessThanOrEqual(4);
+    expect(result.derivation.gaps).toEqual([]);
+  });
   it('keeps native reversal and line exchange in one deterministic source program', () => {
     for (const [scene, first, second] of [
       [templateScene('cube', { a: '4' }), ['A', 'B1'], ['B', 'C1']],

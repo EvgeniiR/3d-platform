@@ -17,11 +17,11 @@ import { compatibleSourceExtension } from '../claim/sourceLifecycle';
 import { replay } from '../claim/replay';
 import type { ApplicationStore, Candidate, ProofSnapshot, ReplayedProof } from '../claim/types';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
-import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
 import { solve } from '../solvers';
 import { expectMeasurementStepsEqual } from '../measurementSteps.testSupport';
 import { stepDefinedLabels } from '../solutionLabels';
 import { NOTE_BUDGET, type Solution, type SolveInput } from '../types';
+import { pointPlaneArgument } from './argument';
 import { preparePointPlane } from './prepare';
 import { pointPlaneMethodPolicy } from './pointPlaneMethodPolicy';
 import { STEP_ROW_LIMIT, physicalRows } from '../claim/stepRows';
@@ -43,7 +43,6 @@ const REFUSED = new Set([
   'school-box-distance-diagonal-plane/synthetic',
   'school-prism3-oblique-plane-distance/volume',
   'school-pyramid4-far-vertex-face-distance/synthetic',
-  'school-pyramid3-vertex-face-distance/volume',
 ]);
 
 // One source from each materially different admitted geometry; the full nominal reference set stays mandatory.
@@ -109,7 +108,9 @@ function checkedWinner(input: SolveInput, proof: ReplayedProof, snapshot: ProofS
       proof.applications.some((app) => app.rule === 'distance.from-volume') ? 'volume' : 'geometry',
     ),
   };
-  const checked = replay(snapshot, candidate, store, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, options);
+  expect(proof.context.method).toBe(prepared.context.method);
+  const { rules } = pointPlaneArgument(prepared);
+  const checked = replay(snapshot, candidate, store, rules, undefined, FIGURE_AUTHORITY, options);
   expect(checked.ok, !checked.ok ? checked.error : '').toBe(true);
   if (!checked.ok) throw new Error(checked.error);
   expect(checked.proof).toEqual(proof);
@@ -118,7 +119,7 @@ function checkedWinner(input: SolveInput, proof: ReplayedProof, snapshot: ProofS
   expect(root.point).toBe(input.slots.point[0].id);
   expect(root.plane).toBe(prepared.question.plane);
   expect(radEq(root.value, sourceSquaredDistance(input))).toBe(true);
-  return { snapshot: snapshot, root, candidate, store, options };
+  return { snapshot, root, candidate, store, rules, options };
 }
 
 function readable(solution: Solution, snapshot: ProofSnapshot, proof: ReplayedProof, input: SolveInput, english: boolean) {
@@ -234,12 +235,11 @@ describe('strict public point-to-plane source acceptance', () => {
     if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw new Error('Missing actual public proof');
     const checked = checkedWinner(input, result.diagnostics.proof, result.diagnostics.snapshot);
     const missing = Object.fromEntries(Object.entries(checked.store).filter(([id]) => id !== checked.candidate.root.app));
-    expect(replay(checked.snapshot, checked.candidate, missing, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, checked.options).ok).toBe(
+    expect(replay(checked.snapshot, checked.candidate, missing, checked.rules, undefined, FIGURE_AUTHORITY, checked.options).ok).toBe(
       false,
     );
     expect(
-      replay(checked.snapshot, checked.candidate, checked.store, POINT_PLANE_RULES, undefined, { validate: () => false }, checked.options)
-        .ok,
+      replay(checked.snapshot, checked.candidate, checked.store, checked.rules, undefined, { validate: () => false }, checked.options).ok,
     ).toBe(false);
   });
 });

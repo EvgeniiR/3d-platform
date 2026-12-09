@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { radMul, radSquare } from '../../math/rad';
 import { v3int, vAdd, vScale } from '../../math/vec3';
 import { templateScene } from '../../test/scenes';
-import { focusRules } from '../planning/focus';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
 import { application, candidate, fixtureAuthority, graphRule, q, R, ref, world } from './core.testSupport';
 import { factKey, freezeSnapshot } from './identity';
+import { factShape } from './factShape';
 import { PILOT_PROOF_CONTEXT } from './policy';
 import { replay } from './replay';
 import { claimPoints, holds, resolvePoint } from './truth';
@@ -166,21 +166,12 @@ describe('native whole-solid volume core contract', () => {
     }
   });
 
-  it('focuses the value-free volume demand without erasing the checked fact value', () => {
-    const { snapshot, claim } = native();
-    const binding: RuleBinding = {
-      kind: 'solid.prism-volume',
-      vertices: claim.vertices,
-      base: claim.vertices.slice(0, 4),
-      basePlane: 'base',
-      apex: claim.vertices[4],
-      foot: claim.vertices[0],
-    };
-    const rule = graphRule(binding, [claim], [R]);
-    const [focused] = focusRules(snapshot, [{ binding, facts: [{ kind: claim.kind, vertices: [...claim.vertices].reverse() }] }], [rule]);
-    expect(focused.check).toBe(rule.check);
-    expect([...focused.propose({ snapshot, facts: [{ key: factKey(claim), claim }], spend: () => true })]).toEqual([
-      { binding, premises: [factKey(claim)] },
-    ]);
+  it('reads a value-free volume goal from the target vertices while retaining the exact fact value', () => {
+    const { claim } = native();
+    const goal = { kind: claim.kind, vertices: [...claim.vertices].reverse() };
+    const changed = { ...claim, value: q('901') };
+    expect(factShape(goal)).toBe(factShape(claim));
+    expect(factShape(goal)).toBe(factShape(changed));
+    expect(factKey(claim)).not.toBe(factKey(changed));
   });
 });

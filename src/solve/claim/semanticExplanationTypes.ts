@@ -1,7 +1,7 @@
 /** Proposed mathematical display data; no localized text or self-issued validity flags. */
 import type { SchoolArithmeticExplanation, SchoolArithmeticExpression } from './arithmeticWork';
 import type { OctahedralTetrahedronVolume } from './octahedralTetrahedron';
-import type { PyramidMedianSection } from './pyramidMedianSection';
+import type { PyramidCentreSection, PyramidMedianSection } from './pyramidMedianSection';
 import type { Claim, Cycle, EvidenceRef, LineRef, PointDefinition, RuleBinding, SourceFact, Square, Triple } from './types';
 
 /** Angle closure displays the computed squared cosine, its signed cosine and the exact angle reading. */
@@ -59,6 +59,7 @@ export interface SemanticInference {
   /** The selected central square, perpendicular and radius justify a tetrahedron in the original octahedron. */
   readonly octahedralTetrahedron?: OctahedralTetrahedronVolume;
   readonly medianSection?: PyramidMedianSection;
+  readonly centreSection?: PyramidCentreSection;
   /** A sequence of opposite sides in rectangular faces explicitly connecting two native edge directions. */
   readonly boxEdgePath?: readonly LineRef[];
   /** The two intersecting face edges that certify the normal at a box vertex. */

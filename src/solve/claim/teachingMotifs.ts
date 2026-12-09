@@ -136,6 +136,7 @@ export function relatedTeachingGroups(proof: ReplayedProof, first: readonly Appl
         'section.area-fan',
         'section.area-partition',
         'volume.bipyramid-sum',
+        'volume.bipyramid-common-altitude',
         'distance.from-volume',
       ].includes(app.rule) &&
       reads(app, a) &&

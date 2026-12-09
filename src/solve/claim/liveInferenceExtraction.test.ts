@@ -118,7 +118,7 @@ it('rejects substituted graph prefixes and growth after domain closure', () => {
   expect(() => closed.notifyGrowth()).toThrow('cannot grow');
 });
 
-it('uses the authentic append-only workspace getter without rescanning old templates and rejects a substituted getter', async () => {
+it('reads owned growth without copying a public snapshot and rejects a substituted getter before invoking it', async () => {
   const { createInferenceWorkspace } = await import('./inferenceWorkspace');
   const { world, source: sourceRule, graphRule, fixtureAuthority, R, X } = await import('./core.testSupport');
   const { PILOT_PROOF_CONTEXT: context } = await import('./policy');
@@ -135,8 +135,16 @@ it('uses the authentic append-only workspace getter without rescanning old templ
   expect(cursor.diagnostics().stats.prefixChecks).toBe(0);
   expect(cursor.diagnostics().stats.growthEdges).toBe(2);
   const edges = workspace.edges;
-  Object.defineProperty(workspace, 'edges', { configurable: true, get: () => edges });
+  let snapshotReads = 0;
+  Object.defineProperty(workspace, 'edges', {
+    configurable: true,
+    get: () => {
+      snapshotReads++;
+      return edges;
+    },
+  });
   expect(() => cursor.notifyGrowth()).toThrow('owner changed');
+  expect(snapshotReads).toBe(0);
 });
 
 it('reopens an exhausted live domain for a late checked producer without replacing its existing query or support', () => {
@@ -251,7 +259,8 @@ it('retains a partially checked external graph prefix when widening work after n
   source.append(appended);
   limitedSource.append(appended);
   cursor.notifyGrowth();
-  const stopped = limited.notifyGrowth();
+  limited.notifyGrowth();
+  const stopped = limited.diagnostics();
   expect(stopped.status).toBe('resource');
   expect(stopped.stats.prefixChecks).toBe(1);
   limited.widenWork(100000);

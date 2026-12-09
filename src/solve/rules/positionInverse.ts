@@ -29,9 +29,10 @@ const parallel = (first: LineRef, second: LineRef): ClaimPattern => ({ kind: 'pa
 const nonparallel = (first: LineRef, second: LineRef): ClaimPattern => ({ kind: 'not-parallel-directions', first, second });
 const noncollinear = (triangle: Triple): ClaimPattern => ({ kind: 'noncollinear', triangle });
 const inDirection = (line: LineRef, plane: string): ClaimPattern => ({ kind: 'direction-in-plane', line, plane });
-const row = (binding: RuleBinding, premises: readonly ClaimPattern[]): IncrementalGeometryEvent => ({
+const row = (binding: RuleBinding, premises: readonly ClaimPattern[], eager?: true): IncrementalGeometryEvent => ({
   kind: 'row',
   obligation: { binding, premises, conditions: [] },
+  eager,
 });
 const trueAt = (snapshot: ProofSnapshot, claim: ClaimPattern) => holds(snapshot, claim as Claim);
 const nativeFaces = (snapshot: ProofSnapshot): readonly Cycle[] => (snapshot.figure ? figureFaces(snapshot.figure) : []);
@@ -169,6 +170,27 @@ function* classifyLines(view: IncrementalGeometryView): IncrementalGeometryCurso
         goal.first.map((p) => on(p, goal.second)),
       );
     return;
+  }
+  if (goal.value === 'parallel' && view.requestedGoals?.().some((root) => root.kind === 'line-position' && root.value === 'parallel')) {
+    // The midline's native face already excludes a vertex on the other line.
+    for (const [first, second] of [
+      [goal.first, goal.second],
+      [goal.second, goal.first],
+    ] as const) {
+      const sides = second.map((point) => snapshot.points[point]?.origin === 'given' ? division(snapshot, point) : undefined);
+      const [left, right] = sides;
+      if (!left || !right || !radEq(left.t, HALF) || !radEq(right.t, HALF)) continue;
+      const operands = new Set([left.a, left.b, right.a, right.b]);
+      if (operands.size !== 3) continue;
+      const faces = nativeFaces(snapshot);
+      const face = faces.find((cycle) => [...operands].every((point) => cycle.includes(point)));
+      const point = face && first.find((point) => !face.includes(point) && faces.some((cycle) => cycle.includes(point)));
+      const plane = face && planeRoles(snapshot).find((plane) => planeAnchors(snapshot, plane).every((point) => face.includes(point)));
+      if (!point || !plane || !view.spend()) continue;
+      yield row({ kind: 'position.parallel-lines', first, second, witness: { kind: 'outside-plane', point, plane } }, [
+        parallel(first, second), on(point, first), contained(second, plane), outside(point, plane),
+      ], true);
+    }
   }
   for (const [first, second] of [
     [goal.first, goal.second],
@@ -394,6 +416,9 @@ function* pointOutside(view: IncrementalGeometryView): IncrementalGeometryCursor
 
 /** Equal-share rays propose one converse-Thales application, not its prerequisite proof. */
 function* thales(view: IncrementalGeometryView, first: LineRef, second: LineRef): IncrementalGeometryCursor {
+  // A scoped carrier may already request the stronger similarity result for this parallel.
+  const converse = view.rules?.find(({ id }) => id === 'section.thales-converse');
+  if (converse && !converse.theorem?.forwardFacts) return;
   const snapshot = view.snapshot();
   for (const [authored, reference] of [
     [first, second],
@@ -687,6 +712,7 @@ function* diagonalDivision(view: IncrementalGeometryView): IncrementalGeometryCu
     return;
   }
   if (!birth || !radEq(birth.t, HALF) || sameLine([goal.a, goal.b], [birth.a, birth.b]) || !trueAt(snapshot, goal)) return;
+  const planeAngle = view.requestedGoals?.().some((root) => root.kind === 'angle' && root.target.kind === 'planes');
   for (const [b, d] of [
     [goal.a, goal.b],
     [goal.b, goal.a],
@@ -696,6 +722,15 @@ function* diagonalDivision(view: IncrementalGeometryView): IncrementalGeometryCu
     const parallelogram = { kind: 'shape', cycle, property: 'parallelogram' } as const;
     if (new Set(cycle).size !== 4 || !trueAt(snapshot, parallelogram)) continue;
     const binding = { kind: 'section.diagonal-midpoints', cycle, point: goal.point } as const;
+    if (
+      planeAngle &&
+      figureStructure(snapshot.figure).rings.some(
+        (ring) => ring.square && factKey({ kind: 'square', cycle: ring.cycle as Square }) === factKey({ kind: 'square', cycle }),
+      )
+    ) {
+      // The original square already supplies the parallelogram property needed to bisect the second diagonal.
+      yield row(binding, [{ kind: 'square', cycle }, birth], true);
+    }
     yield row(binding, [parallelogram, birth]);
   }
 }

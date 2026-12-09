@@ -1,6 +1,6 @@
 /** Real source/constructor boundaries complement the small injected provenance graphs. */
 import { describe, expect, it } from 'vitest';
-import { createCheckedFragmentScope, type CheckedFragmentData } from './checkedFragments';
+import { createCheckedFragmentScope, type CheckedFragmentData } from './checkedFragments.testSupport';
 import { freezeSnapshot } from './identity';
 import { planeDependencies } from './planes';
 import { application, ref } from './core.testSupport';

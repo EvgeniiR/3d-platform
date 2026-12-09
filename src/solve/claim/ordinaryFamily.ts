@@ -12,6 +12,7 @@ import { FOCUSED_VARIANT, createOrdinaryFamilySession, ordinaryFamilySession, ty
 import type { OrdinaryFamilyRequest } from './ordinaryFamilyTypes';
 import { TEACHING_WEIGHTS, exteriorPoints, teachingEventsByRule } from './teachingQuality';
 import { domainWeights } from './teachingEnrollment';
+import { observePhase, observeProofEvent } from '../observation';
 export type { OrdinaryFamilyTask, OrdinaryFamilyRequest } from './ordinaryFamilyTypes';
 export { ordinarySourceChecks } from '../rules/ordinarySourceChecks';
 export { ordinaryFamilySession, createOrdinaryFamilySession } from './ordinaryFamilySession';
@@ -62,6 +63,10 @@ interface OrdinaryArgument {
 }
 
 export function solveOrdinaryFamily<Value>(options: OrdinaryFamilyRequest<Value>): OrdinaryFamilyResult<Value> {
+  return observePhase('search', () => solveOrdinary(options));
+}
+
+function solveOrdinary<Value>(options: OrdinaryFamilyRequest<Value>): OrdinaryFamilyResult<Value> {
   const limits = searchLimits({ ...options.limits, proposals: options.limits?.proposals ?? ORDINARY_WORK });
   const acceptsRoot = (claim: Claim) => options.readValue(claim) !== null;
   const owner: OrdinaryArgument = {
@@ -90,7 +95,7 @@ export function solveOrdinaryFamily<Value>(options: OrdinaryFamilyRequest<Value>
     const focused = { id: `${options.task.owner}.${FOCUSED_VARIANT}`, session, rules: options.rules };
     const result = quick(focused, allowance, true);
     if (result.status !== 'proved') {
-      focusedRejected = result.ordinary.replayRejected;
+      focusedRejected = result.replayRejected;
       focusedWork = session.progress().work;
       return undefined;
     }
@@ -125,7 +130,7 @@ export function solveOrdinaryFamily<Value>(options: OrdinaryFamilyRequest<Value>
     const profile = stableKey(limits);
     let settled = earlier?.settledUnder === profile;
     // A method-ineligible proof does not start the printer's waiting allowance.
-    const hasPresentableCandidate = (result: OrdinaryFamilyResult<Value>) =>
+    const hasPresentableCandidate = (result: OrdinaryPublication<Value>) =>
       result.attempts.some((attempt) => attempt.found.status === 'proved');
     let unpresentableAt = earlier?.unpresentableAt ?? (found.status !== 'proved' && hasPresentableCandidate(found) ? 0 : -1);
     const ceiling = Math.min(share, limits.expansions + limits.proposals);
@@ -162,14 +167,10 @@ export function solveOrdinaryFamily<Value>(options: OrdinaryFamilyRequest<Value>
   };
   const first = quick(owner, Infinity, true);
   if (first.status !== 'proved') {
-    if (first.reason !== 'budget') return first;
+    if (first.reason !== 'budget') return withOrdinaryDiagnostics(first);
     // A refusal for budget may hide a proof that replay rejected: its diagnostics keep what either search had rejected.
-    return (
-      focusedSearch() ?? {
-        ...first,
-        ordinary: { ...first.ordinary, focusedWork, replayRejected: [...first.ordinary.replayRejected, ...focusedRejected] },
-      }
-    );
+    const focused = focusedSearch();
+    return focused ? withOrdinaryDiagnostics(focused) : withOrdinaryDiagnostics(first, focusedWork, focusedRejected);
   }
 
   // Different approaches forbid a proved reduction or lemma, never prescribe a figure/task recipe.
@@ -246,7 +247,7 @@ export function solveOrdinaryFamily<Value>(options: OrdinaryFamilyRequest<Value>
         if (!session.supports.length) continue;
         repair.closed = true;
         proved.push(repair.argument);
-        const { candidate, store } = session.workspace.materialize(session.supports[0]);
+        const { candidate, store } = observePhase('candidate-store', () => session.workspace.materialize(session.supports[0]));
         const kept = new Set(candidate.applications.map((id) => store[id].rule));
         // What a deep repair put in the place of the omission may be a detour of its own, so the next round omits that too.
         const round = restriction.round ?? 0;
@@ -268,7 +269,7 @@ export function solveOrdinaryFamily<Value>(options: OrdinaryFamilyRequest<Value>
     repaired.set(owner.session, repairs());
   const arguments_: OrdinaryArgument[] = [owner, ...repaired.get(owner.session)!];
   let remaining = rivalAllowance();
-  const plan = rivalPlan(options.rules, first.snapshot, first.proof, reduced, main?.rule, owner.session.diagnostics().work);
+  const plan = rivalPlan(options.rules, first.snapshot, first.proof, reduced, main?.rule, owner.session.progress().work);
   for (let at = 0; at < plan.length && remaining > 0; at++) {
     const { restriction, structureFirst } = plan[at];
     const share = rivalShare(plan, at, remaining);
@@ -287,7 +288,7 @@ export function solveOrdinaryFamily<Value>(options: OrdinaryFamilyRequest<Value>
     remaining -= spent.get(session)!.dispatches;
     if (result.status === 'proved') arguments_.push(rival);
   }
-  return arguments_.length === 1 ? first : publish(arguments_);
+  return withOrdinaryDiagnostics(arguments_.length === 1 ? first : publish(arguments_));
 }
 
 /** What the rival at `at` may spend of `remaining`: the structural one and the first deep omission all, a probe its small allowance, the others equal parts. */
@@ -445,11 +446,39 @@ interface Published {
   readonly finalized: WeakMap<ReplayedProof, { readonly rendering: RenderPlan; readonly value: unknown }>;
 }
 
+type OrdinaryPublication<Value> = CompetitionResult<Value> & {
+  readonly owner: OrdinaryFamilySession;
+  readonly replayRejected: readonly string[];
+};
+
+function withOrdinaryDiagnostics<Value>(
+  { owner, replayRejected, ...result }: OrdinaryPublication<Value>,
+  focusedWork?: number,
+  focusedRejected: readonly string[] = [],
+): OrdinaryFamilyResult<Value> {
+  const diagnostic = owner.diagnostics();
+  return {
+    ...result,
+    ordinary: {
+      route: 'incremental-tabled-v1',
+      origin: 'search',
+      session: { id: owner.id, turns: diagnostic.turns, revision: diagnostic.revision, cancelled: diagnostic.cancelled },
+      agenda: diagnostic.agenda,
+      inference: diagnostic.inference,
+      storage: diagnostic.storage,
+      extraction: diagnostic.extraction,
+      state: diagnostic.state,
+      replayRejected: [...replayRejected, ...focusedRejected],
+      ...(focusedWork === undefined ? {} : { focusedWork }),
+    },
+  };
+}
+
 function publishOrdinaryFamily<Value>(
   options: OrdinaryFamilyRequest<Value>,
   arguments_: readonly OrdinaryArgument[],
   { refusals, completions, finalized }: Published,
-): OrdinaryFamilyResult<Value> {
+): OrdinaryPublication<Value> {
   const owner = arguments_[0].session;
   const limits = searchLimits({ ...options.limits, proposals: options.limits?.proposals ?? ORDINARY_WORK });
   const plans = arguments_.map((argument) => ({
@@ -466,6 +495,7 @@ function publishOrdinaryFamily<Value>(
     const session = argument.session,
       workspace = session.workspace,
       plan = plans[index];
+    const beforeRejections = rejected.length;
     const completed: CompletedGoal<RenderPlan>[] = [];
     for (const support of session.supports) {
       const known = refusals.get(support);
@@ -479,27 +509,32 @@ function publishOrdinaryFamily<Value>(
         continue;
       }
       try {
-        const materialized = workspace.materialize(support);
+        const materialized = observePhase('candidate-store', () => workspace.materialize(support));
         // The whole registry prices a rival's proof, as it does at the final replay: a compound rule charges the techniques it stands for, and a rival may omit one.
-        const checked = replayOrdinaryAcyclicProgram(
-          plan.snapshot,
-          materialized.candidate,
-          materialized.store,
-          options.rules,
-          limits,
-          options.authority,
-          {
-            context: options.task.context,
-            goalPolicy: plan.goalPolicy,
-          },
+        const proof = observePhase('candidate-verification', () => {
+          const checked = replayOrdinaryAcyclicProgram(
+            plan.snapshot,
+            materialized.candidate,
+            materialized.store,
+            options.rules,
+            limits,
+            options.authority,
+            {
+              context: options.task.context,
+              goalPolicy: plan.goalPolicy,
+            },
+          );
+          if (!checked.ok) throw Error(checked.error);
+          const { proof } = checked;
+          const root = proof.applications.find((application) => application.id === proof.root.app)?.outputs[proof.root.output];
+          if (!root || !plan.goal(root)) throw Error('Wrong incremental goal');
+          return proof;
+        });
+        observeProofEvent('first-checked-goal');
+        const renderPlan = observePhase('presentation', () =>
+          buildPublicationRenderPlan(plan.snapshot, proof, options.rules, plan.renderPolicy),
         );
-        if (!checked.ok) throw Error(checked.error);
-        const root = checked.proof.applications.find((application) => application.id === checked.proof.root.app)?.outputs[
-          checked.proof.root.output
-        ];
-        if (!root || !plan.goal(root)) throw Error('Wrong incremental goal');
-        const renderPlan = buildPublicationRenderPlan(plan.snapshot, checked.proof, options.rules, plan.renderPolicy);
-        const goal = { ...materialized, proof: checked.proof, renderPlan };
+        const goal = { ...materialized, proof, renderPlan };
         completions.set(support, goal);
         completed.push(goal);
       } catch (error) {
@@ -508,20 +543,20 @@ function publishOrdinaryFamily<Value>(
         rejected.push(reason);
       }
     }
-    const diagnostic = session.diagnostics();
-    const bounded =
-      diagnostic.cancelled || diagnostic.retentionReached || diagnostic.state === 'bounded' || diagnostic.extraction.status === 'resource';
+    const discarded = rejected.length - beforeRejections;
+    const progress = session.progress();
+    const bounded = session.cancelled || progress.retentionReached || progress.state === 'bounded' || progress.extraction === 'resource';
     const stats: SearchStats = {
-      proposals: diagnostic.agenda.work,
-      combinations: diagnostic.agenda.checkedTuples,
-      expansions: diagnostic.extraction.stats.work,
+      proposals: progress.agendaWork,
+      combinations: progress.checkedTuples,
+      expansions: progress.extractionWork,
       goals: completed.length,
-      applications: workspace.edges.length,
-      facts: workspace.facts.length,
-      discarded: rejected.length,
+      applications: workspace.edgeCount,
+      facts: workspace.factCount,
+      discarded,
       caps: [
-        ...(diagnostic.state === 'bounded' ? ['proposals' as const] : []),
-        ...(diagnostic.extraction.status === 'resource' ? ['expansions' as const] : []),
+        ...(progress.state === 'bounded' ? ['proposals' as const] : []),
+        ...(progress.extraction === 'resource' ? ['expansions' as const] : []),
       ],
       pruned: [],
     };
@@ -536,11 +571,11 @@ function publishOrdinaryFamily<Value>(
             store: completed[0].store!,
             completedGoals: completed,
             stats,
-            search: bounded || diagnostic.state === 'running' ? 'bounded' : 'exhausted',
+            search: bounded || progress.state === 'running' ? 'bounded' : 'exhausted',
           }
         : {
             status: 'not-found',
-            reason: bounded || diagnostic.state === 'running' ? 'budget' : rejected.length ? 'presentation' : 'closure-exhausted',
+            reason: bounded || progress.state === 'running' ? 'budget' : discarded ? 'presentation' : 'closure-exhausted',
             store: {},
             stats,
           },
@@ -565,7 +600,7 @@ function publishOrdinaryFamily<Value>(
     },
     gaps: options.gaps ?? presentationGaps,
   };
-  const diagnostic = owner.diagnostics();
+  const progress = owner.progress();
   const result = finalizeCompetition(request, {
     plans,
     context: options.task.context,
@@ -575,19 +610,8 @@ function publishOrdinaryFamily<Value>(
       available: plans.length,
       attempted: plans.length,
       completed: attempts.filter((attempt) => attempt.found.status === 'proved').length,
-      capHit: diagnostic.state !== 'closed' || diagnostic.extraction.status === 'resource',
+      capHit: progress.state !== 'closed' || progress.extraction === 'resource',
     },
   });
-  const ordinary: OrdinaryFamilyDiagnostics = {
-    route: 'incremental-tabled-v1',
-    origin: 'search',
-    session: { id: owner.id, turns: diagnostic.turns, revision: owner.revision, cancelled: diagnostic.cancelled },
-    agenda: diagnostic.agenda,
-    inference: owner.workspace.extensionStatistics(),
-    storage: owner.workspace.statistics(),
-    extraction: diagnostic.extraction,
-    state: diagnostic.state,
-    replayRejected: rejected,
-  };
-  return { ...result, ordinary };
+  return { ...result, owner, replayRejected: rejected };
 }

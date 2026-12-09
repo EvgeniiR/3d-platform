@@ -140,6 +140,7 @@ export function nativeOrbits(figure: FigureSource): readonly (readonly Cycle[])[
     case 'six-edge-tetrahedron':
     case 'general-prism':
     case 'general-pyramid':
+    case 'parallelogram-base':
       return [];
     case 'box':
       return [[faces[0], faces[1]], [faces[2], faces[4]], [faces[3], faces[5]], faces];
@@ -212,7 +213,7 @@ export function* solidSurfaceObligations(
   spend: () => boolean,
 ): Iterable<BackwardObligation> {
   const figure = snapshot.figure;
-  if (!figure || !spend()) return;
+  if (!figure || figure.kind === 'parallelogram-base' || !spend()) return;
   const areas: ClaimPattern[] = binding.faces.map((cycle) => ({ kind: 'polygon-area-sq', cycle }));
   if (sameSet(binding.vertices, verticesOf(figure)) && faceSet(binding.faces, figureFaces(figure))) {
     yield { binding, premises: areas, conditions: [] };

@@ -1,7 +1,7 @@
 /** Display hints do not change a checked construction's identity or override an authored label. */
 import { describe, expect, it } from 'vitest';
 import { constructionMidpoint } from '../rules/pilotSquarePyramid';
-import { compatibleFragmentSnapshot, createCheckedFragmentScope } from './checkedFragments';
+import { compatibleFragmentSnapshot, createCheckedFragmentScope } from './checkedFragments.testSupport';
 import { application, fixtureAuthority, ref, world } from './core.testSupport';
 import { auxiliaryId, freezeSnapshot } from './identity';
 import { PILOT_PROOF_CONTEXT as context } from './policy';

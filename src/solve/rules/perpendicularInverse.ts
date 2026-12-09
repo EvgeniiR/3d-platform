@@ -1,12 +1,14 @@
 /** Inverse school criteria propose individual open obligations, independently of any proof recipe. */
 import { squareDiagonalTriangle } from '../claim/trihedralCorner';
 import { structuralIndex } from '../planning/structure';
+import { centreId } from '../planning/structure/virtualPoints';
 import { isoscelesAreaAltitudes } from './incrementalMeasures';
 import { parseExact } from '../../math/parse';
 import { radEq, radIsZero } from '../../math/rad';
-import { vCross, vDot, vIsZero, vLenSq, vMid, vSub } from '../../math/vec3';
+import { vCross, vDot, vEq, vIsZero, vLenSq, vMid, vSub } from '../../math/vec3';
 import { planeFromPoints, type Plane } from '../../geometry/section';
 import { canonicalLine, stableKey } from '../claim/identity';
+import { planeTriple } from '../claim/planes';
 import { definitionParents, definitionWitnesses } from '../definitions/declarations';
 import { eligibleDefinition } from './figureDefinitionArena';
 import { holds, resolvePoint } from '../claim/truth';
@@ -17,9 +19,10 @@ const HALF = parseExact('1/2');
 const sameLine = (first: LineRef, second: LineRef) => stableKey(canonicalLine(first)) === stableKey(canonicalLine(second));
 const orthogonal = (first: LineRef, second: LineRef) => ({ kind: 'orthogonal-directions' as const, first, second });
 const length = (segment: LineRef): ClaimPattern => ({ kind: 'length-sq', segment });
-const row = (binding: RuleBinding, premises: readonly ClaimPattern[]): IncrementalGeometryEvent => ({
+const row = (binding: RuleBinding, premises: readonly ClaimPattern[], eager?: true): IncrementalGeometryEvent => ({
   kind: 'row',
   obligation: { binding, premises, conditions: [] },
+  eager,
 });
 
 /** The median theorem on the median from `vertex` to the midpoint of the base a-b; it gives the median's direction and length at once. */
@@ -202,6 +205,36 @@ export function* isoscelesMedianRoles(view: IncrementalGeometryView): Incrementa
       }
 }
 
+function* namedPerpendicularPyramidAxis(view: IncrementalGeometryView, first: string, second: string): IncrementalGeometryCursor {
+  const snapshot = view.snapshot();
+  const index = structuralIndex(snapshot);
+  const axis = index.structure.normals.find(
+    ({ source, ring }) => source === 'pyramid-axis' && index.structure.rings.some((candidate) => candidate.square && candidate.cycle === ring),
+  );
+  if (!axis) return;
+  const originalCentre = centreId(axis.ring);
+  const apex = axis.line.find((point) => point !== originalCentre);
+  const centrePosition = originalCentre && index.position(originalCentre);
+  if (!apex || !centrePosition) return;
+  for (const [axial, base] of [[first, second], [second, first]] as const) {
+    while (!view.spend()) yield { kind: 'checkpoint' };
+    if (!planeTriple(snapshot, base)?.every((point) => axis.ring.includes(point))) continue;
+    const triple = planeTriple(snapshot, axial);
+    if (!triple?.includes(apex)) continue;
+    const [a, b] = triple.filter((point) => axis.ring.includes(point));
+    const start = a && index.position(a), end = b && index.position(b);
+    if (!start || !end || !vEq(vMid(start, end), centrePosition)) continue;
+    // Use the diagonal named by the axial plane so its construction establishes the centre's membership.
+    const centre = yield { kind: 'acquire', request: { kind: 'midpoint', a, b, preferredName: 'O', structural: true } };
+    if (!centre) continue;
+    const line = canonicalLine([apex, centre]);
+    yield row({ kind: 'perpendicular.planes', first: axial, second: base, line }, [
+      { kind: 'line-in-plane', line, plane: axial },
+      { kind: 'line-perp-plane', line, plane: base },
+    ], true);
+  }
+}
+
 export function* incrementalPerpendicular(view: IncrementalGeometryView): IncrementalGeometryCursor {
   const goal = view.goal;
   if (goal.kind === 'length-sq') {
@@ -216,6 +249,8 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
       yield* medianRows(view, vertex, midpoint, definition.a, definition.b);
     }
   } else if (goal.kind === 'planes-perpendicular') {
+    if (view.requestedGoals?.().some((root) => root.kind === 'planes-perpendicular'))
+      yield* namedPerpendicularPyramidAxis(view, goal.first, goal.second);
     const normals = view.factsOfKinds?.('line-perp-plane') ?? view.facts?.() ?? [];
     const contained = view.factsOfKinds?.('line-in-plane') ?? view.facts?.() ?? [];
     for (const normal of normals) {
@@ -338,7 +373,7 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
     const snapshot = view.snapshot();
     // A native box edge normal to a face already gives a perpendicular to the face diagonal.
     if (snapshot.figure?.kind === 'box') {
-      const { normals } = structuralIndex(snapshot).structure;
+      const { normals, rings } = structuralIndex(snapshot).structure;
       for (const [edge, diagonal] of [
         [goal.first, goal.second],
         [goal.second, goal.first],
@@ -369,6 +404,48 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
           },
         };
         return;
+      }
+      const requestedLineAngle = view.requestedGoals?.().some(
+        (root) =>
+          root.kind === 'angle' &&
+          root.target.kind === 'lines' &&
+          ((sameLine(root.target.first, goal.first) && sameLine(root.target.second, goal.second)) ||
+            (sameLine(root.target.second, goal.first) && sameLine(root.target.first, goal.second))),
+      );
+      if (requestedLineAngle) {
+        for (const [normal, diagonal] of [
+          [goal.first, goal.second],
+          [goal.second, goal.first],
+        ] as const)
+          for (const { line: upright, foot, ring } of normals) {
+            while (!view.spend()) yield { kind: 'checkpoint' };
+            if (foot === 'centre' || !normal.every((point) => ring.includes(point))) continue;
+            const inside = diagonal.find((point) => ring.includes(point));
+            const outside = diagonal.find((point) => !ring.includes(point));
+            if (!inside || !outside || !upright.includes(outside) || new Set([...normal, inside, foot]).size !== 4) continue;
+            if (!rings.some((candidate) => candidate.square && candidate.cycle === ring)) continue;
+            const projected: LineRef = [inside, foot];
+            if (!holds(snapshot, orthogonal(normal, projected))) continue;
+            // The projection and the native normal define their section at the common foot.
+            const plane = yield { kind: 'acquire', request: { kind: 'plane', triple: [inside, foot, outside] } };
+            if (!plane) continue;
+            yield row(
+              { kind: 'perpendicular.two-directions', line: normal, first: projected, second: upright, plane, intersection: foot },
+              [
+                orthogonal(normal, projected),
+                orthogonal(normal, upright),
+                { kind: 'line-in-plane', line: projected, plane },
+                { kind: 'line-in-plane', line: upright, plane },
+                { kind: 'on-line', point: foot, line: projected },
+                { kind: 'on-line', point: foot, line: upright },
+              ],
+              true,
+            );
+            yield row({ kind: 'perpendicular.plane-direction', normal, line: diagonal, plane }, [
+              { kind: 'line-perp-plane', line: normal, plane },
+              { kind: 'line-in-plane', line: diagonal, plane },
+            ], true);
+          }
       }
     }
     // An authored midpoint cut has its original segment's direction. Ask for the right angle on the full segment first.

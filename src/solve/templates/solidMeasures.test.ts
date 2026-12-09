@@ -22,6 +22,7 @@ import type {
   Triple,
 } from '../claim/types';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
+import { hasGeneralBase } from '../rules/figureCapabilities';
 import { SOLID_MEASURE_RULES } from '../rules/solidMeasures';
 import { sourceAdmit } from '../rules/pilotSources';
 import { definitionBox } from '../rules/definitionBoxPrism';
@@ -53,7 +54,7 @@ function native(kind: string, n = '4', scale = '1') {
   const scene = templateScene(kind, { n, a: `2*(${scale})`, b: `3*(${scale})`, c: `5*(${scale})`, h: `3*(${scale})` });
   const initial = createFigureSnapshot(scene, [], {}, {})!,
     figure = initial.figure!;
-  if (figure.kind === 'general-prism' || figure.kind === 'general-pyramid') throw new Error('Expected a regular native fixture');
+  if (hasGeneralBase(figure)) throw new Error('Expected a regular native fixture');
   const base =
     figure.kind === 'regular-prism' || figure.kind === 'box'
       ? figure.bottom

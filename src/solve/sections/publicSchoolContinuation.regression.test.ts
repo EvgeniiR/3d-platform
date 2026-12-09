@@ -19,5 +19,10 @@ it('continues the default midpoint trace as a complete school argument', () => {
     expect(result.diagnostics.derivation).toBeDefined();
     expect(result.diagnostics.derivation?.gaps).toEqual([]);
     expect(result.solution.steps.length).toBeLessThan(19);
+    if (method === 'traces') {
+      expect(result.diagnostics.proof.applications.some(({ rule }) => rule === 'area.regular-hexagon')).toBe(true);
+      expect(result.diagnostics.proof.quality?.cost).toBeLessThanOrEqual(54);
+      expect(result.solution.steps).toHaveLength(6);
+    }
   }
 });

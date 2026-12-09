@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 // Private worker: each invocation owns a fresh solver module graph and memo cache.
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
@@ -12,11 +13,11 @@ if (
   !['samples', 'warmup', 'memoCalls'].every((key) => Number.isSafeInteger(options[key]) && options[key] >= (key === 'memoCalls' ? 1 : 0))
 )
   throw new Error('Invalid private runtime worker request');
-let server;
+let server, report;
 try {
   server = await createServer({
     configFile: false,
-    root: fileURLToPath(new URL('../../', import.meta.url)),
+    root: options.root ?? fileURLToPath(new URL('../../', import.meta.url)),
     server: { middlewareMode: true, watch: null, hmr: false, ws: false },
     optimizeDeps: { noDiscovery: true, include: [] },
     appType: 'custom',
@@ -159,7 +160,7 @@ try {
   const first = call(input);
   const coldMs = performance.now() - start;
   const coldObservation = observation(first);
-  let uncached = null,
+  let warmAnswerMiss = null,
     memoized = null;
   if (options.samples) {
     for (let i = 0; i < options.warmup; i++) call(structuredClone(input));
@@ -172,7 +173,7 @@ try {
       times.push(performance.now() - start);
       observations.push(observation(outcome));
     }
-    uncached = { ...runtimeDistribution(times), observations: runtimeObservations(observations) };
+    warmAnswerMiss = { ...runtimeDistribution(times), observations: runtimeObservations(observations) };
     if (entry.scope === 'public-solve') {
       const times = [],
         observations = [];
@@ -186,7 +187,10 @@ try {
       memoized = { ...runtimeDistribution(times), callsPerSample: options.memoCalls, observations: runtimeObservations(observations) };
     }
   }
-  console.log(JSON.stringify({ metadata, coldMs, coldObservation, uncached, memoized }));
+  report = { metadata, coldMs, coldObservation, warmAnswerMiss, memoized };
 } finally {
   if (server) await server.close();
 }
+const output = JSON.stringify({ ...report, peakRssKiB: process.resourceUsage().maxRSS });
+if (options.output) writeFileSync(options.output, output);
+else console.log(output);

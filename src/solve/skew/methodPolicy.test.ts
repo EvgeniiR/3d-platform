@@ -266,6 +266,32 @@ describe('skew method audit — isolated policy graphs, no production source rep
     );
     expect(auditSkewMethod(g.snapshot, g.proof(g.finish(g.volume(metric))), question).ok).toBe(false);
   });
+  it.each(['line-perp-plane', 'foot-line'] as const)('rejects a measured common perpendicular with a reverse %s witness', (kind) => {
+    const scene = templateScene('tetrahedron', { a: '6' });
+    scene.points.push(
+      { id: 'H', name: 'H', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'B' } },
+      { id: 'M', name: 'M', role: 'aux', def: { kind: 'midpoint', a: 'C', b: 'D' } },
+    );
+    const snapshot = createFigureSnapshot(scene, ['H', 'M'], { section: { triple: ['A', 'B', 'M'] } }, {})!;
+    const g = graph(snapshot);
+    const witness: Claim =
+      kind === 'line-perp-plane'
+        ? { kind, line: question.second, plane: 'section' }
+        : { kind, point: 'C', line: ['H', 'M'], foot: 'M' };
+    const height = g.add(
+      { kind: 'metric.isosceles-altitude', a: 'A', b: 'B', vertex: 'M', midpoint: 'H' },
+      [L(['H', 'M'], '18'), { kind: 'orthogonal-directions', first: ['H', 'M'], second: question.first }],
+      [
+        g.given({ kind: 'division', point: 'H', a: 'A', b: 'B', t: n('1/2') }),
+        g.given({ kind: 'division', point: 'M', a: 'C', b: 'D', t: n('1/2') }),
+        g.given(witness),
+      ],
+    );
+    const half = g.volume(undefined, [height], 'C', 'M', 'section', ['A', 'B', 'M']);
+    const full = g.add({ kind: 'volume.affine-scale', fixed: ['A', 'B', 'C'], a: 'C', b: 'D', point: 'M' }, [V()], [half]);
+    const root = g.finish(full);
+    expect(auditSkewMethod(snapshot, g.proof(root, 'volume'), question)).toEqual({ ok: false, reason: 'dependent-measurement' });
+  });
   it('recognizes a common-perpendicular point-line distance in the volume ancestry', () => {
     const g = graph();
     const metric = g.add(

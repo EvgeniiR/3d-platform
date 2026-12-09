@@ -54,6 +54,18 @@ const fixtures: readonly { readonly id: string; readonly kind: ArgumentKind; inp
     },
   },
   {
+    id: 'independent-volume-line-plane-angle',
+    kind: 'angle-line-plane',
+    input: () => ({
+      ...assembleSolveInput({
+        scene: templateScene('cube', { a: '6' }),
+        taskKind: 'angle-line-plane',
+        slots: { line: ['A', 'A1'], plane: ['B', 'D', 'C1'] },
+      }),
+      method: 'volume',
+    }),
+  },
+  {
     id: 'opposite-tetrahedron-perpendicularity',
     kind: 'prove-lines-perpendicular',
     input: () => {
@@ -127,6 +139,18 @@ const fixtures: readonly { readonly id: string; readonly kind: ArgumentKind; inp
     id: 'cube-distance-skew',
     kind: 'distance-skew-lines',
     input: () => ({ ...libraryInput(findLibraryTask('cube-distance-skew')!).input, method: 'synthetic' }),
+  },
+  {
+    id: 'independent-volume-skew-distance',
+    kind: 'distance-skew-lines',
+    input: () => ({
+      ...assembleSolveInput({
+        scene: templateScene('cube', { a: '4' }),
+        taskKind: 'distance-skew-lines',
+        slots: { l1: ['A', 'B1'], l2: ['B', 'C1'] },
+      }),
+      method: 'volume',
+    }),
   },
   { id: 'ordered-tetrahedral-parts', kind: 'volume-ratio', input: orderedPartInput },
   {

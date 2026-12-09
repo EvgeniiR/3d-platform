@@ -6,7 +6,6 @@ import { createInitialState, reducer, type Action, type AppState } from '../app/
 import { resolveScene } from '../model/resolveScene';
 import { computeFigure, toSolvePoints } from '../model/figure';
 import { referencePartInput } from '../solve/parts/testSupport';
-import * as search from '../solve/claim/search';
 import { TaskPanel } from './TaskPanel';
 
 let root: Root | null = null;
@@ -21,7 +20,7 @@ function fixture(): AppState {
   const state = reducer({ ...createInitialState(), scene: source.scene! }, { type: 'set-task-kind', kind: 'volume-ratio' });
   return { ...state, activeSlot: null, statement: { mode: 'plain', text: 'Choose an ordered quotient of volumes.', edited: true } };
 }
-async function render(state: AppState, actions: Action[]) {
+async function render(state: AppState, actions: Action[], openWalkthrough: () => void) {
   Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
   const host = document.createElement('div');
   document.body.append(host);
@@ -46,7 +45,7 @@ async function render(state: AppState, actions: Action[]) {
         pickedStatementReference={null}
         onStartStatementPick={() => undefined}
         onCancelStatementPick={() => undefined}
-        onOpenWalkthrough={() => undefined}
+        onOpenWalkthrough={openWalkthrough}
         dispatch={(action) => actions.push(action)}
       />,
     ),
@@ -56,12 +55,10 @@ async function render(state: AppState, actions: Action[]) {
 
 describe('ordered volume target controls', () => {
   it('shows independent labeled selectors, an empty numerator and a visible main-figure denominator', async () => {
-    const noSearch = vi.spyOn(search, 'search').mockImplementation(() => {
-      throw Error('Target controls must not search');
-    });
+    const openWalkthrough = vi.fn();
     const state = fixture(),
       actions: Action[] = [],
-      host = await render(state, actions);
+      host = await render(state, actions, openWalkthrough);
     const numerator = host.querySelector<HTMLSelectElement>('select[aria-label="Тело в числителе"]')!;
     const denominator = host.querySelector<HTMLSelectElement>('select[aria-label="Тело в знаменателе"]')!;
     expect(numerator.value).toBe('');
@@ -80,6 +77,6 @@ describe('ordered volume target controls', () => {
     await act(async () => pick.click());
     expect(actions.at(-1)).toEqual({ type: 'set-active-slot', key: 'numerator' });
     expect(reducer(state, actions.at(-1)!).activeSlot).toBe('numerator');
-    expect(noSearch).not.toHaveBeenCalled();
+    expect(openWalkthrough).not.toHaveBeenCalled();
   });
 });

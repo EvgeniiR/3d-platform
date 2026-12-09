@@ -37,7 +37,7 @@ export function prepareSolidSource(
   if (!input.scene) return { status: 'outside-framework', reason: 'source-mode' };
   const scene = structuredClone(input.scene),
     source = checkedFigureSource(scene);
-  if (!source) return { status: 'outside-framework', reason: 'source-mode' };
+  if (!source || source.kind === 'parallelogram-base') return { status: 'outside-framework', reason: 'source-mode' };
   const vertices = figureVertices(source),
     cycle =
       source.kind === 'general-prism' || source.kind === 'general-pyramid'

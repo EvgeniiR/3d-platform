@@ -110,6 +110,7 @@ export function polyhedronKindSteps(
   const region = abbreviatedLabel(labels.map((label) => label.display));
   const regionTex = abbreviatedName(labels.map((label) => label.tex));
   const label = polyhedronKindLabel(kind);
+  const compactTriangularPrism = kind.code === 'right-prism' && kind.base.length === 3;
 
   const faceCues = (color: 'aux' | 'result'): Cue[] => faces.map((face): Cue => ({ kind: 'polygon', points: polygon(face), color }));
 
@@ -376,44 +377,55 @@ export function polyhedronKindSteps(
         filled: true,
       },
     ];
-    const translationGroups = groupsOf(lateral, 8);
-    prismSteps.push(
-      ...translationGroups.map((group, index): SolutionStep => ({
-        id: `prism-translation-${index + 1}`,
-        title: translationGroups.length === 1 ? tr('Векторы переноса') : tr('Векторы переноса, часть {{0}}', [index + 1]),
-        lines: group.map(({ from, to, value }) => `${from === a ? '\\vec t=' : ''}${arrow(from, to)}=${vecToTex(value)}`),
-        note:
-          index === translationGroups.length - 1
-            ? tr(
-                'Вычитаем координаты начала из координат конца. Один и тот же вектор t переводит каждую вершину первого основания в соответствующую вершину второго.',
-              )
-            : tr('Вычитаем координаты начала из координат конца, чтобы найти векторы между соответствующими вершинами.'),
-        cues: [
-          ...baseCues,
-          ...group.slice(0, 1).map(({ from, to }): Cue => ({ kind: 'vector', from: vertices[from], to: vertices[to], color: 'aux' })),
-        ],
-      })),
-    );
+    const lateralChain = relationChain(lateral.map(({ from, to }) => arrow(from, to)), '=');
+    const translationLine = ({ from, to, value }: (typeof lateral)[number]) =>
+      `${from === a ? '\\vec t=' : ''}${arrow(from, to)}=${vecToTex(value)}`;
+    const translationCue: Cue = { kind: 'vector', from: vertices[a], to: vertices[top[0]], color: 'aux' };
+    if (!compactTriangularPrism) {
+      const translationGroups = groupsOf(lateral, 8);
+      prismSteps.push(
+        ...translationGroups.map((group, index): SolutionStep => ({
+          id: `prism-translation-${index + 1}`,
+          title: translationGroups.length === 1 ? tr('Векторы переноса') : tr('Векторы переноса, часть {{0}}', [index + 1]),
+          lines: group.map(translationLine),
+          note:
+            index === translationGroups.length - 1
+              ? tr(
+                  'Вычитаем координаты начала из координат конца. Один и тот же вектор t переводит каждую вершину первого основания в соответствующую вершину второго.',
+                )
+              : tr('Вычитаем координаты начала из координат конца, чтобы найти векторы между соответствующими вершинами.'),
+          cues: [
+            ...baseCues,
+            ...group.slice(0, 1).map(({ from, to }): Cue => ({ kind: 'vector', from: vertices[from], to: vertices[to], color: 'aux' })),
+          ],
+        })),
+      );
+    }
     const coefficients = toSmallestIntegers([normal.x, normal.y, normal.z]);
     // `toSmallestIntegers` chooses a positive leading sign. The oriented normal keeps its own sign.
     const normalSign = BigInt(radSign([normal.x, normal.y, normal.z].find((value) => !radIsZero(value))!));
     const linearForm = coefficients
       ? `L(${(variables ?? ['x', 'y', 'z']).join(',')})=${linearFormTex(normalSign * coefficients[0], normalSign * coefficients[1], normalSign * coefficients[2], 0n, variables)}`
       : 'L(\\vec r)=\\vec n\\cdot\\vec r';
+    const supportNote = tr(
+      'Подстановка координат помещает вершины в две разные параллельные плоскости. Все вершины лежат на них, поэтому обе плоскости опорные. Выпуклые многоугольники в этих плоскостях получаются друг из друга переносом, а их выпуклая оболочка — призма.',
+    );
+    const corners = tr('Каждая вершина тела в опорной плоскости является вершиной основания. Основание — {{0}}.', [
+      polygonName(base.length),
+    ]);
     prismSteps.push({
       id: 'prism-supporting-planes',
       title: tr('Опорные плоскости оснований'),
       lines: [
+        ...(compactTriangularPrism ? lateral.map(translationLine) : []),
         `\\vec n\\parallel ${arrow(a, b)}\\times${arrow(b, c)},\\quad \\vec n=${vecToTex(normal)}`,
         linearForm,
         ...groupsOf(base, 6).map((group) => `L(X)=${radToTex(level)},\\quad X\\in\\{${group.map(tex).join(',')}\\}`),
         `L(\\vec t)=${radToTex(vDot(normal, shift))}`,
         `L(X+\\vec t)=L(X)+L(\\vec t)=${radToTex(topLevel)}`,
       ],
-      note: tr(
-        'Подстановка координат помещает вершины в две разные параллельные плоскости. Все вершины лежат на них, поэтому обе плоскости опорные. Выпуклые многоугольники в этих плоскостях получаются друг из друга переносом, а их выпуклая оболочка — призма.',
-      ),
-      cues: baseCues,
+      note: compactTriangularPrism ? `${supportNote} ${corners}` : supportNote,
+      cues: compactTriangularPrism ? [...baseCues, translationCue] : baseCues,
     });
 
     const sides = ring(base);
@@ -423,54 +435,50 @@ export function polyhedronKindSteps(
     if (sides.some(([u, v], index) => radSign(vDot(normal, vCross(vec(u, v), vec(v, base[(index + 2) % base.length])))) !== 1)) {
       throw new Error('Prism base vertices are not in strict convex order');
     }
-    const supportRows = unequalSide
-      ? [firstSide, unequalSide].map(([u, v]) => {
-          const signedAreas = base.filter((w) => w !== u && w !== v).map((w) => vDot(normal, vCross(vec(u, v), vec(u, w))));
-          const minimum = signedAreas.reduce((least, value) => (radCmp(value, least) < 0 ? value : least));
-          if (radSign(minimum) !== 1) throw new Error('Decisive prism edge is not a strict supporting line');
-          return `m_{${edgeName(u, v)}}=${radToTex(minimum)}>0`;
-        })
-      : [];
-    const corners = tr('Каждая вершина тела в опорной плоскости является вершиной основания. Основание — {{0}}.', [
-      polygonName(base.length),
-    ]);
-    prismSteps.push({
-      id: 'prism-base-order-1',
-      title: tr('Стороны основания'),
-      lines: [
-        `n=${base.length}`,
-        ...(supportRows.length ? ['m_{uv}=\\min_{w\\ne u,v}\\vec n\\cdot((v-u)\\times(w-u))', ...supportRows] : []),
-      ],
-      note: supportRows.length
-        ? `${corners} ${tr('Положительные минимумы показывают, что остальные вершины лежат строго по одну сторону от каждой из двух прямых. Эти отрезки — стороны для сравнения длин.')}`
-        : corners,
-      cues: [
-        baseCues[0],
-        ...(unequalSide
-          ? [firstSide, unequalSide].map(([u, v], index): Cue => ({
-              kind: 'segment',
-              from: vertices[u],
-              to: vertices[v],
-              color: index === 0 ? 'a' : 'b',
-              label: labels[u].display + labels[v].display,
-            }))
-          : []),
-      ],
-    });
+    // In a nondegenerate triangle every pair of vertices already gives a side.
+    if (!compactTriangularPrism) {
+      const supportRows = unequalSide
+        ? [firstSide, unequalSide].map(([u, v]) => {
+            const signedAreas = base.filter((w) => w !== u && w !== v).map((w) => vDot(normal, vCross(vec(u, v), vec(u, w))));
+            const minimum = signedAreas.reduce((least, value) => (radCmp(value, least) < 0 ? value : least));
+            if (radSign(minimum) !== 1) throw new Error('Decisive prism edge is not a strict supporting line');
+            return `m_{${edgeName(u, v)}}=${radToTex(minimum)}>0`;
+          })
+        : [];
+      prismSteps.push({
+        id: 'prism-base-order-1',
+        title: tr('Стороны основания'),
+        lines: [
+          `n=${base.length}`,
+          ...(supportRows.length ? ['m_{uv}=\\min_{w\\ne u,v}\\vec n\\cdot((v-u)\\times(w-u))', ...supportRows] : []),
+        ],
+        note: supportRows.length
+          ? `${corners} ${tr('Положительные минимумы показывают, что остальные вершины лежат строго по одну сторону от каждой из двух прямых. Эти отрезки — стороны для сравнения длин.')}`
+          : corners,
+        cues: [
+          baseCues[0],
+          ...(unequalSide
+            ? [firstSide, unequalSide].map(([u, v], index): Cue => ({
+                kind: 'segment',
+                from: vertices[u],
+                to: vertices[v],
+                color: index === 0 ? 'a' : 'b',
+                label: labels[u].display + labels[v].display,
+              }))
+            : []),
+        ],
+      });
+    }
 
     const normalCross = vCross(shift, normal);
     const right = vIsZero(normalCross);
-    const lateralChain = relationChain(
-      lateral.map(({ from, to }) => arrow(from, to)),
-      '=',
-    );
     const perpendicular = `${arrow(a, top[0])}\\perp(${abbreviatedName(base.map(tex))})`;
     answerTex = right ? `${lateralChain},\\ ${perpendicular}` : lateralChain;
     lines = [`\\vec t\\times\\vec n=${right ? '\\vec 0' : `${vecToTex(normalCross)}\\ne\\vec 0`}`];
     note = right
       ? tr('Вектор переноса параллелен нормали к основаниям. Боковые рёбра перпендикулярны основаниям, поэтому призма прямая.')
       : tr('Вектор переноса не параллелен нормали к основаниям. Боковые рёбра не перпендикулярны основаниям, поэтому призма наклонная.');
-    cues = [...baseCues, { kind: 'vector', from: vertices[a], to: vertices[top[0]], color: 'aux' }];
+    cues = [...baseCues, translationCue];
 
     const parallelepiped =
       kind.code === 'rectangular-parallelepiped' || kind.code === 'right-parallelepiped' || kind.code === 'parallelepiped';
@@ -496,7 +504,8 @@ export function polyhedronKindSteps(
         note = tr('Основание — параллелограмм, а боковые рёбра не перпендикулярны основанию: параллелепипед наклонный.');
       }
     }
-    prismSteps.push({ id: 'prism-kind', title: tr('Вид призмы'), lines, note, cues });
+    const prismType = { id: 'prism-kind', title: tr('Вид призмы'), lines, note, cues };
+    if (!compactTriangularPrism) prismSteps.push(prismType);
 
     // For equal sides, consecutive pairs of sides enclose equal angles exactly when their opposite diagonals are equal.
     const diagonals =
@@ -543,7 +552,7 @@ export function polyhedronKindSteps(
       }`;
     }
     cues = [
-      baseCues[0],
+      ...(compactTriangularPrism ? prismType.cues : [baseCues[0]]),
       ...(decisive ?? []).map(([u, v], index): Cue => ({
         kind: 'segment',
         from: vertices[u],
@@ -552,11 +561,15 @@ export function polyhedronKindSteps(
         label: labels[u].display + labels[v].display,
       })),
     ];
+    if (compactTriangularPrism) {
+      lines = [...prismType.lines, ...lines];
+      note = `${prismType.note} ${note}`;
+    }
   }
 
   const decided: SolutionStep = {
     id: 'kind-facts',
-    title: prism ? tr('Правильность основания') : tr('Признаки вида'),
+    title: compactTriangularPrism ? tr('Вид призмы') : prism ? tr('Правильность основания') : tr('Признаки вида'),
     lines,
     note: tr('{{0}} Многогранник {{1}} — {{2}}.', [note, region, label]),
     cues,

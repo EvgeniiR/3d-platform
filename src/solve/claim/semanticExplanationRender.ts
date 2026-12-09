@@ -101,6 +101,9 @@ import {
 import { angleFromValue, conversionLines, dividedSubstitutionTex, quotientSubstitutionTex, substitutedTerm } from '../helpers';
 import {
   distanceShareTriangles,
+  equilateralPrismFaceDistance,
+  oppositeEquilateralEdgeAngle,
+  oppositeEquilateralEdgeHeight,
   legTangentForGoal,
   pointLineRightTriangle,
   projectedRightTriangleMeasures,
@@ -1852,6 +1855,21 @@ function renderNodeRows(
   const applicability = (inference: SemanticInference, names: ReturnType<typeof pointNames>): string | undefined => {
     const b = inference.binding;
     const line = (value: LineRef) => names.plain(value);
+    if (b.kind === 'regular.opposite-sides')
+      return tr('Противоположные стороны {{0}} и {{1}} правильного многоугольника {{2}} равны и параллельны.', [
+        line(b.first),
+        line(b.second),
+        names.plain(b.cycle),
+      ]);
+    if (b.kind === 'parallel.translation-composition') {
+      const [start, corner, end] = b.first,
+        [otherStart, otherCorner, otherEnd] = b.second;
+      return tr('Перенос из {{0}} в {{1}} переводит {{2}} в {{3}}, а {{4}} в {{5}}. Поэтому отрезки {{6}} и {{7}} одинаково направлены.', [
+        ...[start, otherStart, corner, otherCorner, end, otherEnd].map((id) => names.plain([id])),
+        line([start, end]),
+        line([otherStart, otherEnd]),
+      ]);
+    }
     if (b.kind === 'section.scale-length') {
       const premise = lengthScalePremise(inference);
       if (premise?.claim.kind === 'equal-directed-segments') {
@@ -2152,15 +2170,10 @@ function renderNodeRows(
         [line(b.side), line(b.diameter)],
       );
     if (b.kind === 'regular.inscribed-right-angle')
-      return tr(
-        'Вершины {{0}} и {{1}} противоположны, поэтому {{2}} — диаметр описанной окружности. Вписанный угол {{3}}, опирающийся на этот диаметр, прямой.',
-        [
-          names.plain([b.diameter[0]]),
-          names.plain([b.diameter[1]]),
-          line(b.diameter),
-          names.plain([b.diameter[0], b.vertex, b.diameter[1]]),
-        ],
-      );
+      return tr('Вписанный угол {{0}} опирается на диаметр {{1}} между противоположными вершинами и поэтому прямой.', [
+        names.plain([b.diameter[0], b.vertex, b.diameter[1]]),
+        line(b.diameter),
+      ]);
     if (b.kind === 'pyramid.height-direction')
       return tr('В правильной пирамиде прямая {{0}} через вершину и центр основания перпендикулярна плоскости ({{1}}).', [
         line([b.apex, b.centre]),
@@ -2432,6 +2445,10 @@ function renderNodeRows(
         return substitutions.join(' ');
       }
     }
+    if (b.kind === 'angle.isosceles-apex')
+      return tr('Высота равнобедренного треугольника {{0}} делит основание {{1}} и угол при {{2}} пополам. Синус половины угла равен половине основания, делённой на боковую сторону. Применяем формулу cos(2α) = 1 − 2sin²α.', [
+        names.plain([b.a, b.at, b.b]), line([b.a, b.b]), names.plain([b.at]),
+      ]);
     if (b.kind === 'angle.equilateral-median')
       return tr('В равностороннем треугольнике {{0}} точка {{1}} — середина стороны {{2}}. Медиана {{3}} делит угол при {{4}} пополам.', [
         names.plain([b.at, b.side, b.other]),
@@ -2696,6 +2713,22 @@ function renderNodeRows(
         'Точка {{0}} лежит в плоскости ({{1}}). Перпендикуляры к ней параллельны, поэтому расстояния до плоскости пропорциональны длинам отрезков, отсчитанных от {{0}} по прямой {{2}}.',
         [names.plain([b.a]), names.plainPlane(b.plane), line([b.a, b.b])],
       );
+    }
+    if (b.kind === 'volume.trirectangular' && inference.owner === rootInference?.owner) {
+      const [apex, firstLegEnd, secondLegEnd] = b.ends;
+      const height = tr(
+        'Ребро {{0}} перпендикулярно рёбрам {{1}} и {{2}}. Эти рёбра пересекаются в плоскости основания {{3}}, поэтому {{0}} — высота тетраэдра.',
+        [
+          line([b.vertex, apex]),
+          line([b.vertex, firstLegEnd]),
+          line([b.vertex, secondLegEnd]),
+          names.plain([b.vertex, firstLegEnd, secondLegEnd]),
+        ],
+      );
+      const volume = tr(
+        'Площадь прямоугольного треугольника в основании равна половине произведения катетов. Объём равен трети произведения этой площади на высоту.',
+      );
+      return fitNote(`${height} ${volume}`, height);
     }
     if (b.kind === 'volume.trirectangular' && rootInference?.binding.kind === 'distance.from-volume') {
       const [a, c, d] = b.ends;
@@ -3020,6 +3053,22 @@ function renderNodeRows(
         [names.plain([b.point, b.a, b.b]), line([b.point, b.a]), line([b.right, b.b]), line([b.a, b.b]), line([b.point, b.foot])],
       );
     if (b.kind === 'perpendicular.three' && !vEq(activeNaming.point(b.projection).position, activeNaming.point(b.foot).position)) {
+      // Reuse the separately stated projection and right angle when they are both in this paragraph.
+      const projectionHere = inference.premises.some(
+        ({ claim, evidence }) =>
+          claim.kind === 'foot-plane' &&
+          localInferences.get(evidence.app)?.binding.kind === 'projection.foot-plane' &&
+          !explainedProjection(evidence.app),
+      );
+      const rightAngleHere = inference.premises.some(
+        ({ claim, evidence }) => claim.kind === 'foot-line' && alreadyEstablishedFoot(localInferences.get(evidence.app), localInferences),
+      );
+      if (projectionHere && rightAngleHere)
+        return tr('{{0}} — проекция {{1}}. По теореме о трёх перпендикулярах {{1}} ⟂ {{2}}.', [
+          line([b.projection, b.foot]),
+          line([b.point, b.foot]),
+          line(b.line),
+        ]);
       const projection = inference.premises.find(({ claim, evidence }) => claim.kind === 'foot-plane' && explainedProjection(evidence.app));
       if (
         (projection && (rootInference?.binding.kind === 'distance.share-scale' || inference.owner === distanceTriangle?.right)) ||
@@ -3117,6 +3166,20 @@ function renderNodeRows(
       const radius = inference.arithmetic.namedIntermediates?.[0];
       if (radius?.role === 'base-inradius-squared') {
         const altitude = line([b.apex, b.midpoint]);
+        const goal = rootInference?.binding;
+        if (centre && radius.cycle.length === 6 && goal?.kind === 'distance.to-line' && goal.point === b.apex && goal.foot === b.midpoint)
+          return tr(
+            'Медиана {{0}} равнобедренной грани перпендикулярна {{1}}. Так как {{2}} перпендикулярна основанию, применяем теорему Пифагора в треугольнике {{3}}. Катет {{4}} = {{5}} — высота равностороннего треугольника {{6}}.',
+            [
+              altitude,
+              line(b.side),
+              line([b.apex, centre]),
+              names.plain([b.apex, centre, b.midpoint]),
+              line([centre, b.midpoint]),
+              radiusNames.get(radius.expression)!,
+              names.plain([b.side[0], centre, b.side[1]]),
+            ],
+          );
         const triangle = b.centre
           ? tr(
               'В равнобедренной грани медиана {{0}} перпендикулярна {{1}}. Высота {{2}} правильной пирамиды падает в центр основания, поэтому проекция {{0}} — радиус {{3}} = {{4}}. Находим {{0}} по теореме Пифагора.',
@@ -4256,7 +4319,7 @@ function renderNodeRows(
           : rotation;
       }
       const direct = shortChordRightTriangle(inference);
-      if (direct)
+      if (direct && distanceTriangle?.projectedRight?.owner !== inference.owner)
         return tr(
           'Шесть центральных треугольников правильного шестиугольника равносторонние, поэтому диаметр {{1}} равен удвоенной стороне {{0}}. Находим {{2}} по теореме Пифагора в прямоугольном треугольнике {{3}}.',
           [line(direct.side), line(direct.diameter), line(direct.chords[0]), names.plain(direct.right)],
@@ -4312,11 +4375,27 @@ function renderNodeRows(
     }
     if (b.kind === 'regular.side-altitude' && b.cycle.length === 6 && b.side.includes(b.foot)) {
       const other = b.side.find((point) => point !== b.foot);
-      if (other && (b.cycle.indexOf(b.vertex) - b.cycle.indexOf(other) + 6) % 6 === 3)
+      if (other && (b.cycle.indexOf(b.vertex) - b.cycle.indexOf(other) + 6) % 6 === 3) {
+        const measuresAltitude = inference.conclusions.some((ref) => byEvidence.get(evidenceKey(ref))?.claim.kind === 'length-sq');
+        if (!measuresAltitude) {
+          const at = b.cycle.indexOf(b.foot);
+          const next = b.cycle[(at + 1) % 6];
+          const middle = next === other ? b.cycle[(at + 5) % 6] : next;
+          return tr(
+            'Углы {{0}} и {{1}} правильного шестиугольника равны 120°. Треугольник {{1}} равнобедренный, поэтому ∠{{2}} = 30° и ∠{{3}} = 120° − 30° = 90°.',
+            [
+              names.plain([other, b.foot, middle]),
+              names.plain([b.foot, middle, b.vertex]),
+              names.plain([middle, b.foot, b.vertex]),
+              names.plain([b.vertex, b.foot, other]),
+            ],
+          );
+        }
         return tr(
           'В правильном шестиугольнике {{0}} диаметр {{1}} вдвое длиннее стороны {{4}}. Вписанный угол {{2}}, опирающийся на диаметр, прямой. Малая диагональ {{3}} равна √3·{{4}} по теореме Пифагора.',
           [names.plain(b.cycle), line([b.vertex, other]), names.plain([b.vertex, b.foot, other]), line([b.vertex, b.foot]), line(b.side)],
         );
+      }
     }
     return undefined;
   };
@@ -5993,15 +6072,14 @@ function renderNodeRows(
         continue;
       }
       if (ownerInference?.binding.kind === 'area.isosceles' && assertion.claim.kind === 'triangle-area-sq') {
-        const { vertex, triangle } = ownerInference.binding;
-        const [a, c] = triangle.filter((point) => point !== vertex);
+        const { triangle } = ownerInference.binding;
         const names = pointNames(activeNaming);
         const [base, leg] = ownerInference.premises.map(({ claim }) => claim);
         if (base?.kind !== 'length-sq' || leg?.kind !== 'length-sq') throw new UnsupportedDisplay('Missing isosceles area operands');
         const halfSquared = radMul(base.value, radFromRat(rat(1, 4)));
         const heightSquared = radSub(leg.value, halfSquared);
-        const baseName = names.line([a, c]);
-        const legName = names.line([vertex, a]);
+        const baseName = names.line(base.segment);
+        const legName = names.line(leg.segment);
         add(
           `h^2=${legName}^2-\\left(\\dfrac{${baseName}}{2}\\right)^2=${radToTex(leg.value)}-${valueInContextTex(halfSquared, 'subtrahend')}=${radToTex(heightSquared)}`,
         );
@@ -6616,7 +6694,7 @@ function renderNodeRows(
                 add(`${definition ?? degrees.symbol}=${names.angle(ray.claim.target)}=${degrees.value}`);
                 continue;
               }
-              if (definition && ray?.claim.kind === 'angle' && ray.claim.value.cosSign < 0 && source === 'angle.cosine') {
+              if (definition && ray?.claim.kind === 'angle' && ray.claim.value.cosSign < 0 && (source === 'angle.cosine' || source === 'angle.isosceles-apex')) {
                 const theta = names.angle(ray.claim.target);
                 const cosine = quantity(assertion, 'cosine');
                 add(`${definition}=180^\\circ-${theta}`);
@@ -7616,12 +7694,108 @@ function renderNodeRows(
   const medianSectionReading =
     rootInference?.medianSection &&
     pyramidMedianSectionParagraph(rootInference.medianSection, node.owners, node.introductions.map(({ point }) => point), pointNames(naming));
+  const centreSectionReading = (() => {
+    const frame = rootInference?.centreSection;
+    if (!frame) return;
+    const stage = frame.stages.findIndex((owners) => owners.length === node.owners.length && node.owners.every((owner) => owners.includes(owner)));
+    if (stage !== 0 && stage !== 2) return;
+    const names = pointNames(naming);
+    const point = (id: string) => names.plain([id]);
+    const height = names.plain([frame.apex, frame.centre]);
+    if (stage === 0) {
+      return {
+        title: tr('Центр и высота пирамиды'),
+        note: tr(
+          'В равностороннем треугольнике {{0}} точка {{1}} делит медиану в отношении 2 : 1 от вершины и потому является центром основания. Радиус {{2}} равен трети медианы. Высота {{3}} перпендикулярна основанию, её длина дана в условии.',
+          [names.plain(frame.cycle), point(frame.centre), names.plain([frame.centre, frame.midpoint]), height],
+        ),
+        lines: [...lines],
+      };
+    }
+    if (stage === 2) {
+      return {
+        title: tr('Перпендикуляр к боковой грани'),
+        note: tr(
+          '{{0}} перпендикулярна пересекающимся прямым {{1}} и {{2}}, а значит, и плоскости ({{3}}). Плоскости ({{3}}) и ({{4}}) перпендикулярны и пересекаются по {{5}}. Перпендикуляр {{6}} к их линии пересечения лежит в ({{3}}), значит, он перпендикулярен ({{4}}).',
+          [
+            names.plain(frame.side),
+            height,
+            names.plain([frame.centre, frame.midpoint]),
+            names.plain([frame.apex, frame.centre, frame.midpoint]),
+            names.plain([frame.apex, ...frame.side]),
+            names.plain([frame.apex, frame.midpoint]),
+            names.plain([frame.centre, frame.foot]),
+          ],
+        ),
+        lines: [...lines],
+      };
+    }
+  })();
   const cornerAltitudeParagraph = cornerCutAltitudeParagraph(node, rootInference, inferences, pointNames(naming));
+  const prismFaceDistance = (() => {
+    if (!rootInference || !node.owners.includes(rootInference.owner)) return;
+    const roles = equilateralPrismFaceDistance(rootInference, (id) => inferences.get(id));
+    if (!roles || !node.owners.includes(roles.altitudeOwner)) return;
+    const names = pointNames(naming);
+    return {
+      title: tr('расстояние от точки {{0}} до плоскости {{1}}', [names.plain([roles.point]), `(${names.plainPlane(roles.plane)})`]),
+      note: tr(
+        'В равностороннем треугольнике {{0}} медиана {{1}} перпендикулярна стороне {{2}}. Ребро {{3}} перпендикулярно основанию, поэтому {{3}} перпендикулярно {{1}}. Прямые {{2}} и {{3}} пересекаются в ({{4}}), поэтому {{1}} перпендикулярна этой плоскости. По теореме Пифагора находим длину {{1}} — искомое расстояние.',
+        [names.plain(roles.cycle), names.plain(roles.distance), names.plain(roles.side), names.plain(roles.lateral), names.plainPlane(roles.plane)],
+      ),
+      lines: [...lines],
+    };
+  })();
+  const oppositeEdgeAngle = (() => {
+    const roles = oppositeEquilateralEdgeAngle(rootInference, (id) => inferences.get(id));
+    if (!roles || !node.owners.includes(roles.angleId) || node.owners.includes(rootInference!.owner)) return;
+    const names = pointNames(naming);
+    return {
+      title: tr('угол между прямыми {{0}} и {{1}}', [names.plain(roles.line), names.plain(roles.normal)]),
+      note: tr(
+        'В равносторонних треугольниках {{0}} и {{1}} медианы {{2}} и {{3}} перпендикулярны {{4}}. Эти медианы пересекаются в плоскости ({{5}}), поэтому {{4}} перпендикулярна этой плоскости и лежащей в ней прямой {{6}}.',
+        [
+          ...roles.cycles.map((cycle) => names.plain(cycle)),
+          names.plain(roles.first),
+          names.plain(roles.second),
+          names.plain(roles.normal),
+          names.plainPlane(roles.plane),
+          names.plain(roles.line),
+        ],
+      ),
+      lines: [...lines],
+    };
+  })();
+  const oppositeEdgeHeight = (() => {
+    if (!rootInference) return;
+    const roles = oppositeEquilateralEdgeHeight(rootInference, (id) => inferences.get(id));
+    if (!roles || !node.owners.includes(roles.centreId) || !node.owners.includes(roles.heightId)) return;
+    const names = pointNames(naming);
+    const height = names.plain([roles.apex, roles.foot]);
+    return {
+      title: tr('длина {{0}}', [height]),
+      note: tr(
+        'Центр {{0}} равностороннего треугольника {{1}} делит медиану {{2}} в отношении 2 : 1 от вершины. В треугольнике {{3}} по теореме Стюарта находим длину {{4}}.',
+        [
+          names.plain([roles.foot]),
+          names.plain(roles.base),
+          names.plain(roles.median),
+          names.plain([roles.apex, ...roles.median]),
+          height,
+        ],
+      ),
+      lines: [...lines],
+    };
+  })();
   const paragraphReading =
+    prismFaceDistance ??
+    oppositeEdgeAngle ??
+    oppositeEdgeHeight ??
     boxNormalReading ??
     volumeReading ??
     octahedralReading ??
     medianSectionReading ??
+    centreSectionReading ??
     cornerAltitudeParagraph ??
     oddParallelSection ??
     midlineRatio ??

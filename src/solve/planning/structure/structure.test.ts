@@ -307,6 +307,66 @@ describe('structural index', () => {
 
 /** Brute force over all pairs with exact arithmetic only: the floating-point screens must lose nothing. */
 describe('structural index against exact brute force', () => {
+  it('decides near-endpoint incidence exactly in either line order', () => {
+    for (const size of ['1', '1/7', 'sqrt(2)'])
+      for (const n of ['99999999', '99999999999', '999999999999', '9999999999999999', '999999999999999999']) {
+        let scene = templateScene('cube', { a: size });
+        scene = addPoint(scene, { name: 'M', role: 'aux', def: { kind: 'ratio', a: 'B', b: 'D', m: '1', n } }).scene;
+        scene = addPoint(scene, { name: 'N', role: 'aux', def: { kind: 'ratio', a: 'B', b: 'A', m: '1', n } }).scene;
+        const index = structuralIndex(createFigureSnapshot(scene, ['M', 'N'], {}, {})!);
+        const on = (a: string, b: string) =>
+          index.all.filter((point) => {
+            const start = index.position(a)!;
+            return vParallel(vSub(index.position(b)!, start), vSub(index.position(point)!, start));
+          });
+        for (const [a, b] of [
+          ['B', 'C'],
+          ['B', 'D'],
+        ] as const) {
+          const expected = on(a, b);
+          expect(index.onLine([a, b]), `${size}, ${n}, ${a}${b}`).toEqual(expected);
+          expect(index.onLine([b, a]), `${size}, ${n}, ${b}${a}`).toEqual(expected);
+        }
+        expect(index.onLine(['B', 'D'])).toContain('M');
+        expect(index.onLine(['B', 'C'])).not.toContain('N');
+      }
+  });
+
+  it('keeps incidence and parallelism when the named direction is smaller than its approximation error', () => {
+    let scene = templateScene('box', { a: '1', b: '2', c: '1' });
+    scene = addPoint(scene, { name: 'M', role: 'aux', def: { kind: 'ratio', a: 'A', b: 'C', m: '7', n: '9999999999999999993' } }).scene;
+    scene = addPoint(scene, { name: 'P', role: 'aux', def: { kind: 'ratio', a: 'A', b: 'C', m: '13', n: '9999999999999999987' } }).scene;
+    scene = addPoint(scene, { name: 'K', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'P' } }).scene;
+    scene = addPoint(scene, { name: 'N', role: 'aux', def: { kind: 'ratio', a: 'A', b: 'P', m: '3', n: '1' } }).scene;
+    const index = structuralIndex(createFigureSnapshot(scene, ['M', 'P', 'K', 'N'], {}, {})!);
+    const origin = index.position('A')!,
+      diagonal = vSub(index.position('C')!, origin);
+    const members = index.all.filter((point) => vParallel(diagonal, vSub(index.position(point)!, origin)));
+    expect(members).toEqual(expect.arrayContaining(['C', 'K', 'M', 'N', 'P']));
+    for (const end of ['C', 'M', 'P']) {
+      expect(index.onLine(['A', end])).toEqual(members);
+      expect(index.onLine([end, 'A'])).toEqual(members);
+    }
+    expect(index.parallels(['A', 'M'])).toContainEqual(line('A1', 'C1'));
+  });
+
+  it('keeps a right angle when rounding changes a very short ray direction', () => {
+    let scene = templateScene('box', { a: '1', b: '2', c: '1' });
+    for (const [name, x, y] of [
+      ['P', '85', '180'],
+      ['Q', '155', '320'],
+      ['R', '285', '80'],
+    ]) {
+      scene = addPoint(scene, { name, role: 'aux', def: { kind: 'coords', x: `${x}/10^20`, y: `${y}/10^20`, z: '0' } }).scene;
+    }
+    const index = structuralIndex(createFigureSnapshot(scene, ['P', 'Q', 'R'], {}, {})!);
+    const p = index.position('P')!,
+      pq = vSub(index.position('Q')!, p),
+      pr = vSub(index.position('R')!, p);
+    expect(radIsZero(vDot(pq, pr))).toBe(true);
+    expect(index.rightAngles('P')).toContainEqual([line('P', 'Q'), line('P', 'R')]);
+  });
+
   for (const c of [...CORE, ...GENERAL]) {
     it(`${c[0]}: lines, planes and perpendiculars agree`, () => {
       const index = structuralIndex(base(c)),

@@ -19,7 +19,7 @@ import { angleLinePlaneDistance } from '../rules/angleProjection';
 import { sourceAdmit } from '../rules/pilotSources';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { checkedConstructorProgram, constructorSnapshot } from './constructorComposition.testSupport';
-import { compatibleFragmentSnapshot, createCheckedFragmentScope } from './checkedFragments';
+import { compatibleFragmentSnapshot, createCheckedFragmentScope } from './checkedFragments.testSupport';
 import { auxiliaryDefinitionMatches, auxiliaryId, canonicalLine, factKey, freezeSnapshot, stableKey } from './identity';
 import { PILOT_PROOF_CONTEXT as context } from './policy';
 import { replay, searchLimits } from './replay';

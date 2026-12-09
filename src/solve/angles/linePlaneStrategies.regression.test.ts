@@ -13,6 +13,7 @@ import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
 import { holds } from '../claim/truth';
 import type { AngleTarget, Claim, LineRef, ProofContext, ProofSnapshot, Triple } from '../claim/types';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
+import { solve } from '../solvers';
 import { ANGLE_RULES } from './registry';
 import { angleMethodPolicy } from './methodPolicy';
 import type { AngleQuestion } from './types';
@@ -84,6 +85,21 @@ function prove(task: LinePlaneSource, argument: 'geometry' | 'volume') {
   return { found, snapshot, root };
 }
 describe('ordinary original-source line-plane mathematics', () => {
+  it.each([
+    { plane: ['A', 'C', 'S'], cosineSquared: '31/40' },
+    { plane: ['B', 'E', 'S'], cosineSquared: '1/4' },
+  ])('preserves the proof of the base diagonal angle with $plane in a hexagonal pyramid', ({ plane, cosineSquared }) => {
+    const scene = templateScene('pyramid', { n: '6', a: '2', h: '3', origin: 'center' });
+    const request = assembleSolveInput({ scene, taskKind: 'angle-line-plane', slots: { line: ['A', 'D'], plane } });
+    const outcome = solve('angle-line-plane', { ...request, method: 'synthetic' });
+    if (!outcome.ok) throw Error(outcome.error);
+    if (outcome.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked proof');
+    const { proof } = outcome.diagnostics;
+    const conclusion = proof.applications.find(({ id }) => id === proof.root.app)?.outputs[proof.root.output];
+    if (conclusion?.kind !== 'angle') throw Error('Expected an exact angle');
+    expect(conclusion.value.cosSquared).toEqual(parseExact(cosineSquared));
+  });
+
   it.each([
     { share: null, a: '3', b: '4', c: '12', cosine: '25/169' },
     { share: '2/5', a: '3', b: '4', c: '12', cosine: '25/169' },

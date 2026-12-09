@@ -3,7 +3,7 @@ import { freezeSnapshot, planeId, stableKey } from '../../claim/identity';
 import { definitionDeclarations, definitionParents, definitionWitnesses, relativeDefinitionEligible } from '../../definitions/declarations';
 import { figureVertices } from '../../claim/sectionTruth';
 import type { ProofSnapshot, RuleBinding } from '../../claim/types';
-import { figureCapabilities } from '../../rules/figureCapabilities';
+import { figureCapabilities, hasGeneralBase } from '../../rules/figureCapabilities';
 import { sourceDeclarationPlanes } from '../../rules/definitionBoxPrism';
 import { figureStructure } from './figureStructure';
 import type { MetricGoalCapability } from './metricGoalCapabilities';
@@ -34,7 +34,7 @@ export function sourceDeclarationBindings(
       foot: figure.vertical.foot.point,
       base: figure.basePlane,
     });
-  if ((figure.kind === 'general-prism' || figure.kind === 'general-pyramid') && figure.base.kind === 'parallelogram')
+  if (hasGeneralBase(figure) && figure.base.kind === 'parallelogram')
     declarations.push({ kind: 'definition.general-base', source: 'figure' });
   for (const ring of figureStructure(figure).rings)
     if (ring.stated)

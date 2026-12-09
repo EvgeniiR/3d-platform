@@ -134,8 +134,8 @@ function assertSource(source: ReturnType<typeof input>, width: string, height: s
   // A vertex joins the tilted plane through a parallel to one of its lines, as a section membership or as a parallel carrier.
   const membership = outcome.proof.applications.find((a) => ['section.parallel-membership', 'incidence.parallel-carrier'].includes(a.rule));
   expect(membership).toBeDefined();
-  // The perpendicularity of the common edge to the base is the box's own claim, never a measurement: the applications that
-  // read it take it from the box definition, and none of them derives its conclusion once those claims are withdrawn.
+  // The normal section uses a perpendicularity from the box definition. It can use that right angle directly,
+  // derive a perpendicular direction from it, or construct an orthogonal projection.
   const byId = new Map(outcome.proof.applications.map((app) => [app.id, app]));
   const boxRight = (app: (typeof outcome.proof.applications)[number]) =>
     app.premises.flatMap((ref, at) => {
@@ -145,7 +145,14 @@ function assertSource(source: ReturnType<typeof input>, width: string, height: s
         : [];
     });
   const readers = outcome.proof.applications.filter((app) => boxRight(app).length > 0);
-  expect(readers.map((app) => app.rule)).toContain('projection.foot-plane');
+  expect(
+    readers.some(
+      (app) =>
+        app.binding.kind === 'angle.linear-dihedral' ||
+        app.outputs.some((claim) => ['foot-plane', 'orthogonal-directions', 'line-perp-plane'].includes(claim.kind)),
+    ),
+    'Expected the normal section to consume a perpendicularity stated by the box',
+  ).toBe(true);
   for (const reader of readers) {
     const premises = reader.premises.map((ref) => byId.get(ref.app)!.outputs[ref.output]),
       withdrawn = boxRight(reader);

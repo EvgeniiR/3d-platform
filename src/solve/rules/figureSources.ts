@@ -1,13 +1,16 @@
 import { validPlaneRecord } from '../claim/planes';
 import { classifyCrossing } from './authoredCrossings';
 /** Semantic figure admission: coordinates reject stale declarations, never create givens. */
+import { cosDeg } from '../../math/parse';
 import { radDiv, radEq, radFromInt, radMul, radSign, type Rad } from '../../math/rad';
+import { rat } from '../../math/rational';
 import { vEq, type V3 } from '../../math/vec3';
 import { definitionRefs } from '../../model/definitions';
 import { resolveScene } from '../../model/resolveScene';
 import { figureFollowsTemplate } from '../../model/sceneTemplate';
 import { templateNativeSlots } from '../../model/templateNativeSlots';
 import { getTemplate, templateBuildContext, resolveTemplateDimensions } from '../../model/templates';
+import { BASE_ANGLES } from '../../model/templatesGeneral';
 import type { Scene } from '../../model/types';
 import { auxiliaryId, compare, freezeSnapshot, immutable, isImmutableData, planeId, stableKey } from '../claim/identity';
 import { figureFaces, figureVertices, tetrahedronEdges } from '../claim/sectionTruth';
@@ -30,6 +33,16 @@ import type {
 import { line, planeNormal, position } from './pilotIncidence';
 import { authoredRelativeDefinition, definitionPlanes } from '../definitions/declarations';
 import { sourceAdmissionSnapshot } from '../claim/snapshotReadFootprint';
+import { hasGeneralBase } from './figureCapabilities';
+
+type FigureScope = NonNullable<ProofSnapshot['admission']>['scope'];
+
+const BASE_ANGLE_VALUES = new Map(
+  BASE_ANGLES.map((angle) => {
+    const cosine = cosDeg(rat(BigInt(angle)));
+    return [angle, { cosSquared: radMul(cosine, cosine), cosSign: radSign(cosine) }];
+  }),
+);
 
 const GENERAL_TEMPLATES = [
   'parallelogram-pyramid',
@@ -51,10 +64,15 @@ function generalBasePlane(base: readonly string[], planes: Readonly<Record<strin
 }
 
 /** Active authored modes select source givens before rebuilt geometry is inspected. */
-export function checkedFigureSource(input: Scene, planes: Readonly<Record<string, PlaneRecord>> = {}): FigureSource | null {
+export function checkedFigureSource(
+  input: Scene,
+  planes: Readonly<Record<string, PlaneRecord>> = {},
+  scope?: FigureScope,
+): FigureSource | null {
   const scene = structuredClone(input);
   const id = scene.template?.id;
-  if (scene.template?.params.volumeUnknown && scene.template.params.volumeUnknown !== 'none') return null;
+  const volumeUnknown = scene.template?.params.volumeUnknown;
+  if (volumeUnknown && volumeUnknown !== 'none' && (scope !== 'parallelogram-base' || volumeUnknown !== 'h')) return null;
   if (
     !id ||
     !['cube', 'box', 'prism', 'pyramid', 'tetrahedron', 'octahedron', ...GENERAL_TEMPLATES].includes(id) ||
@@ -67,18 +85,23 @@ export function checkedFigureSource(input: Scene, planes: Readonly<Record<string
     const sixEdges = id === 'general-tetrahedron' && context.choice('baseMode') === 'six-edges';
     let generalMode: 'sas' | 'sss' | undefined;
     let generalAngle: '60' | '90' | undefined;
+    if (scope !== undefined && (scope !== 'parallelogram-base' || (id !== 'parallelepiped' && id !== 'parallelogram-pyramid'))) return null;
     if (!sixEdges && GENERAL_TEMPLATES.some((candidate) => candidate === id)) {
       // Mode selection uses authored parameters before any resolved dimensions.
-      const mode = context.choice('baseMode');
+      // With inverse height the template always uses its default SAS base; both base sides and the angle are still stated.
+      const mode = volumeUnknown === 'h' ? 'sas' : context.choice('baseMode');
       if (
         mode !== 'sas' &&
         !(mode === 'sss' && (id === 'general-prism' || id === 'general-triangular-pyramid' || id === 'general-tetrahedron'))
       )
         return null;
-      if (context.choice('verticalMode') !== 'height') return null;
       generalMode = mode;
-      if (id === 'parallelogram-pyramid' ? !['center', 'A'].includes(context.choice('foot')) : context.choice('foot') !== 'A') return null;
-      if (mode === 'sas') {
+      if (scope === undefined) {
+        if (context.choice('verticalMode') !== 'height') return null;
+        if (id === 'parallelogram-pyramid' ? !['center', 'A'].includes(context.choice('foot')) : context.choice('foot') !== 'A')
+          return null;
+      }
+      if (scope === undefined && mode === 'sas') {
         const angle = context.choice('angle');
         if (angle !== '60' && angle !== '90') return null;
         generalAngle = angle;
@@ -95,10 +118,11 @@ export function checkedFigureSource(input: Scene, planes: Readonly<Record<string
     )
       return null;
     const slots = templateNativeSlots(template, scene);
-    if (!slots?.complete || !figureFollowsTemplate(scene)) return null;
+    if (!slots || (scope === undefined && (!slots.complete || !figureFollowsTemplate(scene)))) return null;
+    const checkedSlots = scope === 'parallelogram-base' ? slots.points.slice(0, 4) : slots.points;
     const resolved = resolveScene(scene);
     if (
-      slots.points.some(
+      checkedSlots.some(
         (point, at) =>
           !point ||
           point.def.kind !== 'coords' ||
@@ -107,12 +131,25 @@ export function checkedFigureSource(input: Scene, planes: Readonly<Record<string
       )
     )
       return null;
-    const ids = slots.points.map((point) => point!.id);
+    const ids = checkedSlots.map((point) => point!.id);
     const positive = (key: string): Rad => {
       const value = context.value(key);
       if (radSign(value) <= 0) throw new Error('A stated length must be positive');
       return value;
     };
+    if (scope === 'parallelogram-base') {
+      const angle = context.choice('angle');
+      const givenAngle = BASE_ANGLES.find((option) => option === angle);
+      if (ids.length !== 4 || !givenAngle) return null;
+      const cycle = ids as unknown as Square;
+      const basePlane = generalBasePlane(cycle, planes);
+      if (!basePlane) return null;
+      return immutable({
+        kind: 'parallelogram-base',
+        base: { kind: 'parallelogram', cycle, given: { mode: 'sas', a: positive('a'), b: positive('b'), angle: givenAngle } },
+        basePlane,
+      });
+    }
     let source: FigureSource;
     if (sixEdges) {
       if (ids.length !== 4) return null;
@@ -284,6 +321,16 @@ export function selectedDefinitionClosure(scene: Scene, selected: readonly strin
   return selected.every(visit) ? done : null;
 }
 
+/** Base-only authority admits derived objects whose complete authored ancestry stays in that base. */
+export function sourceClosureEligible(scene: Scene, closure: ReadonlySet<string>, figure: FigureSource): boolean {
+  if (figure.kind !== 'parallelogram-base') return true;
+  const points = sceneSourceIndex(scene).points;
+  return [...closure].every((point) => {
+    const definition = points.get(point)?.def;
+    return figure.base.cycle.includes(point) || (definition !== undefined && definition.kind !== 'coords');
+  });
+}
+
 export function authoredDivision(scene: Scene, selected: ReadonlySet<string>, point: string): { a: string; b: string; t: Rad } | null {
   if (!selected.has(point)) return null;
   const authored = sceneSourceIndex(scene).points.get(point)?.def;
@@ -424,7 +471,7 @@ function sourceTable(scene: Scene, selected: ReadonlySet<string>, figure: Figure
   };
   if (figure.kind === 'six-edge-tetrahedron') {
     tetrahedronEdges(figure.vertices).forEach(([a, b], at) => edge(a, b, figure.edges[at], 'stated-tetrahedron-edge'));
-  } else if (figure.kind === 'general-prism' || figure.kind === 'general-pyramid') {
+  } else if (hasGeneralBase(figure)) {
     const { cycle, given } = figure.base;
     const [at, first] = cycle;
     const second = figure.base.kind === 'triangle' ? figure.base.cycle[2] : figure.base.cycle[3];
@@ -438,10 +485,7 @@ function sourceTable(scene: Scene, selected: ReadonlySet<string>, figure: Figure
         claim: {
           kind: 'angle',
           target,
-          value:
-            given.angle === '60'
-              ? { cosSquared: radDiv(radFromInt(1), radFromInt(4))!, cosSign: 1 }
-              : { cosSquared: radFromInt(0), cosSign: 0 },
+          value: BASE_ANGLE_VALUES.get(given.angle)!,
         },
         origin: { kind: 'template', clause: 'stated-base-angle' },
       };
@@ -571,15 +615,15 @@ function checkAdmission(snapshot: ProofSnapshot): CheckedAdmission | null {
     figure = snapshot.figure;
   if (!original || !figure) return null;
   const common = sceneAdmission(original),
-    planesKey = stableKey(snapshot.planes);
+    planesKey = original.scope ? stableKey([original.scope, snapshot.planes]) : stableKey(snapshot.planes);
   if (!common.rebuiltKeys.has(planesKey)) {
-    const rebuilt = checkedFigureSource(original.scene, snapshot.planes);
+    const rebuilt = checkedFigureSource(original.scene, snapshot.planes, original.scope);
     common.rebuiltKeys.set(planesKey, rebuilt ? stableKey(rebuilt) : null);
   }
   const figureKey = stableKey(figure);
   if (common.rebuiltKeys.get(planesKey) !== figureKey) return null;
   const closure = common.closure;
-  if (!closure) return null;
+  if (!closure || !sourceClosureEligible(original.scene, closure, figure)) return null;
   const native = new Set(figureVertices(figure)),
     allowed = new Set([...native, ...closure]);
   const resolved = resolvedSourceScene(original.scene);
@@ -625,7 +669,7 @@ function checkAdmission(snapshot: ProofSnapshot): CheckedAdmission | null {
     if (!validPlaneRecord(record) || !planeNormal(snapshot, plane)) return null;
   }
   if (figure.kind === 'regular-pyramid' && !snapshot.planes[figure.basePlane]) return null;
-  if (figure.kind === 'general-prism' || figure.kind === 'general-pyramid') {
+  if (hasGeneralBase(figure)) {
     const base = snapshot.planes[figure.basePlane];
     if (!base || !('triple' in base) || !base.triple.every((point) => figure.base.cycle.includes(point))) return null;
   }
@@ -661,14 +705,15 @@ export function createFigureSnapshot(
   requestedPlanes: Readonly<Record<string, PlaneRecord>>,
   auxiliaries: Readonly<Record<string, PointRecord>>,
   lifecycle?: 'definition-arena-v1',
+  scope?: FigureScope,
 ): ProofSnapshot | null {
-  const figure = checkedFigureSource(scene, requestedPlanes),
+  const figure = checkedFigureSource(scene, requestedPlanes, scope),
     closure = selectedDefinitionClosure(scene, selected);
-  if (!figure || !closure) return null;
+  if (!figure || !closure || !sourceClosureEligible(scene, closure, figure)) return null;
   const planes: Record<string, PlaneRecord> = { ...requestedPlanes };
   if (figure.kind === 'regular-pyramid' && !planes[figure.basePlane])
     planes[figure.basePlane] = { triple: figure.base.slice(0, 3) as unknown as Triple };
-  if ((figure.kind === 'general-prism' || figure.kind === 'general-pyramid') && !planes[figure.basePlane]) {
+  if (hasGeneralBase(figure) && !planes[figure.basePlane]) {
     const [a, b, c] = figure.base.cycle;
     planes[figure.basePlane] = { triple: [a, b, c] };
   }
@@ -715,7 +760,7 @@ export function createFigureSnapshot(
     sources: sourceTable(scene, closure, figure),
     figure,
     reservedNames: scene.points.map((point) => point.name),
-    admission: { scene, selected, ...(lifecycle ? { lifecycle, initialSelected: selected } : {}) },
+    admission: { scene, selected, ...(lifecycle ? { lifecycle, initialSelected: selected } : {}), ...(scope ? { scope } : {}) },
   });
   return admission(snapshot) ? snapshot : null;
 }
