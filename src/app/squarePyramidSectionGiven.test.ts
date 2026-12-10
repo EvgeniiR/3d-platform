@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SYMBOL_SCALE, unitScale } from '../math/dimension';
 import { sceneFromTemplate } from '../model/sceneTemplate';
 import { SECTION_AREA_KEY, SECTION_AREA_MODE } from '../model/squarePyramidSectionGiven';
-import { statementText } from '../tasks/statement';
+import { statementReferences, statementText } from '../tasks/statement';
 import { DOCUMENT_FORMAT, DOCUMENT_VERSION } from './document';
 import { canonicalDocument, parseDocument } from './persist';
 import { createInitialState, reducer, toDocumentState } from './store';
@@ -49,12 +49,13 @@ describe('authored perpendicular section area', () => {
     state = reducer(state, { type: 'rename-point', id: 'S', name: 'P' });
     state = reducer(state, { type: 'rename-point', id: 'C', name: 'X' });
     const centimeters = statementText(reducer(state, { type: 'set-scale', scale: unitScale('cm') }));
-    expect(centimeters).toMatch(/сторона основания = 1\sсм/);
-    expect(centimeters).toMatch(/площадь сечения .* ребру PX = .*\sсм²/);
+    expect(centimeters).toMatch(/Сторона основания равна 1\sсм/);
+    expect(centimeters).toMatch(/Площадь сечения плоскостью, проходящей через центр основания и перпендикулярной ребру PX, равна .*\sсм²/);
+    expect(statementReferences(state.statement)).toContainEqual({ kind: 'parameter', key: SECTION_AREA_KEY });
     expect(centimeters).not.toMatch(/высота|8\s*:\s*1/i);
     const symbolic = statementText(reducer(state, { type: 'set-scale', scale: SYMBOL_SCALE }));
-    expect(symbolic).toMatch(/сторона основания = a/);
-    expect(symbolic).toMatch(/площадь сечения .* ребру PX = .*a²/);
+    expect(symbolic).toMatch(/Сторона основания равна a/);
+    expect(symbolic).toMatch(/Площадь сечения .* ребру PX, равна .*a²/);
   });
 
   it('seeds the mode from the current figure, retains the last valid drawing on refusal and undoes leaving the mode', () => {

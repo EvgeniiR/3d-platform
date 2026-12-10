@@ -68,20 +68,23 @@ function tokenClassName(part: Extract<StatementPart, { kind: 'reference' }>, act
 /** The title and the spoken name of a token — one sentence, built once for both views. */
 function tokenDescription(part: Extract<StatementPart, { kind: 'reference' }>): { title: string; aria: string } {
   const accent = part.accent ? ` (${ACCENT_WORD[part.accent]})` : '';
+  const name = part.reference.kind === 'parameter' && !part.reference.clause && part.valid ? part.label : part.text;
   return {
     title: `${part.label}${accent}`,
-    aria: tr('Объект условия, {{0}}: {{1}}{{2}}', [REFERENCE_TYPE_LABEL[part.type], part.text, part.broken ? tr(' — недоступен') : accent]),
+    aria: tr('Объект условия, {{0}}: {{1}}{{2}}', [REFERENCE_TYPE_LABEL[part.type], name, part.broken ? tr(' — недоступен') : accent]),
   };
 }
 
 function ReferenceToken({
   part,
+  ending,
   activePointId,
   onFocus,
   onEdit,
   onRemove,
 }: {
   part: Extract<StatementPart, { kind: 'reference' }>;
+  ending: string;
   activePointId: string | null;
   onFocus: (reference: StatementReference | null) => void;
   onEdit?: () => void;
@@ -115,7 +118,8 @@ function ReferenceToken({
           onEdit?.();
         }}
       >
-        {part.text}
+        <span className="statement-token__label">{part.text}</span>
+        {ending && <span className="statement-reference-ending">{ending}</span>}
       </button>
       {onRemove ? (
         <button
@@ -156,10 +160,7 @@ export function StatementView({
         part.kind === 'text' ? (
           <Fragment key={part.id}>{part.text}</Fragment>
         ) : (
-          <span key={part.id} className={ending ? 'statement-reference-ending' : undefined}>
-            <ReferenceToken part={part} activePointId={activePointId} onFocus={onFocus} />
-            {ending}
-          </span>
+          <ReferenceToken key={part.id} part={part} ending={ending} activePointId={activePointId} onFocus={onFocus} />
         ),
       )}
     </p>
@@ -180,14 +181,19 @@ function editorHtml(parts: readonly StatementPart[], removeLabelOf: (part: State
       }
       const classes = tokenClassName(part, false);
       const { title, aria } = tokenDescription(part);
-      const token =
+      const text = escapeHtml(part.text);
+      const label = editing
+        ? text
+        : `<span class="statement-token__label">${text}</span>` +
+          (ending ? `<span class="statement-reference-ending">${escapeHtml(ending)}</span>` : '');
+      return (
         `<span class="${classes}" contenteditable="false" data-reference-id="${escapeHtml(part.id)}">` +
-        `<button type="button" class="statement-token__value" data-token-edit="${escapeHtml(part.id)}" title="${escapeHtml(title)}" aria-label="${escapeHtml(aria)}">${escapeHtml(part.text)}</button>` +
+        `<button type="button" class="statement-token__value" data-token-edit="${escapeHtml(part.id)}" title="${escapeHtml(title)}" aria-label="${escapeHtml(aria)}">${label}</button>` +
         (editing
           ? `<button type="button" class="statement-token__remove" data-token-remove="${escapeHtml(part.id)}" aria-label="${escapeHtml(removeLabelOf(part))}">×</button>`
           : '') +
-        '</span>';
-      return ending ? `<span class="statement-reference-ending">${token}${escapeHtml(ending)}</span>` : token;
+        '</span>'
+      );
     })
     .join('');
 }

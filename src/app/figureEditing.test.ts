@@ -201,7 +201,7 @@ describe('the linked statement and the figure cannot silently disagree', () => {
 
   it('a moved vertex makes the size the statement names unavailable, and the template brings it back', () => {
     const start = createInitialState();
-    const fullGiven = { valid: true, text: 'длина ребра = 4', reference: { kind: 'parameter', key: 'a', clause: true } };
+    const fullGiven = { valid: true, text: '4', reference: { kind: 'parameter', key: 'a' } };
     expect(parameterReference(start)).toMatchObject(fullGiven);
 
     const moved = typed(start, coordinate('A1', 'x', '2'), coordinate('A1', 'y', '2'), coordinate('A1', 'z', '2'));

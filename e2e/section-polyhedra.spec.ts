@@ -5,7 +5,7 @@ import {
   openObjectCatalog,
   openTaskFields,
   openTaskField,
-  taskFieldToken,
+  taskFieldLabel,
   openWalkthrough,
   waitForScene,
   waitForStoredWork,
@@ -84,9 +84,14 @@ test('a transverse section constructs both solid parts together and exposes thei
   const denominator = await openTaskField(page, 'Тело в знаменателе');
   await denominator.getByRole('combobox').selectOption({ label: names[1] });
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Тело в числителе')).toHaveText(names[0]);
+  const firstDesignation = names[0].trim().split(' ').at(-1)!;
+  await expect(taskFieldLabel(page, 'Тело в числителе')).toHaveText(new RegExp(` ${firstDesignation}$`));
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Тело в знаменателе')).toHaveText(names[1]);
+  const secondDesignation = names[1].trim().split(' ').at(-1)!;
+  await expect(taskFieldLabel(page, 'Тело в знаменателе')).toHaveText(new RegExp(` ${secondDesignation}$`));
+  await expect(page.locator('.task-statement .statement-editor__surface')).toContainText(
+    new RegExp(`Найдите отношение объёма [^.]+${firstDesignation} к объёму [^.]+${secondDesignation}[.]`),
+  );
   await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
   await expect(page.locator('.answer__value annotation')).toHaveText(/=1$/);

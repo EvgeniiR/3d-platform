@@ -8,7 +8,7 @@ import type { SlotValue, SolutionMethod, TaskKind } from '../solve/types';
 import type { StoredSolutionProgress } from './solutionProgressTypes';
 
 export const DOCUMENT_FORMAT = 'stereometry-document' as const;
-export const DOCUMENT_VERSION = 43 as const;
+export const DOCUMENT_VERSION = 44 as const;
 
 /**
  * What the central column shows. How many panels is a separate question, `withFigure`.
@@ -64,11 +64,23 @@ export function storedStatement(statement: StatementState): StoredStatementState
   return !statement.edited && generator ? { mode: 'generated', generator } : authored;
 }
 
+export const STATEMENT_POINT_WORDINGS = ['coordinates', 'name', 'round-measure', 'offset-length'] as const;
+export const STATEMENT_FIELD_WORDINGS = [
+  'plane-subject',
+  'plane-object',
+  'plane-instrumental',
+  'plane-dative',
+  'dihedral-side',
+  'solid-name',
+] as const;
+export type StatementPointWording = (typeof STATEMENT_POINT_WORDINGS)[number];
+export type StatementFieldWording = (typeof STATEMENT_FIELD_WORDINGS)[number];
+
 export type StatementReference =
   /** Includes the current mathematical figure kind, rather than its name alone. */
   | { kind: 'figure'; definition?: true }
   /** Includes the point's current relative construction, rather than its name alone. */
-  | { kind: 'point'; pointId: string; definition?: true }
+  | { kind: 'point'; pointId: string; definition?: true; wording?: StatementPointWording }
   | { kind: 'line'; a: string; b: string }
   | { kind: 'face'; refs: string[] }
   /** A round body of the scene: a cylinder, a cone or a sphere. */
@@ -81,7 +93,8 @@ export type StatementReference =
    * without it remains a value-only insertion after the teacher's own words.
    */
   | { kind: 'parameter'; key: string; clause?: true }
-  | { kind: 'taskField'; key: string };
+  /** Wording changes the grammatical role of the live value in prose. The field itself keeps its usual label. */
+  | { kind: 'taskField'; key: string; wording?: StatementFieldWording };
 
 export type StatementNode = { id: string; kind: 'text'; text: string } | { id: string; kind: 'reference'; reference: StatementReference };
 

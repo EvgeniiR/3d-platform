@@ -26,6 +26,7 @@ import {
   openPointForm,
   openTaskFields,
   openStatementEditor,
+  taskFieldLabel,
   taskFieldToken,
   openTaskField,
   fillTaskField,
@@ -677,7 +678,7 @@ test('the statement is assembled with the right button at the drawing', async ({
   await rightClick('A');
   await menu.getByRole('menuitem', { name: 'В условие: Вторая прямая (1/2)' }).click();
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Вторая прямая')).toHaveText('CA');
+  await expect(taskFieldLabel(page, 'Вторая прямая')).toHaveText('CA');
 
   await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
@@ -844,7 +845,7 @@ test('Ctrl and Cmd clicks select two lines and create the natural task directly'
   await openTaskFields(page);
   await expect(taskFieldToken(page, 'Первая прямая')).toHaveText('AB');
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Вторая прямая')).toHaveText('BB₁');
+  await expect(taskFieldLabel(page, 'Вторая прямая')).toHaveText('BB₁');
 
   // Both semantic selections travel to another drawing, not just the primary one.
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();

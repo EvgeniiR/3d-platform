@@ -10,7 +10,7 @@ import {
   libraryButton,
   openObjectCatalog,
   openTaskFields,
-  taskFieldToken,
+  taskFieldLabel,
   openWalkthrough,
   waitForScene,
 } from './helpers';
@@ -51,9 +51,9 @@ async function askTwoLines(page: Page, first: readonly [string, string], second:
     else await expect(page.locator('.capture-bar')).toHaveCount(0);
   }
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Первая прямая')).toHaveText(first.join(''));
+  await expect(taskFieldLabel(page, 'Первая прямая')).toHaveText(first.join(''));
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Вторая прямая')).toHaveText(second.map((name) => name.replace('1', '₁')).join(''));
+  await expect(taskFieldLabel(page, 'Вторая прямая')).toHaveText(second.map((name) => name.replace('1', '₁')).join(''));
 }
 
 test('parallel sections through two lines: the answer names both, the press builds them in one step', async ({ page }) => {
@@ -109,7 +109,7 @@ test('a section as a task: the answer is the polygon built, and the press puts i
   await expect(page.locator('.capture-bar')).toBeVisible();
   for (const name of ['B', 'D', 'A1']) await clickScene(page, spots[name]);
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Секущая плоскость')).toHaveText('BDA₁');
+  await expect(taskFieldLabel(page, 'Секущая плоскость')).toHaveText('BDA₁');
 
   await page.getByRole('button', { name: 'Построить сечение на чертеже' }).click();
   await expect(page.getByRole('button', { name: 'Построить сечение на чертеже' })).toBeDisabled();
@@ -129,7 +129,7 @@ test('on a notebook screen creating a section retains Problem and offers its ins
   await expect(page.locator('.capture-bar')).toBeVisible();
   for (const name of ['B', 'D', 'A1']) await clickScene(page, spots[name]);
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Секущая плоскость')).toHaveText('BDA₁');
+  await expect(taskFieldLabel(page, 'Секущая плоскость')).toHaveText('BDA₁');
 
   await page.getByRole('button', { name: 'Построить сечение на чертеже' }).click();
   // Creating an object keeps the teacher's reading surface; inspection is an explicit destination.

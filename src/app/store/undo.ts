@@ -79,8 +79,8 @@ export function returnToWalkthroughStart(source: AppState): AppState {
  * Whether two scenes differ only in where the figure's own vertices stand.
  *
  * A vertex given by coordinates is the one thing a teacher edits in the table or drags; the
- * rest of the scene — names, constructions, sections, task, statement — is compared whole, so
- * a step that did anything else is not part of an editing session.
+ * snapshot compares names, constructions, sections, task and authored statement in full.
+ * Generated statements compare by generator because their prose follows the geometry.
  */
 function onlyVertexCoordinatesDiffer(earlier: DraftSnapshot, later: DraftSnapshot): boolean {
   const flattened = (snapshot: DraftSnapshot): string =>
@@ -93,7 +93,9 @@ function onlyVertexCoordinatesDiffer(earlier: DraftSnapshot, later: DraftSnapsho
       },
       snapshot.taskKind,
       snapshot.slots,
-      snapshot.statement,
+      snapshot.statement.mode === 'scene' && snapshot.statement.generator?.kind === 'scene'
+        ? storedStatement(snapshot.statement)
+        : snapshot.statement,
       snapshot.scale,
     ]);
   return earlier.scene.points.length === later.scene.points.length && flattened(earlier) === flattened(later);

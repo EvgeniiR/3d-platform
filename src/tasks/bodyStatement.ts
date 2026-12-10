@@ -1,7 +1,8 @@
 import { tr } from '../i18n/messages';
 import { coordinateList } from '../i18n/numbers';
 import { displayName } from '../math/format';
-import { dimensionalPlain, type MeasureScale } from '../math/dimension';
+import type { MeasureScale } from '../math/dimension';
+import { statedQuantity } from './statementProse';
 import type { Scene, SceneBody } from '../model/types';
 import { describeRadius, describeRelatedBody } from '../model/sceneWording';
 import { givenRoundBodyHeight, roundBodyGivens, roundTemplateGivens } from '../model/roundBodyGivens';
@@ -32,7 +33,7 @@ export function bodyGenitiveName(scene: Scene, body: SceneBody): string {
  * two points or by a circle of the figure is a name, and a coordinate is a reading of the
  * frame rather than a length, so neither of those is labelled.
  */
-export function statementBodyText(scene: Scene, body: SceneBody, scale: MeasureScale, includeFrustumHeight = false): string {
+export function statementBodyText(scene: Scene, body: SceneBody, scale: MeasureScale, asTaskField = false): string {
   // A body inscribed in or circumscribed about a figure is stated by that relation: no radius, no height, no coordinates.
   const related = describeRelatedBody(scene, body);
   if (related !== null) return related;
@@ -40,15 +41,15 @@ export function statementBodyText(scene: Scene, body: SceneBody, scale: MeasureS
   if (body.kind === 'frustum') {
     // Both radii are stated; a radius that is a number takes the magnitude, one that is a name stays a name.
     const radiusText = (definition: SceneBody['radius']) =>
-      definition.kind === 'expr' ? dimensionalPlain(definition.value, 1, scale) : describeRadius(scene, definition);
-    const text = tr('усечённый конус {{0}}{{1}}, радиусы оснований {{2}} и {{3}}', [
-      at(body.base),
-      at(body.top),
-      radiusText(body.radius),
-      radiusText(body.topRadius),
-    ]);
-    const height = includeFrustumHeight ? givenRoundBodyHeight(scene, body) : null;
-    const dimensions = height === null ? text : tr('{{0}}, высота равна {{1}}', [text, dimensionalPlain(height, 1, scale)]);
+      definition.kind === 'expr' ? statedQuantity(definition.value, 1, scale) : describeRadius(scene, definition);
+    const text = tr(
+      asTaskField
+        ? 'усечённый конус {{0}}{{1}} с радиусами оснований {{2}} и {{3}}'
+        : 'усечённый конус {{0}}{{1}}, радиусы оснований {{2}} и {{3}}',
+      [at(body.base), at(body.top), radiusText(body.radius), radiusText(body.topRadius)],
+    );
+    const height = asTaskField ? givenRoundBodyHeight(scene, body) : null;
+    const dimensions = height === null ? text : tr('{{0}} и высотой {{1}}', [text, statedQuantity(height, 1, scale)]);
     const { coordinatePoints } = roundBodyGivens(scene, body);
     if (coordinatePoints.length === 0) return dimensions;
     const coordinates = coordinatePoints
@@ -59,14 +60,15 @@ export function statementBodyText(scene: Scene, body: SceneBody, scale: MeasureS
     return tr('{{0}}, в прямоугольной системе координат заданы точки {{1}}', [dimensions, coordinates]);
   }
   const verified = roundTemplateGivens(scene, body);
+  const axialDiagonalGiven = verified?.heightMatches && verified.params.heightMode === 'axial-diagonal';
   const diameter =
-    verified?.radiusMatches && verified.params.radiusMode === 'diameter' ? dimensionalPlain(verified.params.diameter, 1, scale) : null;
+    verified?.radiusMatches && verified.params.radiusMode === 'diameter' ? statedQuantity(verified.params.diameter, 1, scale) : null;
   const definition = body.radius;
   // A radius defined by a distance reads as a clause of its own, over a name without a radius.
   const clause = definition.kind === 'to-plane' || definition.kind === 'body-radius' ? describeRadius(scene, definition) : null;
   const radius =
     definition.kind === 'expr'
-      ? dimensionalPlain(definition.value, 1, scale)
+      ? statedQuantity(definition.value, 1, scale)
       : definition.kind === 'to-point'
         ? `${at(definition.from)}${at(definition.to)}`
         : definition.kind === 'to-plane' || definition.kind === 'body-radius'
@@ -87,7 +89,10 @@ export function statementBodyText(scene: Scene, body: SceneBody, scale: MeasureS
         ])
       : diameter !== null
         ? body.kind === 'cylinder'
-          ? tr('цилиндр {{0}}{{1}} с диаметром основания {{2}}', [at(body.base), at(body.top), diameter])
+          ? tr(
+              axialDiagonalGiven ? 'цилиндр {{0}}{{1}}. Диаметр основания равен {{2}}' : 'цилиндр {{0}}{{1}} с диаметром основания {{2}}',
+              [at(body.base), at(body.top), diameter],
+            )
           : body.kind === 'cone'
             ? tr('конус с вершиной {{0}}, центром основания {{1}} и диаметром основания {{2}}', [at(body.apex), at(body.base), diameter])
             : tr('шар с центром {{0}} и диаметром {{1}}', [at(body.center), diameter])
@@ -97,14 +102,17 @@ export function statementBodyText(scene: Scene, body: SceneBody, scale: MeasureS
             ? tr('конус с вершиной {{0}}, центром основания {{1}} и радиусом {{2}}', [at(body.apex), at(body.base), radius])
             : tr('шар с центром {{0}} и радиусом {{1}}', [at(body.center), radius]);
   const height = givenRoundBodyHeight(scene, body);
-  let dimensions = height === null ? text : tr('{{0}}, высота равна {{1}}', [text, dimensionalPlain(height, 1, scale)]);
+  let dimensions = height === null ? text : tr('{{0}}, высота равна {{1}}', [text, statedQuantity(height, 1, scale)]);
   if (verified?.heightMatches && body.kind !== 'sphere') {
     if (verified.params.heightMode === 'slant')
-      dimensions = tr('{{0}}, образующая равна {{1}}', [text, dimensionalPlain(verified.params.slantHeight, 1, scale)]);
+      dimensions = tr(asTaskField ? '{{0}}. Образующая равна {{1}}' : '{{0}}, а образующая равна {{1}}', [
+        text,
+        statedQuantity(verified.params.slantHeight, 1, scale),
+      ]);
     else if (verified.params.heightMode === 'inclination')
-      dimensions = tr('{{0}}, угол образующей с плоскостью основания равен {{1}}°', [text, verified.params.slantInclination]);
-    else if (verified.params.heightMode === 'axial-diagonal')
-      dimensions = tr('{{0}}, диагональ осевого сечения равна {{1}}', [text, dimensionalPlain(verified.params.axialDiagonal, 1, scale)]);
+      dimensions = tr('{{0}}, а угол образующей с плоскостью основания равен {{1}}°', [text, verified.params.slantInclination]);
+    else if (axialDiagonalGiven)
+      dimensions = tr('{{0}}. Диагональ осевого сечения равна {{1}}', [text, statedQuantity(verified.params.axialDiagonal, 1, scale)]);
   }
   const { coordinatePoints } = roundBodyGivens(scene, body);
   if (coordinatePoints.length === 0) return dimensions;

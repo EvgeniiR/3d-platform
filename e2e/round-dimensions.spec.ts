@@ -97,9 +97,11 @@ test.describe('selected round-body dimensions', () => {
       await expect(page.getByLabel('Высота определяется', { exact: true })).toHaveValue(alternate);
       await chooseMethod(page, 'coordinate');
       const card = await openWalkthrough(page);
-      await expect(card.locator('.statement--linked-view')).toContainText('диаметром основания 6');
       await expect(card.locator('.statement--linked-view')).toContainText(
-        kind === 'cone' ? 'образующая равна 5' : 'диагональ осевого сечения равна 10',
+        kind === 'cone' ? 'диаметром основания 6' : 'Диаметр основания равен 6',
+      );
+      await expect(card.locator('.statement--linked-view')).toContainText(
+        kind === 'cone' ? 'Образующая равна 5' : 'Диагональ осевого сечения равна 10',
       );
       await expect(card.locator('.statement--linked-view')).not.toContainText('высота равна');
       await expect(card.locator('.statement--linked-view')).not.toContainText('системе координат');
@@ -159,7 +161,8 @@ for (const profile of ['desktop', 'touch'] as const) {
         await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
         const proof = stepRows(page, dependent ? 'Сечение — круг' : 'Радиус по координатам');
         await proof.locator('button.step').click();
-        await expect(proof).toContainText(dependent ? 'R=r=5' : 'r=10');
+        if (dependent) await expect(proof.locator('annotation[encoding="application/x-tex"]')).toHaveText('R=O_{2}M=r=5');
+        else await expect(proof).toContainText('r=10');
         await expect(proof.locator('button.step')).toHaveAttribute('aria-pressed', 'true');
         expect(
           await proof

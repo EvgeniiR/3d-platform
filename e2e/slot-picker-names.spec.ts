@@ -1,6 +1,6 @@
 import { openTaskFields } from './helpers';
 import { expect, test } from './fixtures';
-import { openTaskField, taskFieldToken, waitForScene, SHOWN_NAME_PATTERN } from './helpers';
+import { openTaskField, taskFieldLabel, waitForScene, SHOWN_NAME_PATTERN } from './helpers';
 
 /** Indexed point names read identically in the actual field picker and the linked field token. */
 test.beforeEach(async ({ page }) => {
@@ -23,6 +23,6 @@ for (const label of ['Первая прямая', 'Вторая прямая']) 
     await points.filter({ hasText: `Точка ${subscripted!}` }).click();
     await openTaskFields(page);
     await expect(picker.locator('.slot__chips .chip')).toContainText(subscripted!);
-    await expect(taskFieldToken(page, label)).toHaveText(label.toLocaleLowerCase('ru-RU'));
+    await expect(taskFieldLabel(page, label)).toHaveText(label.toLocaleLowerCase('ru-RU'));
   });
 }

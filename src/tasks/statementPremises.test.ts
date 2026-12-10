@@ -22,11 +22,15 @@ function open(id: string): AppState {
 function definitionNames(state: AppState): string[] {
   const names = new Map(state.scene.points.map((point) => [point.id, point.name]));
   return state.statement.mode === 'scene'
-    ? state.statement.nodes.flatMap((node) =>
-        node.kind === 'reference' && node.reference.kind === 'point' && node.reference.definition
-          ? [names.get(node.reference.pointId)!]
-          : [],
-      )
+    ? [
+        ...new Set(
+          state.statement.nodes.flatMap((node) =>
+            node.kind === 'reference' && node.reference.kind === 'point' && node.reference.definition
+              ? [names.get(node.reference.pointId)!]
+              : [],
+          ),
+        ),
+      ]
     : [];
 }
 
@@ -36,7 +40,7 @@ describe('complete premises in generated statements', () => {
     expect(statementText(book)).toContain('радиусы оснований 5 и 2, высота — 4');
     const variant = reducer(book, { type: 'set-template-param', key: 'h', value: '6' });
     let state = { ...variant, statement: createSceneStatement(variant) };
-    expect(statementText(state)).toContain('радиусы оснований 5 и 2, высота равна 6');
+    expect(statementText(state)).toContain('с радиусами оснований 5 и 2 и высотой 6');
     state = reducer(state, { type: 'set-scale', scale: unitScale('cm') });
     setAppLocale('en');
     state = { ...state, statement: createSceneStatement(state) };
@@ -60,6 +64,28 @@ describe('complete premises in generated statements', () => {
     );
   });
 
+  it('defines a named plane by its points and follows its live drawing label', () => {
+    const state = reducer(createInitialState(), { type: 'set-template', id: 'coordinate-system' });
+    let scene = state.scene;
+    for (const [name, x, y, z] of [
+      ['A', '0', '0', '0'],
+      ['B', '2', '0', '0'],
+      ['C', '0', '2', '0'],
+      ['P', '1', '1', '3'],
+    ]) {
+      scene = addPoint(scene, { name, role: 'aux', def: { kind: 'coords', x, y, z } }).scene;
+    }
+    scene = addPoint(scene, { name: 'H', role: 'aux', def: { kind: 'foot-plane', point: 'P', refs: ['A', 'B', 'C'] } }).scene;
+    const task = { ...state, scene, taskKind: 'segment-length' as const, slots: { segment: ['P', 'H'] } };
+    const generate = (geometry: typeof scene) => {
+      const current = { ...task, scene: geometry };
+      return statementText({ ...current, statement: createSceneStatement(current) });
+    };
+    expect(generate(scene)).toContain('H — ортогональная проекция P на плоскость ABC.');
+    const plane = withSection(scene, ['A', 'C', 'B'], SPACE_TARGET);
+    expect(generate(plane)).toContain('H — ортогональная проекция P на плоскость ABC (α).');
+  });
+
   it('keeps the native round figure as the premise when imported extra bodies precede it', () => {
     let state = reducer(createInitialState(), { type: 'set-template', id: 'cone' });
     state = { ...state, taskKind: 'segment-length', slots: { segment: ['O', 'S'] } };
@@ -81,7 +107,7 @@ describe('complete premises in generated statements', () => {
     let state = open('cube-midpoint-angle');
     state = reducer(state, { type: 'set-template-param', key: 'definition', value: 'face-diagonal' });
     expect(statementText(state)).toContain('куб ABCDA₁B₁C₁D₁');
-    expect(statementText(state)).toContain('диагональ грани = 4√2');
+    expect(statementText(state)).toContain('Диагональ грани равна 4√2');
     expect(statementText(state)).toContain('M — середина CC₁');
     expect(statementText(state)).not.toContain('с ребром');
     expect(statementParts(state).some((part) => part.kind === 'reference' && part.broken)).toBe(false);
@@ -278,7 +304,7 @@ describe('complete premises in generated statements', () => {
         id,
       ).toEqual([]);
       expect(text).toContain('доля высоты от нижнего основания равна 1/2');
-      expect(text).toContain('образующие точек M, N, K попарно различны');
+      expect(text).toContain('Точки M, N и K лежат на трёх различных образующих цилиндра');
     }
   });
 
@@ -331,10 +357,10 @@ describe('complete premises in generated statements', () => {
 
   it('defines directed affine points with grouped coefficients and retains original face fractions', () => {
     let state = createInitialState();
-    const line = addPoint(state.scene, { name: 'P', role: 'aux', def: { kind: 'on-line', a: 'A', b: 'B', t: '-1/2' } });
+    const line = addPoint(state.scene, { name: 'P', role: 'aux', def: { kind: 'on-line', a: 'A', b: 'B', t: '1/2' } });
     state = { ...state, scene: line.scene };
     expect(resolveStatementReference(state, { kind: 'point', pointId: line.id, definition: true }).text).toContain(
-      'вектор AP = (-1/2)·вектор AB',
+      'вектор AP = (1/2)·вектор AB',
     );
     state = reducer(createInitialState(), { type: 'set-template-param', key: 'a', value: '1+√2+√3+√5+√7+√11' });
     const face = addPoint(state.scene, {

@@ -8,7 +8,7 @@ import {
   openFigureRoute,
   openObjectCatalog,
   openTaskFields,
-  taskFieldToken,
+  taskFieldLabel,
   pointCentres,
   waitForScene,
   waitForStoredWork,
@@ -189,7 +189,7 @@ test('a section through two points parallel to an edge is built on the drawing a
   await page.getByTestId('section-row').click();
   await objectInspector(page).getByRole('button', { name: 'Найти площадь этого сечения' }).click();
   await openTaskFields(page);
-  await expect(taskFieldToken(page, FIELD)).toHaveText('(A, C₁ ∥ BB₁)');
+  await expect(taskFieldLabel(page, FIELD)).toHaveText('плоскостью, проходящей через A и C₁ параллельно прямой BB₁');
   await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   // The cube's edge is 4, so the cut a × a√2 has the area 16√2.

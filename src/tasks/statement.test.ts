@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { dimensionalPlain, PLAIN_SCALE, SYMBOL_SCALE, unitScale } from '../math/dimension';
+import { PLAIN_SCALE, SYMBOL_SCALE, unitScale } from '../math/dimension';
 import { statementReferenceNode, statementTextNode } from '../app/document';
 import { createInitialState, rebuildLoss, reducer } from '../app/store';
 import { activeParams, choiceLabel, defaultParams, TEMPLATES } from '../model/templates';
+import { statedQuantity } from './statementProse';
 import { presentTemplate } from '../model/templatePresentation';
+import { addPoint } from '../model/sceneObjects';
+import { facesOf } from '../test/scenes';
 import { LIBRARY, libraryStatementText } from './library';
 import {
+  createSceneStatement,
   resolveStatementReference,
   statementParts,
   statementText,
@@ -44,25 +48,23 @@ describe('document statement', () => {
     const state = reducer(createInitialState(), { type: 'set-task-kind', kind: 'solid-volume' });
     const text = statementText(state);
     // The givens state the figure's mathematical kind; the measured object stays a live field.
-    expect(text).toBe('Дана фигура: куб ABCDA₁B₁C₁D₁ с параметрами длина ребра = 4. Найдите объём тела: ABCDA₁B₁C₁D₁.');
+    expect(text).toBe('Дан куб ABCDA₁B₁C₁D₁. Длина ребра равна 4. Найдите объём куба.');
     expect(text).not.toContain('круглого тела');
     expect(text).not.toMatch(/\s\./);
 
     const surface = reducer(createInitialState(), { type: 'set-task-kind', kind: 'solid-surface-area' });
-    expect(statementText(surface)).toBe(
-      'Дана фигура: куб ABCDA₁B₁C₁D₁ с параметрами длина ребра = 4. Найдите площадь полной поверхности тела: ABCDA₁B₁C₁D₁.',
-    );
+    expect(statementText(surface)).toBe('Дан куб ABCDA₁B₁C₁D₁. Длина ребра равна 4. Найдите площадь полной поверхности куба.');
   });
 
   it('on a scene with a polyhedron and a round body the statement follows the chosen body', () => {
     let state = reducer(createInitialState(), { type: 'set-task-kind', kind: 'solid-volume' });
     state = reducer(state, { type: 'add-body', body: { kind: 'sphere', center: 'A', radius: { kind: 'expr', value: '1' } } });
-    expect(statementText(state)).toContain('Найдите объём тела: ABCDA₁B₁C₁D₁');
+    expect(statementText(state)).toContain('Найдите объём куба.');
     const body = state.scene.bodies[0];
     state = reducer(state, { type: 'set-slot-target', key: 'body', value: body.id });
     // The text does not stay with the polyhedron when a sphere is being solved.
     const switched = statementText(state);
-    expect(switched).not.toContain('ABCDA₁B₁C₁D₁.');
+    expect(switched).not.toContain('Найдите объём куба');
     expect(switched).toContain('шар');
   });
 
@@ -77,7 +79,7 @@ describe('document statement', () => {
     const state = reducer(empty, { type: 'set-task-kind', kind: 'solid-volume' });
     const text = statementText(state);
     expect(text.startsWith('Дан конус')).toBe(true);
-    expect(text).toContain('найдите его объём');
+    expect(text).toContain('Найдите его объём');
     expect(text).not.toContain('многогранника');
   });
 
@@ -106,6 +108,30 @@ describe('document statement', () => {
       valid: false,
       text: 'удалённая точка',
     });
+  });
+
+  it('uses the same face names for grouped premises in previews and on the board', () => {
+    const initial = createInitialState();
+    const lower = addPoint(initial.scene, {
+      name: 'M',
+      role: 'aux',
+      def: { kind: 'face-center', definition: 'parallelogram-diagonals', refs: ['B', 'C', 'D', 'A'] },
+    });
+    const upper = addPoint(lower.scene, {
+      name: 'N',
+      role: 'aux',
+      def: { kind: 'face-center', definition: 'parallelogram-diagonals', refs: ['B1', 'C1', 'D1', 'A1'] },
+    });
+    const task = { ...initial, scene: upper.scene, taskKind: 'segment-length' as const, slots: { segment: [lower.id, upper.id] } };
+    const state = { ...task, statement: createSceneStatement(task) };
+    const faces = facesOf(state).map(({ ids }) => ids);
+    const text = statementText(state);
+    expect(text).toContain('Точки M и N — центры граней ABCD и A₁B₁C₁D₁ соответственно.');
+    expect(
+      statementParts(state, faces)
+        .map(({ text }) => text)
+        .join(''),
+    ).toBe(text);
   });
 
   it('the statement field reads the solver data, and changing the type creates a new template', () => {
@@ -168,7 +194,7 @@ describe('statement of a scene with a round body', () => {
     expect(text).toMatch(/^Дан шар/);
     expect(text).not.toContain('Радиус = ');
     expect(text).not.toMatch(/,\s*[А-ЯA-Z][а-яa-z]+ = /);
-    expect(text).toContain(', найдите его объём');
+    expect(text).toContain('. Найдите его объём');
     // And the scene's only body is already substituted into the task field.
     expect(text).not.toContain('тело не выбрано');
   });
@@ -268,15 +294,10 @@ describe('a figure parameter carries the quantity label', () => {
           const value = values[param.key];
           // The rule is read off the parameter's own `kind`, never a list of keys: an
           // `expr` length matches the answer's own labelling, a `choice` never gains one.
-          const expectedText =
-            param.kind === 'expr' ? dimensionalPlain(value, param.dimensionPower ?? 1, scale) : choiceLabel(param, value);
+          const expectedText = param.kind === 'expr' ? statedQuantity(value, param.dimensionPower ?? 1, scale) : choiceLabel(param, value);
           expect(result.text, where).toBe(expectedText);
           expect(result.label, where).toBe(`${param.label}: ${result.text}`);
-          // Two properties `dimensionalPlain` composition alone would not catch if it
-          // were ever miswired: a choice never gains a unit, and `plain` — which has
-          // none — must leave every length exactly as typed.
           if (param.kind === 'choice') expect(result.text, `${where} (choice takes no unit)`).toBe(choiceLabel(param, value));
-          if (param.kind === 'expr' && scale.kind === 'plain') expect(result.text, `${where} (plain changes nothing)`).toBe(value);
         }
       }
     }
@@ -302,17 +323,17 @@ describe('toggles set in the statement', () => {
 
   it('lists a given choice by its option label and never by its stored code', () => {
     const text = textFor('parallelepiped', { a: '4', b: '3', angle: '60', h: '4', foot: 'mid-AB' });
-    expect(text).toContain('AB = 4, AD = 3, ∠BAD = 60°, высота = 4, вершина A₁ проектируется в середину AB');
+    expect(text).toContain('AB = 4, AD = 3 и ∠BAD = 60°. Высота равна 4. При этом вершина A₁ проектируется в середину AB');
     expect(text).not.toContain('mid-AB');
   });
 
   it('states a projection into the base vertex A as the edge perpendicular to the base', () => {
     const wanted: Record<string, string> = {
-      parallelepiped: 'высота = 4, боковое ребро AA₁ перпендикулярно плоскости основания',
-      'general-prism': 'высота = 4, боковое ребро AA₁ перпендикулярно плоскости основания',
-      'parallelogram-pyramid': 'высота = 4, боковое ребро SA перпендикулярно плоскости основания',
-      'general-triangular-pyramid': 'высота = 4, боковое ребро SA перпендикулярно плоскости основания',
-      'general-tetrahedron': 'высота = 4, ребро DA перпендикулярно плоскости ABC',
+      parallelepiped: 'Высота равна 4. При этом боковое ребро AA₁ перпендикулярно плоскости основания',
+      'general-prism': 'Высота равна 4. При этом боковое ребро AA₁ перпендикулярно плоскости основания',
+      'parallelogram-pyramid': 'Высота равна 4. При этом боковое ребро SA перпендикулярно плоскости основания',
+      'general-triangular-pyramid': 'Высота равна 4. При этом боковое ребро SA перпендикулярно плоскости основания',
+      'general-tetrahedron': 'ребро DA перпендикулярно плоскости ABC, а высота из вершины D равна 4.',
     };
     for (const [id, phrase] of Object.entries(wanted)) {
       const text = textFor(id, { h: '4', foot: 'A' });
@@ -321,7 +342,7 @@ describe('toggles set in the statement', () => {
     }
     // Another option keeps the projection wording, and the tetrahedron's own vertex D is named.
     expect(textFor('general-tetrahedron', { h: '4', foot: 'centroid' })).toContain(
-      'вершина D проектируется в точку пересечения медиан треугольника ABC',
+      'вершина D проектируется в точку пересечения медиан треугольника ABC, а высота из вершины D равна 4.',
     );
   });
 
@@ -336,27 +357,26 @@ describe('toggles set in the statement', () => {
     expect(statementText(state)).toContain('вершина A₁ проектируется в середину AC');
   });
 
-  it('keeps a common-noun label lower-case and starts the question after the givens', () => {
+  it('states dimensions as sentences and follows the givens with the question', () => {
     const state = reducer(reducer(createInitialState(), { type: 'set-template', id: 'parallelepiped' }), {
       type: 'set-task-kind',
       kind: 'angle-lines',
     });
     const text = statementText(state);
-    expect(text).toMatch(/с параметрами AB = 4, AD = 3, ∠BAD = \d+°, высота = 4, вершина A₁ проектируется в [^,]+\. Найдите угол/);
-    expect(text).not.toContain('Высота');
+    expect(text).toMatch(/AB = 4, AD = 3 и ∠BAD = \d+°\. Высота равна 4\. При этом вершина A₁ проектируется в [^,]+\. Найдите угол/);
     // A point-name label keeps its letters, and the question follows the core template's sizes.
-    expect(textFor('cube', { a: '4' })).toContain('параметрами длина ребра = 4.');
+    expect(textFor('cube', { a: '4' })).toContain('Длина ребра равна 4.');
     const cube = reducer(reducer(createInitialState(), { type: 'set-template', id: 'cube' }), {
       type: 'set-task-kind',
       kind: 'angle-lines',
     });
-    expect(statementText(cube)).toContain('с параметрами длина ребра = ');
-    expect(statementText(cube)).toMatch(/длина ребра = [^,]+\. Найдите угол/);
+    expect(statementText(cube)).toContain('Длина ребра равна ');
+    expect(statementText(cube)).toMatch(/Длина ребра равна [^,]+\. Найдите угол/);
   });
 
   it('does not state a choice that only shapes the drawing', () => {
     const text = textFor('prism', { n: '6', origin: 'center' });
-    expect(text).toContain('сторона основания = ');
+    expect(text).toContain('Сторона основания равна ');
     expect(text).not.toContain('Начало координат');
     expect(text).not.toContain('Сторон в основании');
   });

@@ -159,19 +159,10 @@
 .question-operand-picker > strong {
   display: none;
 }
+/* Reading punctuation flows with the final text fragment of a wrapped link. */
 .statement-reference-ending {
-  display: inline-flex;
-  max-width: 100%;
-  align-items: last baseline;
-  white-space: nowrap;
-  overflow-wrap: normal;
-  vertical-align: baseline;
-}
-/* The punctuation wrapper constrains the whole reference; a second percentage limit
-   on its flex item would shrink even a short label below its natural text width. */
-.statement-reference-ending > .statement-token {
-  min-width: 0;
-  max-width: none;
+  color: var(--text);
+  font-weight: 400;
 }
 @media (pointer: coarse) {
   .question-field {
@@ -255,10 +246,12 @@
   padding: 0 2px;
   line-height: inherit;
   color: var(--accent-strong);
+  border-radius: 2px;
+}
+.task-panel .statement-editor__surface--reading .statement-token__label {
   text-decoration: underline;
   text-decoration-color: var(--border-strong);
   text-underline-offset: 4px;
-  border-radius: 2px;
 }
 .task-panel .statement-editor__surface--reading .statement-token.is-pending .statement-token__value {
   font-style: italic;

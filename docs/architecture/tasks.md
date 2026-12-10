@@ -47,9 +47,9 @@ label is rebuilt from the current model every time, so renaming or resizing need
 reference stays a visible error but does not block computation (D-012). A size reference is true only while
 the figure follows its template: once a vertex is moved off it, the reference resolves as unavailable
 instead of leaving a number beside a disagreeing figure, and "Restore the template" brings it back.
-Generated statements name the figure kind and define auxiliary points in dependency order, resolved from the
-current scene rather than stored as prose; coordinates the teacher entered stay coordinate givens. Typed
-authored text is verbatim; legacy prose without a generator identity stays verbatim even if its edited flag
+Generated statements name the figure and group compatible givens in dependency order through live references.
+Authored coordinates remain coordinate givens, and grammatical roles for references survive linked edits.
+Typed authored text is verbatim; legacy prose without a generator identity stays verbatim even if its edited flag
 is false. Solvers read only `taskKind` and the task fields — never Russian text and never statement tokens
 (D-012). Every canonical question field remains available through explicit editing below the statement, independently of which fields its prose names. Hover, focus and "insert by picking" are UI state outside `DocumentState`; a reference pick is
 handled by every drawing with the same priority (point, line, round solid, face) and does not change the
@@ -69,9 +69,8 @@ solvers by `statementAccent.test.ts`; colours are the `--cue-*` tokens).
 Round-body statements name the selected body through its task-field token exactly once. The body overview shows
 the template's authored height only after matching the native axis references to that template, and explicit
 coordinates are copied from point definitions, not from resolved values (`roundBodyGivens.ts`). An untouched
-generated statement with a dependent axis or base-radius definition shows an actionable incomplete-condition
-notice, which distinguishes complete numerical input from incomplete teaching premises without parsing prose
-(D-012). `model/roundSectionPremises.ts` certifies level and latitude premises for both the generated
+generated statement checks its stated givens, including a verified relation to the stated figure, before
+requesting any necessary dimensions (D-012). `model/roundSectionPremises.ts` certifies level and latitude premises for both the generated
 condition and `solve/roundSectionProof.ts`, and certifies the surface membership of the named rim or sphere
 points that determine an axial or central section for the condition.
 

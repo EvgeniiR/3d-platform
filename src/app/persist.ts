@@ -108,6 +108,8 @@ import {
   DEFAULT_PRESENTATION,
   DOCUMENT_FORMAT,
   DOCUMENT_VERSION,
+  STATEMENT_FIELD_WORDINGS,
+  STATEMENT_POINT_WORDINGS,
   STEP_REVEALS,
   createDocumentId,
   envelopeDocument,
@@ -1924,6 +1926,9 @@ function parseStatementReference(
     if (typeof value.definition !== 'boolean')
       return issues.error(`${path}.definition`, tr('нужно значение «да» или «нет» (true или false)'));
   }
+  const wording = value.wording;
+  const invalidWording = () => issues.error(`${path}.wording`, tr('Неизвестная форма записи ссылки в условии.'));
+  if (wording !== undefined && value.kind !== 'point' && value.kind !== 'taskField') return invalidWording();
   const definition = value.definition === true ? { definition: true as const } : {};
   const known = (id: string, at: string): boolean => {
     if (!ids.has(id)) issues.warn(at, tr('ссылка на точку «{{0}}», которой нет в сцене — её нужно заменить или удалить', [id]));
@@ -1934,7 +1939,10 @@ function parseStatementReference(
       return { kind: 'figure', ...definition };
     case 'point':
       if (!isString(value.pointId) || value.pointId === '') return issues.error(path, tr('в ссылке не указана точка'));
-      return known(value.pointId, path) ? { kind: 'point', pointId: value.pointId, ...definition } : null;
+      if (wording !== undefined && (value.definition !== true || !isOneOf(STATEMENT_POINT_WORDINGS, wording))) return invalidWording();
+      return known(value.pointId, path)
+        ? { kind: 'point', pointId: value.pointId, ...definition, ...(wording === undefined ? {} : { wording }) }
+        : null;
     case 'line':
       if (!isString(value.a) || !isString(value.b) || value.a === value.b) return issues.error(path, tr('нужны две разные точки прямой'));
       return known(value.a, path) && known(value.b, path) ? { kind: 'line', a: value.a, b: value.b } : null;
@@ -1969,7 +1977,8 @@ function parseStatementReference(
       return value.clause === true ? { kind: 'parameter', key: value.key, clause: true } : { kind: 'parameter', key: value.key };
     case 'taskField':
       if (!isString(value.key) || value.key === '') return issues.error(path, tr('не указано поле задачи'));
-      return { kind: 'taskField', key: value.key };
+      if (wording !== undefined && !isOneOf(STATEMENT_FIELD_WORDINGS, wording)) return invalidWording();
+      return { kind: 'taskField', key: value.key, ...(wording === undefined ? {} : { wording }) };
     default:
       return issues.error(`${path}.kind`, tr('неизвестный вид ссылки «{{0}}»', [String(value.kind)]));
   }
@@ -2460,6 +2469,8 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   // v43 protects auxiliary figures, new exact construction definitions, live pyramid bases,
   // true-shape views, and the square pyramid's section-area given from older readers (D-076).
   42: (raw) => ({ ...raw, version: 43 }),
+  // v44 preserves the wording of linked references when generated text is edited (D-076).
+  43: (raw) => ({ ...raw, version: 44 }),
 };
 
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {

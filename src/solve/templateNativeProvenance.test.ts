@@ -41,7 +41,7 @@ const cases: ['cone' | 'cylinder' | 'sphere', Record<string, string>, string][] 
   [
     'cylinder',
     { radiusMode: 'diameter', diameter: '6', heightMode: 'axial-diagonal', axialDiagonal: '10' },
-    'диагональ осевого сечения равна 10',
+    'Диагональ осевого сечения равна 10',
   ],
   ['sphere', { radiusMode: 'diameter', diameter: '6' }, 'диаметром 6'],
 ];

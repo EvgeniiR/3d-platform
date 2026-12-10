@@ -18,6 +18,7 @@ import {
   waitForScene,
   openTaskFields,
   openTaskField,
+  taskFieldLabel,
   taskFieldToken,
   openWalkthrough,
   walkthroughCard,
@@ -454,7 +455,7 @@ test('a transverse cylinder section produces a circle with pi in its exact area'
   await openTaskFields(page);
   await expect(taskFieldToken(page, 'Рассекаемое тело')).toContainText('цилиндр');
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Секущая плоскость')).toHaveText(/^([A-Z][₀-₉]*){3}$/);
+  await expect(taskFieldLabel(page, 'Секущая плоскость')).toHaveText(/^([A-Z][₀-₉]*){3}$/);
   await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
 

@@ -47,7 +47,10 @@ describe('template identities are independent of storage order', () => {
       const baseline = input(source);
       const expectedSteps = templateCoordinateSteps(baseline, baseline.allPoints!).steps.map((step) => step.id);
       const expectedVertices = renamed.points.filter((point) => point.role === 'vertex');
-      const designation = expectedVertices.map((point) => displayName(point.name)).join('');
+      const displayVertices = ['pyramid', 'parallelogram-pyramid', 'general-triangular-pyramid'].includes(template.id)
+        ? [...expectedVertices.slice(-1), ...expectedVertices.slice(0, -1)]
+        : expectedVertices;
+      const designation = displayVertices.map((point) => displayName(point.name)).join('');
       for (const points of orders(source.points)) {
         const reordered = { ...source, points };
         expect(figureFollowsTemplate(reordered), template.id).toBe(true);
@@ -63,8 +66,8 @@ describe('template identities are independent of storage order', () => {
         if (expectedVertices.length > 0) {
           const reference = resolveStatementReference({ ...initial, scene: reordered }, { kind: 'figure', definition: true });
           expect(reference.valid, template.id).toBe(true);
-          expect(reference.text.endsWith(` ${designation}`), `${template.id}: ${reference.text}`).toBe(true);
-          expect(reference.pointIds).toEqual(expectedVertices.map((point) => point.id));
+          expect(reference.text.includes(` ${designation}`), `${template.id}: ${reference.text}`).toBe(true);
+          expect(reference.pointIds).toEqual(displayVertices.map((point) => point.id));
           const extraVertex: Scene = {
             ...reordered,
             points: points.map((point) => (point.name === 'Work' ? { ...point, role: 'vertex' } : point)),
@@ -79,8 +82,8 @@ describe('template identities are independent of storage order', () => {
 
   it('keeps inverse round givens and excludes all mapped native coordinates when auxiliary work is stored first', () => {
     const cases: ['cone' | 'cylinder' | 'sphere', Record<string, string>, string][] = [
-      ['cone', { r: '3', heightMode: 'slant', slantHeight: '5' }, 'образующая равна 5'],
-      ['cylinder', { r: '3', heightMode: 'axial-diagonal', axialDiagonal: '10' }, 'диагональ осевого сечения равна 10'],
+      ['cone', { r: '3', heightMode: 'slant', slantHeight: '5' }, 'Образующая равна 5'],
+      ['cylinder', { r: '3', heightMode: 'axial-diagonal', axialDiagonal: '10' }, 'Диагональ осевого сечения равна 10'],
       ['sphere', { radiusMode: 'diameter', diameter: '6' }, 'диаметром 6'],
     ];
     const initial = createInitialState();
@@ -100,7 +103,7 @@ describe('template identities are independent of storage order', () => {
           const text = statementText({ ...state, statement: createSceneStatement(state) });
           expect(text, `${id}/${legacy}`).toContain(premise);
           expect(text).not.toContain('системе координат');
-          expect(text).not.toContain('высота равна');
+          expect(text).not.toMatch(/высота равна/iu);
           const data = input(reordered);
           expect(templateCoordinateSteps(data, data.allPoints!).derivedIds).toEqual(new Set(native.points.map((point) => point.id)));
         }

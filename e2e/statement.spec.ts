@@ -52,11 +52,11 @@ test('visible control labels are their accessible names', async ({ page }) => {
 });
 
 test("the live objects of the starting template follow the figure's parameters", async ({ page }) => {
-  await expect(page.getByRole('button', { name: 'Объект условия, параметр: длина ребра = 4' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Объект условия, параметр: Длина ребра: 4' })).toBeVisible();
   await openFigureEditor(page, false);
   await page.getByLabel('Длина ребра', { exact: true }).fill('5');
   await openTaskFields(page);
-  await expect(page.getByRole('button', { name: 'Объект условия, параметр: длина ребра = 5' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Объект условия, параметр: Длина ребра: 5' })).toBeVisible();
 
   await openStatementEditor(page);
   const heights = await page
@@ -113,14 +113,18 @@ test('a teacher inserts a point into continuous text, and a rename and a reload 
   await page.reload();
   await waitForScene(page);
   await openTaskFields(page);
-  await expect(page.getByRole('button', { name: 'Объект условия, точка: P', exact: true })).toHaveText('P');
+  await expect(page.getByRole('button', { name: 'Объект условия, точка: P', exact: true }).locator('.statement-token__label')).toHaveText(
+    'P',
+  );
 
   await openFigureEditor(page);
   await page.getByRole('button', { name: 'Удалить вершину P' }).click();
   const removal = page.getByRole('dialog');
   if (await removal.isVisible()) await removal.getByRole('button', { name: /Удалить/ }).click();
   await openTaskFields(page);
-  await expect(page.getByRole('button', { name: /Объект условия, точка: удалённая точка — недоступен/ })).toHaveText('удалённая точка');
+  await expect(
+    page.getByRole('button', { name: /Объект условия, точка: удалённая точка — недоступен/ }).locator('.statement-token__label'),
+  ).toHaveText('удалённая точка');
   await expect(page.getByText('В условии есть недоступные объекты')).toBeVisible();
 });
 

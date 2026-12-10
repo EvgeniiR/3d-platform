@@ -10,7 +10,7 @@ import {
   libraryButton,
   libraryDialog,
   openTaskFields,
-  taskFieldToken,
+  taskFieldLabel,
   openWalkthrough,
   stepRows,
   waitForScene,
@@ -79,9 +79,9 @@ test('a line parallel to a plane: the claim is proved, the answer stays hidden u
 }) => {
   await askLineAndPlane(page, ['A', 'A1'], ['D', 'D1', 'C1']);
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Прямая')).toHaveText('AA₁');
+  await expect(taskFieldLabel(page, 'Прямая')).toHaveText('AA₁');
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Плоскость')).toHaveText('DD₁C₁');
+  await expect(taskFieldLabel(page, 'Плоскость')).toHaveText('DD₁C₁');
 
   await chooseMethod(page, 'coordinate');
   await expectMethod(page, 'coordinate');
@@ -105,9 +105,9 @@ test('a line parallel to a plane: the claim is proved, the answer stays hidden u
   await openTaskFields(page);
   await expect(page.getByLabel('Что найти')).toHaveValue('prove-line-plane-parallel');
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Прямая')).toHaveText('AA₁');
+  await expect(taskFieldLabel(page, 'Прямая')).toHaveText('AA₁');
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Плоскость')).toHaveText('DD₁C₁');
+  await expect(taskFieldLabel(page, 'Плоскость')).toHaveText('DD₁C₁');
   await expect(page.getByTestId('answer-words')).toHaveCount(0);
   await expect(page.locator('.answer__value')).toHaveCount(0);
 });

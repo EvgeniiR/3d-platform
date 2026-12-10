@@ -245,7 +245,7 @@ test('the kind, then the volume of the polyhedron are asked from its inspector a
   await openTaskFields(page);
   await expect(page.getByLabel('Что найти')).toHaveValue('polyhedron-kind');
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Многогранник')).toContainText('многогранник ');
+  await expect(taskFieldToken(page, 'Многогранник')).toContainText('многогранника ');
   await openWalkthrough(page);
   await expect(page.getByTestId('answer-words')).toHaveCount(0);
   await page.getByRole('button', { name: 'Показать ответ' }).click();

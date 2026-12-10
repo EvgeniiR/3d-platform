@@ -24,7 +24,7 @@ import {
   openWorkPanel,
   openWalkthrough,
   pointDefs,
-  taskFieldToken,
+  taskFieldLabel,
   touchDrag,
   touchFinger,
   touchTap,
@@ -316,7 +316,7 @@ test('an action over several objects is started and finished by finger alone', a
   ] as const) {
     const field = page.locator('.question-field:visible').filter({ has: page.getByText(label, { exact: true }) });
     await expect(field.locator('.question-field__value')).toHaveText(prose);
-    await expect(taskFieldToken(page, label)).toHaveText(prose);
+    await expect(taskFieldLabel(page, label)).toHaveText(prose);
     await field.getByRole('button', { name: `Изменить поле «${label}»`, exact: true }).tap();
     await expect(field.locator('.chip')).toHaveCount(names.length);
     for (const name of names) {
@@ -339,7 +339,7 @@ test('an action over several objects is started and finished by finger alone', a
     }
     await expect(field.locator('.slot__count')).toHaveText('2/2');
     await expect(field.locator('.chip')).toHaveCount(2);
-    await expect(taskFieldToken(page, label)).toHaveText(prose);
+    await expect(taskFieldLabel(page, label)).toHaveText(prose);
   }
 });
 

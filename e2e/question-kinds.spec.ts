@@ -8,6 +8,7 @@ import {
   findPointSpot,
   openTaskbookTask,
   openTaskFields,
+  taskFieldLabel,
   taskFieldToken,
   waitForScene,
   waitForStoredWork,
@@ -50,7 +51,7 @@ test('the length of a segment: two vertices are picked, the answer stays hidden 
   await clickScene(page, spots.A);
   await clickScene(page, spots.C1);
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Отрезок')).toHaveText('AC₁');
+  await expect(taskFieldLabel(page, 'Отрезок')).toHaveText('AC₁');
   await openTaskFields(page);
   await expect(taskFieldToken(page, 'Отрезок')).toHaveAttribute('title', 'Отрезок: AC₁');
 
@@ -84,9 +85,9 @@ test('the mutual position of two lines: edges fill the fields, the answer is a s
   await enter(along(spots.A, spots.B), 'Первая прямая');
   await enter(along(spots.C, spots.C1), 'Вторая прямая');
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Первая прямая')).toHaveText('AB');
+  await expect(taskFieldLabel(page, 'Первая прямая')).toHaveText('AB');
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Вторая прямая')).toHaveText('CC₁');
+  await expect(taskFieldLabel(page, 'Вторая прямая')).toHaveText('CC₁');
 
   await openWalkthrough(page);
   await expect(page.locator('.answer__hidden')).toBeVisible();
@@ -105,9 +106,9 @@ test('the mutual position of two lines: edges fill the fields, the answer is a s
   await openTaskFields(page);
   await expect(page.getByLabel('Что найти')).toHaveValue('lines-position');
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Первая прямая')).toHaveText('AB');
+  await expect(taskFieldLabel(page, 'Первая прямая')).toHaveText('AB');
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Вторая прямая')).toHaveText('CC₁');
+  await expect(taskFieldLabel(page, 'Вторая прямая')).toHaveText('CC₁');
   await expect(page.getByTestId('answer-words')).toHaveCount(0);
   // Scoped to the answer: the word also names an option of «Что найти».
   await expect(page.locator('.answer').getByText('скрещиваются')).toHaveCount(0);
@@ -123,7 +124,7 @@ test('the kind of a section: three vertices, both arguments answer, the section 
   await clickScene(page, spots.D);
   await clickScene(page, spots.A1);
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Секущая плоскость')).toHaveText('BDA₁');
+  await expect(taskFieldLabel(page, 'Секущая плоскость')).toHaveText('BDA₁');
 
   // The cut itself goes onto the drawing from the task, exactly as for the area task.
   await page.getByRole('button', { name: 'Построить сечение на чертеже' }).click();
@@ -174,11 +175,11 @@ async function askPlaneAndSegment(
 test('the ratio in which a plane divides a segment: three vertices, two ends, the answer and a refusal in words', async ({ page }) => {
   await askPlaneAndSegment(page, 'segment-plane-ratio', ['A1', 'D', 'C1'], ['B', 'D1']);
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Плоскость')).toHaveText('A₁DC₁');
+  await expect(taskFieldLabel(page, 'Плоскость')).toHaveText('A₁DC₁');
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Начало отрезка')).toHaveText('B');
+  await expect(taskFieldLabel(page, 'Начало отрезка')).toHaveText('B');
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Конец отрезка')).toHaveText('D₁');
+  await expect(taskFieldLabel(page, 'Конец отрезка')).toHaveText('D₁');
 
   await openWalkthrough(page);
   await expect(page.locator('.answer__hidden')).toBeVisible();
@@ -229,8 +230,8 @@ test('a plane parallel to the line of the segment is refused in words and no ans
 
 test('the length to where a plane meets the line, on the extension of the segment', async ({ page }) => {
   await askPlaneAndSegment(page, 'segment-plane-length', ['A1', 'D', 'C1'], ['B', 'B1']);
-  await expect(taskFieldToken(page, 'Начало отсчёта')).toHaveText('B');
-  await expect(taskFieldToken(page, 'Вторая точка прямой')).toHaveText('B₁');
+  await expect(taskFieldLabel(page, 'Начало отсчёта')).toHaveText('B');
+  await expect(taskFieldLabel(page, 'Вторая точка прямой')).toHaveText('B₁');
   await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   // The plane meets BB₁ beyond B₁, twice the edge from B: BK = 2·4.

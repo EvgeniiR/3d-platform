@@ -409,13 +409,12 @@ export function resolvePlaneDef(
 }
 
 /**
- * The plane as text. `'field'` is the short form of a task chip or a statement token,
- * `'phrase'` the one a section name is made of. `parallel` is the sign: «∥», or a TeX
- * command for the formula path.
+ * A plane's short name appears on chips and diagrams. In a statement the parallel
+ * construction instead names its points and the object it is parallel to in words.
  */
-export function formatPlane(def: PlaneDef, names: PlaneNames, style: 'field' | 'bare' | 'phrase', parallel = '∥'): string {
+export function formatPlane(def: PlaneDef, names: PlaneNames, style: 'field' | 'bare' | 'phrase' | 'statement', parallel = '∥'): string {
   const sign = parallel.trim();
-  const field = style !== 'phrase';
+  const field = style === 'field' || style === 'bare';
   // A `field` name of a constructed plane carries its own brackets; `bare` leaves them to a sentence that brackets every plane.
   const bracket = (text: string) => (style === 'field' ? `(${text})` : text);
   switch (def.form) {
@@ -424,16 +423,19 @@ export function formatPlane(def: PlaneDef, names: PlaneNames, style: 'field' | '
     case 'parallel-line': {
       const [p, q] = def.points.map(names.point);
       const line = names.line(...def.line);
+      if (style === 'statement') return tr('через {{0}} и {{1}} параллельно прямой {{2}}', [p, q, line]);
       return field ? bracket(`${p}, ${q} ${sign} ${line}`) : tr('через {{0}} и {{1}} {{2}} {{3}}', [p, q, sign, line]);
     }
     case 'parallel-lines': {
       const m = names.point(def.point);
       const [l1, l2] = def.lines.map(([a, b]) => names.line(a, b));
+      if (style === 'statement') return tr('через {{0}} параллельно прямым {{1}} и {{2}}', [m, l1, l2]);
       return field ? bracket(`${m} ${sign} ${l1}, ${l2}`) : tr('через {{0}} {{1}} {{2}} и {{3}}', [m, sign, l1, l2]);
     }
     case 'parallel-plane': {
       const m = names.point(def.point);
       const plane = names.plane(def.plane);
+      if (style === 'statement') return tr('через {{0}} параллельно плоскости {{1}}', [m, plane]);
       return field ? bracket(`${m} ${sign} ${plane}`) : tr('через {{0}} {{1}} ({{2}})', [m, sign, plane]);
     }
     case 'perpendicular-line': {

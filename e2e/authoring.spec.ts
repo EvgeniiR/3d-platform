@@ -249,6 +249,15 @@ async function expectReferencesToFit(surface: Locator, minimumTarget: number): P
       const range = document.createRange();
       range.selectNodeContents(button);
       const fragments = [...range.getClientRects()];
+      const label = button.querySelector('.statement-token__label');
+      const ending = button.querySelector('.statement-reference-ending');
+      let punctuationFollowsText = true;
+      if (label && ending) {
+        range.selectNodeContents(label);
+        const last = [...range.getClientRects()].at(-1)!;
+        const punctuation = ending.getBoundingClientRect();
+        punctuationFollowsText = Math.abs(last.right - punctuation.left) < 2 && Math.abs(last.top - punctuation.top) < 2;
+      }
       return {
         text: button.textContent,
         fits:
@@ -256,7 +265,8 @@ async function expectReferencesToFit(surface: Locator, minimumTarget: number): P
           rect.right <= bounds.right + 1 &&
           token.scrollWidth <= token.clientWidth + 1 &&
           button.scrollWidth <= button.clientWidth + 1 &&
-          fragments.every((fragment) => fragment.left >= value.left - 1 && fragment.right <= value.right + 1),
+          fragments.every((fragment) => fragment.left >= value.left - 1 && fragment.right <= value.right + 1) &&
+          punctuationFollowsText,
         targetsFit: [...token.querySelectorAll('button')].every((control) => {
           const box = control.getBoundingClientRect();
           return box.height + 0.5 >= target && box.width + 0.5 >= target;

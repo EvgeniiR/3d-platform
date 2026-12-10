@@ -88,6 +88,20 @@ describe('statement references highlight mathematical objects', () => {
     expect(focus({ kind: 'face', refs: [a, c, b, d] }).cues).toEqual([]);
   });
 
+  it('a named dihedral side highlights the face without replacing its witness field', () => {
+    const base = createInitialState();
+    const edge = named(base, ['D', 'D1']);
+    const [witness] = named(base, ['A']);
+    const state = { ...base, taskKind: 'dihedral-edge' as const, slots: { edge, p1: [witness] } };
+    const { focus, geometry } = prepare(state);
+    const face = geometry.faces.find(({ ids }) => [...edge, witness].every((id) => ids.includes(id)))!;
+    const side = focus({ kind: 'taskField', key: 'p1', wording: 'dihedral-side' });
+    expect(side.flat.pointIds).toEqual([witness]);
+    expect(side.flat.faceIds).toEqual(face.ids);
+    expect(side.cues).toEqual(focus({ kind: 'face', refs: face.ids }).cues);
+    expect(focus(field('p1')).cues).toEqual(focus({ kind: 'point', pointId: witness }).cues);
+  });
+
   it('point, line and parameter references keep their own meanings', () => {
     const base = createInitialState();
     const [a, b] = named(base, ['A', 'B']);

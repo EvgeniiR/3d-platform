@@ -6,7 +6,7 @@ import { memoized } from '../solve/solveMemo';
 import { KIND_METHODS } from '../solve/methodSupport';
 import { getTaskSpec, taskTarget, taskTargetAt, taskTargets } from '../solve/types';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
-import { resolveStatementReference, statementReferences, statementText } from '../tasks/statement';
+import { resolveStatementReference, statementParts, statementReferences, statementText } from '../tasks/statement';
 import { DOCUMENT_VERSION } from './document';
 import { excludedLessonAdditions } from './lessonAdditions';
 import { canonicalDocument, parseDocument } from './persist';
@@ -58,10 +58,12 @@ describe('ordered public volume targets', () => {
         .filter((ref) => ref.kind === 'taskField')
         .map((ref) => ref.key),
     ).toEqual(['numerator', 'denominator']);
-    const text = statementText(state);
-    expect(text.indexOf(resolveStatementReference(state, { kind: 'taskField', key: 'numerator' }).text)).toBeLessThan(
-      text.lastIndexOf(resolveStatementReference(state, { kind: 'taskField', key: 'denominator' }).text),
-    );
+    const rendered = statementParts(state).filter((part) => part.kind === 'reference' && part.type === 'taskField');
+    expect(rendered).toEqual([
+      expect.objectContaining({ reference: { kind: 'taskField', key: 'numerator', wording: 'solid-name' }, valid: true }),
+      expect.objectContaining({ reference: { kind: 'taskField', key: 'denominator', wording: 'solid-name' }, valid: true }),
+    ]);
+    expect(statementText(state)).toContain(`Найдите отношение объёма ${rendered[0].text} к объёму ${rendered[1].text}.`);
     for (const slots of [
       { numerator: [denominator], denominator: [numerator] },
       { numerator: [numerator], denominator: [numerator] },

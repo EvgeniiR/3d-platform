@@ -15,8 +15,8 @@ describe('inverse volume givens at the document boundary', () => {
       let state = reducer(createInitialState(), { type: 'set-template-param', key: 'volumeUnknown', value: 'a' });
       state = reducer(state, { type: 'set-scale', scale });
       expect(resolveStatementReference(state, { kind: 'parameter', key: 'volume' }).text).toBe(expected);
-      expect(statementText(state)).toContain(`объём = ${expected}`);
-      expect(statementText(state)).not.toContain('длина ребра');
+      expect(statementText(state)).toContain(`Объём равен ${expected}.`);
+      expect(statementText(state)).not.toMatch(/длина ребра/iu);
       const document = toDocumentState(state);
       expect(document.version).toBe(DOCUMENT_VERSION);
       const parsed = parseDocument(JSON.parse(JSON.stringify(document)));

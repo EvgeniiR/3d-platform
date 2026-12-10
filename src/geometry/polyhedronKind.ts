@@ -67,7 +67,10 @@ function adjective(n: number, grammaticalCase: GrammaticalCase): string {
  * Russian name of the kind, e.g. «правильная четырёхугольная пирамида» (nominative, the default),
  * «правильную четырёхугольную пирамиду» (accusative), «правильной четырёхугольной пирамиды» (genitive).
  */
-export function polyhedronKindLabel(kind: PolyhedronKind, grammaticalCase: GrammaticalCase = 'nominative'): string {
+export function polyhedronKindLabel<T extends Pick<PolyhedronKind, 'code' | 'n' | 'vertices' | 'faces'>>(
+  kind: T,
+  grammaticalCase: GrammaticalCase = 'nominative',
+): string {
   const nominative = grammaticalCase === 'nominative';
   const accusative = grammaticalCase === 'accusative';
   const genitive = grammaticalCase === 'genitive';

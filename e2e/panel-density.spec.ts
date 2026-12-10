@@ -95,7 +95,7 @@ for (const locale of ['ru', 'en'] as const) {
       await expect(fields.nth(0).locator('.question-field__value')).toHaveText('AB');
       await expect(fields.nth(1).locator('.question-field__value')).toHaveText('AC');
       const chips = reading.locator('.statement-token--taskField .statement-token__value');
-      await expect(chips).toHaveText(['AB', 'AC']);
+      await expect(chips.locator('.statement-token__label')).toHaveText(['AB', 'AC']);
       // Reading links are compact shortcuts; the primary canonical controls keep 40/48 px targets.
       const overlaps = await chips.evaluateAll((nodes) =>
         nodes.flatMap((node, index) => {

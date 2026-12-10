@@ -95,9 +95,9 @@ describe('the statement of a task about a polyhedron on points', () => {
       statementParts(state, [])
         .map((part) => (part.kind === 'text' ? part.text : part.text))
         .join('');
-    expect(text(asked)).toMatch(/^Дана фигура: куб ABCDA₁B₁C₁D₁ с параметрами .*\. Определите вид тела: многогранник ABCD₁\.$/);
+    expect(text(asked)).toMatch(/^Дан куб ABCDA₁B₁C₁D₁\. Длина ребра равна .*\. Определите вид многогранника ABCD₁\.$/);
     const figure = run(asked, { type: 'set-slot-target', key: 'body', value: 'figure' });
-    expect(text(figure)).toMatch(/Определите вид тела: ABCDA₁B₁C₁D₁\.$/);
+    expect(text(figure)).toMatch(/Определите вид куба\.$/);
     // The linked statement still names the field it was written for.
     expect(taskFieldsMissingFromStatement(asked)).toEqual([]);
   });

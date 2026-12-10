@@ -48,12 +48,12 @@ describe('round-solid proofs retain their selected givens', () => {
         expect(text).not.toContain('высота равна');
         expect(text).not.toContain('системе координат');
         if (params.radiusMode === 'diameter') {
-          expect(text).toContain('диамет');
+          expect(text).toMatch(/диамет/iu);
           expect(text).not.toContain('радиус');
         }
         if (params.heightMode === 'slant') expect(text).toContain('образующая равна 5');
         if (params.heightMode === 'inclination') expect(text).toContain('угол образующей с плоскостью основания равен 45°');
-        if (params.heightMode === 'axial-diagonal') expect(text).toContain('диагональ осевого сечения равна 10');
+        if (params.heightMode === 'axial-diagonal') expect(text).toContain('Диагональ осевого сечения равна 10');
         expect(givenRoundBodyHeight(built, body)).toBeNull();
         expect(roundBodyGivens(built, body)).toEqual({ coordinatePoints: [], missing: [] });
       }
@@ -166,9 +166,9 @@ describe('round-solid proofs retain their selected givens', () => {
       expect(text).toContain('(0; 0; 7)');
       expect(text).not.toContain('образующая равна');
       expect(text).not.toContain('угол образующей');
-      expect(text).not.toContain('диагональ осевого сечения равна');
+      expect(text).not.toContain('Диагональ осевого сечения равна');
       expect(templateCoordinateSteps(data(moved), data(moved).allPoints!).steps).toEqual([]);
-      if (params.radiusMode === 'diameter') expect(text).toContain('диамет');
+      if (params.radiusMode === 'diameter') expect(text).toMatch(/диамет/iu);
       const changedRadius: Scene = {
         ...built,
         bodies: built.bodies.map((candidate) => ({ ...candidate, radius: { kind: 'expr', value: '4' } })),
@@ -176,7 +176,7 @@ describe('round-solid proofs retain their selected givens', () => {
       const certificate = roundTemplateGivens(changedRadius, changedRadius.bodies[0]);
       expect(certificate?.heightMatches).toBe(false);
       expect(certificate?.radiusMatches).toBe(false);
-      expect(statementBodyText(changedRadius, changedRadius.bodies[0], PLAIN_SCALE)).not.toContain('диамет');
+      expect(statementBodyText(changedRadius, changedRadius.bodies[0], PLAIN_SCALE)).not.toMatch(/диамет/iu);
       const geometry = data(changedRadius).bodies![0].geometry;
       expect(
         roundDimensionEvidence(changedRadius, changedRadius.bodies[0], geometry).steps.some(

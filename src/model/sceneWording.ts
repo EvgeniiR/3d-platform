@@ -5,9 +5,9 @@
 
 import { describePolygon } from './polygons';
 import { tr } from '../i18n/messages';
-import { displayName, radToPlain } from '../math/format';
+import { displayName, radToPlain, valueInContextPlain } from '../math/format';
 import { tryParseExact } from '../math/parse';
-import { radDiv, radMul, radSub } from '../math/rad';
+import { RAD_ONE, radDiv, radIsOne, radMul, radNeg, radSign, radSub } from '../math/rad';
 import { bigGcd, rat, ratAdd, ratEq, ratMul, ratSign, ratToNumber, type Rat } from '../math/rational';
 import { type V3, vAdd, vDot, vScale, vSub } from '../math/vec3';
 import { polyhedronKindLabel, type PolyhedronKind } from '../geometry/polyhedronKind';
@@ -88,7 +88,7 @@ const FEMININE_KINDS: ReadonlySet<PolyhedronKind['code']> = new Set([
 ]);
 
 /** The grammatical gender of the name `describePolyhedron` gives, for the sentences built around it. */
-export function polyhedronKindGender(kind: PolyhedronKind | null): 'masculine' | 'feminine' {
+export function polyhedronKindGender(kind: Pick<PolyhedronKind, 'code'> | null): 'masculine' | 'feminine' {
   return kind && FEMININE_KINDS.has(kind.code) ? 'feminine' : 'masculine';
 }
 
@@ -98,7 +98,7 @@ export function polyhedronKindGender(kind: PolyhedronKind | null): 'masculine' |
  * adapter from the scene to `formatPlane`; a record the parser would refuse is spelled by
  * its letters rather than hidden.
  */
-export function describePlane(scene: Scene, ref: PointPlaneRef, style: 'field' | 'phrase', parallel?: string): string {
+export function describePlane(scene: Scene, ref: PointPlaneRef, style: 'field' | 'phrase' | 'statement', parallel?: string): string {
   const def = readPlaneRef(ref);
   if (typeof def === 'string') return ref.refs.map((id) => pointName(scene, id)).join('');
   const tangent = style === 'phrase' ? tangentContact(scene, def) : null;
@@ -147,9 +147,13 @@ export function spacePlaneLabel(section: Pick<SceneSection, 'plane' | 'form' | '
 }
 
 /** The name of the plane in space standing on this definition: a display rule, the records hold points (D-103). */
-function spacePlaneLetter(scene: Scene, ref: PointPlaneRef): string | null {
+function spacePlaneLetter(scene: Scene, ref: PointPlaneRef, unshifted = false): string | null {
   const found = scene.sections.find(
-    (section) => section.target === SPACE_TARGET && spacePlaneLabel(section) !== undefined && samePlaneRef(sectionPlaneRef(section), ref),
+    (section) =>
+      section.target === SPACE_TARGET &&
+      spacePlaneLabel(section) !== undefined &&
+      (!unshifted || planeShare(section.shift)?.n === 0n) &&
+      samePlaneRef(sectionPlaneRef(section), ref),
   );
   return found ? (spacePlaneLabel(found) ?? null) : null;
 }
@@ -488,13 +492,18 @@ function onFaceForDisplay(
  * face traversal — «ABCD», as a statement and a solution name it — and a plane given by
  * parallelism in its bracketed field style, «(K, L ∥ CS)».
  */
-function definitionPlaneName(scene: Scene, def: PointPlaneRef): string {
-  const letter = spacePlaneLetter(scene, definitionPlaneRef(def));
-  if (letter !== null) return letter;
-  if (def.form === undefined) return faceName(scene, def.refs);
+function definitionPlaneName(scene: Scene, def: PointPlaneRef, statement: boolean): string {
+  const ref = definitionPlaneRef(def);
+  const letter = spacePlaneLetter(scene, ref, statement);
+  if (!statement && letter !== null) return letter;
+  if (def.form === undefined) {
+    // The points define the plane. Its current drawing label helps the reader find it.
+    const name = faceName(scene, def.refs);
+    return letter === null ? name : `${name} (${letter})`;
+  }
   // A frame plane is spoken as a phrase: «Oxy», «через A параллельно Oxy» (D-102).
   const frame = COORDINATE_PLANE_FORMS.includes(def.form as (typeof COORDINATE_PLANE_FORMS)[number]) || def.form === 'tangent-generator';
-  return describePlane(scene, definitionPlaneRef(def), frame ? 'phrase' : 'field');
+  return describePlane(scene, ref, frame ? 'phrase' : 'field');
 }
 
 /**
@@ -524,6 +533,28 @@ export function onLineEquationParts(
     subject: subject ? displayName(subject.name) : null,
     vector: edgeName(scene, def.a, def.b),
   };
+}
+
+function lineExtensionText(
+  scene: Scene,
+  def: Extract<PointDef, { kind: 'on-line'; axis?: undefined }>,
+  line: string,
+  subject: string,
+): string | null {
+  const parsed = tryParseExact(def.t);
+  if (!parsed.ok) return null;
+  try {
+    // In A + t·(B − A), the excess beyond A is −t and the excess beyond B is t − 1.
+    const beforeStart = radSign(parsed.value) < 0;
+    const excess = beforeStart ? radNeg(parsed.value) : radSub(parsed.value, RAD_ONE);
+    if (radSign(excess) <= 0) return null;
+    const end = pointName(scene, beforeStart ? def.a : def.b);
+    const length = radIsOne(excess) ? line : `${valueInContextPlain(radToPlain(excess), 'factor')}·${line}`;
+    return tr('на продолжении отрезка {{0}} за точкой {{1}}, причём {{1}}{{2}} = {{3}}', [line, end, subject, length]);
+  } catch {
+    // The vector formula still defines the point when the exact sign is undecidable.
+    return null;
+  }
 }
 
 function describeOffsetLength(scene: Scene, length: OffsetLength, typed?: string): string {
@@ -562,6 +593,7 @@ export function describeDefinition(
   subjectId: string | null = null,
   { lengthText, statement = false }: { lengthText?: string; statement?: boolean } = {},
 ): string {
+  const planeName = (ref: PointPlaneRef) => definitionPlaneName(scene, ref, statement);
   switch (def.kind) {
     case 'coords':
       return tr('координаты');
@@ -638,6 +670,12 @@ export function describeDefinition(
       // exactly where Q is; writing `·AC` there would put Q on the other side of C.
       const line = lineNameForDisplay(scene, def.a, def.b);
       const { from, subject, vector } = onLineEquationParts(scene, def, subjectId);
+      if (statement && subject !== null) {
+        return (
+          lineExtensionText(scene, def, line, subject) ??
+          tr('на прямой {{0}}, вектор {{1}}{{2}} = {{3}}·вектор {{4}}', [line, from, subject, valueInContextPlain(def.t, 'factor'), vector])
+        );
+      }
       // A ghost under the cursor has no name to put on the left of the equals sign, so the
       // same fact is stated the way the ratio row states it — the step, and the end it is
       // counted from — instead of borrowing a letter from a point that may well exist.
@@ -722,40 +760,35 @@ export function describeDefinition(
           ])
         : tr('пересечение {{0}} и {{1}}', [lineNameForDisplay(scene, def.a, def.b), lineNameForDisplay(scene, def.c, def.d)]);
     case 'cross-axis-plane':
-      return tr('пересечение оси {{0}} с плоскостью {{1}}', [axisLabel(def.axis), definitionPlaneName(scene, def.plane)]);
+      return tr('пересечение оси {{0}} с плоскостью {{1}}', [axisLabel(def.axis), planeName(def.plane)]);
     case 'cross-planes':
-      return tr('на общей прямой плоскостей {{0}} и {{1}}', [
-        definitionPlaneName(scene, def.planes[0]),
-        definitionPlaneName(scene, def.planes[1]),
-      ]);
+      return tr('на общей прямой плоскостей {{0}} и {{1}}', [planeName(def.planes[0]), planeName(def.planes[1])]);
     case 'cross-plane': {
       if (def.b !== undefined && def.bounds) {
-        return tr('пересечение ребра {{0}} с плоскостью {{1}}', [lineNameForDisplay(scene, def.a, def.b), definitionPlaneName(scene, def)]);
+        return tr('пересечение ребра {{0}} с плоскостью {{1}}', [lineNameForDisplay(scene, def.a, def.b), planeName(def)]);
       }
       // A corner of a moved section lies on a plane parallel to the one the letters name,
       // not on that plane: saying «с плоскостью MNK» of it would be false (D-013).
       if (def.b === undefined) {
         const along = lineNameForDisplay(scene, ...def.along);
         return planeShare(def.shift)?.n === 0n
-          ? tr('проекция {{0}} на плоскость {{1}} вдоль {{2}}', [pointName(scene, def.a), definitionPlaneName(scene, def), along])
-          : tr('проекция {{0}} на плоскость, параллельную {{1}}, вдоль {{2}}', [
-              pointName(scene, def.a),
-              definitionPlaneName(scene, def),
-              along,
-            ]);
+          ? tr('проекция {{0}} на плоскость {{1}} вдоль {{2}}', [pointName(scene, def.a), planeName(def), along])
+          : tr('проекция {{0}} на плоскость, параллельную {{1}}, вдоль {{2}}', [pointName(scene, def.a), planeName(def), along]);
       }
       const line = lineNameForDisplay(scene, def.a, def.b);
       if (planeShare(def.shift)?.n !== 0n) {
-        return tr('пересечение {{0}} с плоскостью, параллельной {{1}}', [line, definitionPlaneName(scene, def)]);
+        return tr('пересечение {{0}} с плоскостью, параллельной {{1}}', [line, planeName(def)]);
       }
       if (statement && def.form === 'parallel-line') {
         const plane = describePlane(scene, definitionPlaneRef(def), 'phrase', tr(' параллельно прямой '));
         return tr('пересечение прямой {{0}} с плоскостью, проходящей {{1}}', [line, plane]);
       }
-      return tr('пересечение {{0}} с плоскостью {{1}}', [line, definitionPlaneName(scene, def)]);
+      return tr('пересечение {{0}} с плоскостью {{1}}', [line, planeName(def)]);
     }
-    case 'foot-plane':
-      return tr('проекция {{0}} на плоскость {{1}}', [pointName(scene, def.point), definitionPlaneName(scene, def)]);
+    case 'foot-plane': {
+      const args = [pointName(scene, def.point), planeName(def)];
+      return statement ? tr('ортогональная проекция {{0}} на плоскость {{1}}', args) : tr('проекция {{0}} на плоскость {{1}}', args);
+    }
     case 'triangle-point':
       return triangleCentreWords(def.centre, faceName(scene, def.refs));
     case 'bisector-foot':
@@ -796,7 +829,7 @@ export function describeDefinition(
     }
     case 'normal-offset': {
       const length = describeOffsetLength(scene, def.length, lengthText);
-      const args = [definitionPlaneName(scene, def), pointName(scene, def.point), length, pointName(scene, def.toward)];
+      const args = [planeName(def), pointName(scene, def.point), length, pointName(scene, def.toward)];
       return def.opposite === true
         ? tr(
             'конец перпендикуляра к плоскости {{0}}, восставленного из {{1}}, длиной {{2}}, по другую сторону от плоскости, чем {{3}}',
@@ -807,16 +840,24 @@ export function describeDefinition(
             args,
           );
     }
-    case 'reflect-plane':
-      return tr('симметрична {{0}} относительно плоскости {{1}}', [pointName(scene, def.point), definitionPlaneName(scene, def)]);
+    case 'reflect-plane': {
+      const args = [pointName(scene, def.point), planeName(def)];
+      return statement
+        ? tr('точка, симметричная точке {{0}} относительно плоскости {{1}}', args)
+        : tr('симметрична {{0}} относительно плоскости {{1}}', args);
+    }
     case 'foot-line':
       if (def.axis !== undefined) return tr('проекция {{0}} на ось {{1}}', [pointName(scene, def.point), axisLabel(def.axis)]);
       // The foot of a perpendicular is not tied to either end, so the line takes the
       // figure's name. It is «прямая» and not «ребро»: the foot is the one on the whole
       // line and can land outside the edge that was picked to fix it.
       return tr('проекция {{0}} на прямую {{1}}', [pointName(scene, def.point), lineNameForDisplay(scene, def.a, def.b)]);
-    case 'reflect-point':
-      return tr('симметрична {{0}} относительно {{1}}', [pointName(scene, def.point), pointName(scene, def.center)]);
+    case 'reflect-point': {
+      const args = [pointName(scene, def.point), pointName(scene, def.center)];
+      return statement
+        ? tr('точка, симметричная точке {{0}} относительно точки {{1}}', args)
+        : tr('симметрична {{0}} относительно {{1}}', args);
+    }
     case 'homothety': {
       const factor = tryParseExact(def.factor);
       return tr('образ {{0}} при гомотетии с центром {{1}} и коэффициентом {{2}}', [

@@ -63,6 +63,14 @@ export function statementFocus(
       color: 'focus',
       filled,
     }));
+  if (resolved.faceIds) {
+    const ids = resolved.faceIds;
+    const face = geometry.faces.find((candidate) => candidate.ids.length === ids.length && candidate.ids.every((id) => ids.includes(id)));
+    if (face) {
+      flat.faceIds = face.ids;
+      return result(facesCue([face]));
+    }
+  }
   const slot = referencedSlot(state, reference);
   const target =
     reference.kind === 'taskField' && slot?.target

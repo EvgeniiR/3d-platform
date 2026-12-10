@@ -193,7 +193,7 @@ describe('editing the mathematical givens', () => {
   it('regenerates untouched product statements and preserves authored references for explicit repair', () => {
     let generated = reducer(createInitialState(), { type: 'set-template', id: 'cube' });
     generated = reducer(generated, { type: 'set-template-param', key: 'definition', value: 'face-diagonal' });
-    expect(statementText(generated)).toContain('диагональ грани');
+    expect(statementText(generated)).toMatch(/диагональ грани/iu);
     expect(
       generated.statement.mode === 'scene' &&
         generated.statement.nodes.some(

@@ -1097,6 +1097,11 @@ export function taskFieldToken(page: Page, label: string): Locator {
   return page.locator(`.task-panel .statement-token__value[title^=${JSON.stringify(`${label}:`)}]:visible`).first();
 }
 
+/** The mathematical label inside a reading link. */
+export function taskFieldLabel(page: Page, label: string): Locator {
+  return taskFieldToken(page, label).locator('.statement-token__label');
+}
+
 /** Open the canonical field's name picker through its explicit full-size action. */
 export async function openTaskField(page: Page, label: string): Promise<Locator> {
   await openTaskFields(page);

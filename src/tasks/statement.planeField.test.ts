@@ -1,25 +1,46 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { createInitialState, reducer } from '../app/store';
+import { setAppLocale } from '../i18n/locale';
 import type { PlaneSlotValue } from '../solve/types';
-import { resolveStatementReference, statementText } from './statement';
+import { createSceneStatement, resolveStatementReference, statementParts, statementText } from './statement';
 
-/**
- * The statement token of the section task's plane field: a plane given by parallelism reads
- * as itself, «(K, L ∥ SC)», and stands for every point it is made of.
- */
+afterEach(() => setAppLocale('ru'));
+
+/** The same live field reads as a compact label or a construction within its sentence. */
 describe('the statement token of a plane field holding a plane given by parallelism', () => {
   const start = reducer(createInitialState(), { type: 'set-task-kind', kind: 'section' });
   const id = (name: string) => start.scene.points.find((point) => point.name === name)?.id ?? '';
-  const held = (value: PlaneSlotValue | string[]) => ({ ...start, slots: { ...start.slots, plane: value } });
+  const held = (value: PlaneSlotValue | string[]) => {
+    const state = { ...start, slots: { ...start.slots, plane: value } };
+    return { ...state, statement: createSceneStatement(state) };
+  };
   const token = (value: PlaneSlotValue | string[]) => resolveStatementReference(held(value), { kind: 'taskField', key: 'plane' });
 
-  const forms: { form: PlaneSlotValue['form']; names: string[]; text: string }[] = [
-    { form: 'parallel-line', names: ['A', 'B', 'C', 'C1'], text: '(A, B ∥ CC₁)' },
-    { form: 'parallel-lines', names: ['A', 'B', 'C', 'B', 'B1'], text: '(A ∥ BC, BB₁)' },
-    { form: 'parallel-plane', names: ['A1', 'A', 'B', 'C'], text: '(A₁ ∥ ABC)' },
+  const forms: { form: PlaneSlotValue['form']; names: string[]; text: string; ru: string; en: string }[] = [
+    {
+      form: 'parallel-line',
+      names: ['A', 'B', 'C', 'C1'],
+      text: '(A, B ∥ CC₁)',
+      ru: 'плоскостью, проходящей через A и B параллельно прямой CC₁',
+      en: 'the plane through A and B parallel to line CC₁',
+    },
+    {
+      form: 'parallel-lines',
+      names: ['A', 'B', 'C', 'B', 'B1'],
+      text: '(A ∥ BC, BB₁)',
+      ru: 'плоскостью, проходящей через A параллельно прямым BC и BB₁',
+      en: 'the plane through A parallel to lines BC and BB₁',
+    },
+    {
+      form: 'parallel-plane',
+      names: ['A1', 'A', 'B', 'C'],
+      text: '(A₁ ∥ ABC)',
+      ru: 'плоскостью, проходящей через A₁ параллельно плоскости ABC',
+      en: 'the plane through A₁ parallel to plane ABC',
+    },
   ];
 
-  for (const { form, names, text } of forms) {
+  for (const { form, names, text, ru, en } of forms) {
     it(`${form}: one symbolic name, valid, every ref among its points`, () => {
       const refs = names.map(id);
       const resolved = token({ refs, form });
@@ -27,7 +48,14 @@ describe('the statement token of a plane field holding a plane given by parallel
       expect(resolved.valid).toBe(true);
       expect(resolved.broken).toBe(false);
       expect(new Set(resolved.pointIds)).toEqual(new Set(refs));
-      expect(statementText(held({ refs, form }))).toContain(`плоскостью ${text}`);
+      const state = held({ refs, form });
+      expect(statementText(state)).toContain(`Постройте сечение ${ru}. Найдите его площадь.`);
+      const operandTokens = statementParts(state).filter(
+        (part) => part.kind === 'reference' && part.reference.kind === 'taskField' && part.reference.key === 'plane',
+      );
+      expect(operandTokens).toEqual([expect.objectContaining({ text: ru, pointIds: refs, valid: true })]);
+      setAppLocale('en');
+      expect(statementText(held({ refs, form }))).toContain(`Construct the section by ${en}. Find its area.`);
     });
   }
 

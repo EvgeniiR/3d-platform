@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialState, reducer } from '../app/store';
-import { givenRoundBodyHeight } from './bodyStatement';
+import { givenRoundBodyHeight, statementBodyText } from './bodyStatement';
 import { createSceneStatement, generatedStatementWarning, statementParts, statementText } from './statement';
 import { dimensionalPlain, PLAIN_SCALE, SYMBOL_SCALE, unitScale } from '../math/dimension';
 import { slotIds } from '../solve/types';
@@ -27,6 +27,20 @@ for (const template of ['cylinder', 'cone', 'sphere'] as const) {
     }
   });
 }
+
+it('states slant height separately in the live target and retains the ordinary body caption', () => {
+  let state = reducer(createInitialState(), { type: 'set-template', id: 'cone' });
+  state = reducer(state, { type: 'set-template-param', key: 'r', value: '3' });
+  state = reducer(state, { type: 'set-template-param', key: 'heightMode', value: 'slant' });
+  state = reducer(state, { type: 'set-template-param', key: 'slantHeight', value: '5' });
+  state = reducer(state, { type: 'set-scale', scale: unitScale('cm') });
+  state = reducer(state, { type: 'set-task-kind', kind: 'section' });
+  expect(statementText(state)).toMatch(/радиусом 3\sсм\. Образующая равна 5\sсм\./);
+  if (state.statement.mode !== 'scene') throw new Error('Expected a linked statement');
+  const authored = reducer(state, { type: 'set-scene-statement', nodes: state.statement.nodes });
+  expect(statementText(authored)).toBe(statementText(state));
+  expect(statementBodyText(state.scene, state.scene.bodies[0], state.scale)).toMatch(/радиусом 3\sсм, а образующая равна 5\sсм/);
+});
 
 it('does not turn a redefined or moved axis height into an authored given', () => {
   let state = reducer(createInitialState(), { type: 'set-template', id: 'cylinder' });
@@ -240,11 +254,11 @@ it.each([
       const state = at(value);
       const text = statementText(state);
       expect(text).toContain(`${prefix}${value.replace('-', '−')}`);
-      expect(text).toContain('попарно различны');
-      expect(text).toContain('M, N, K');
+      expect(text).toContain(definition === 'sphere-angle' ? 'попарно различны' : 'трёх различных образующих');
+      expect(text).toContain('M, N и K');
       if (definition === 'sphere-angle') expect(text).toContain('горизонтальной плоскости через центр');
       const points = statementParts(state).filter((part) => part.kind === 'reference' && part.reference.kind === 'point');
-      expect(points.filter((part) => part.text.includes(prefix))).toHaveLength(3);
+      expect(points.filter((part) => ['M', 'N', 'K'].includes(part.text))).toHaveLength(3);
       expect(generatedStatementWarning(state)).toBeNull();
     }
     // A moved point at a different level or latitude invalidates the common premise.

@@ -220,8 +220,8 @@ test('a task field token wears the accent its own object has in the drawing', as
     await nextFrames(page);
   }
   await expect(accented.first()).toBeVisible();
-  await expect(walkthroughCard(page).locator('.statement-token--cue-a .statement-token__value')).toHaveText('AB');
-  await expect(walkthroughCard(page).locator('.statement-token--cue-b .statement-token__value')).toHaveText('AC');
+  await expect(walkthroughCard(page).locator('.statement-token--cue-a .statement-token__label')).toHaveText('AB');
+  await expect(walkthroughCard(page).locator('.statement-token--cue-b .statement-token__label')).toHaveText('AC');
 
   // Not merely «some colour»: the same colour the drawing gave that object.
   for (const accent of ['a', 'b']) {

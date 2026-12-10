@@ -1,7 +1,7 @@
 import {
   chooseDrawingTool,
   openTaskFields,
-  taskFieldToken,
+  taskFieldLabel,
   inspectorAction,
   SPOT,
   canvas,
@@ -451,7 +451,7 @@ test('a right press during a request names the object and opens no menu', async 
   await expect(chosenObjects(page)).toHaveCount(2);
   // The question is asked of those very objects: both fields of the task are filled.
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Первая прямая')).toHaveText('AB');
+  await expect(taskFieldLabel(page, 'Первая прямая')).toHaveText('AB');
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Вторая прямая')).toHaveText('BB₁');
+  await expect(taskFieldLabel(page, 'Вторая прямая')).toHaveText('BB₁');
 });
