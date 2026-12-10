@@ -165,9 +165,8 @@ function normalOfVectors(
  *
  * Three points: the normal is the cross product of two vectors of the plane, exactly as every
  * other plane of the coordinate method. Every other form has no three points to read — the
- * plane is fixed by a point and two directions, or by a point and a parallel plane — so the
- * normal is the cross product of the two directions the field names, or the parallel plane's
- * own normal, and the plane is then drawn through the field's first point. `outline` is the
+ * plane's normal is computed from the directions, read from the parallel plane, or taken
+ * from the given perpendicular line. The plane passes through the field's first point. `outline` is the
  * polygon the plane cuts out of the figure, when there is one: a plane given by parallelism
  * has no three corners to draw a sheet through.
  */
@@ -186,6 +185,7 @@ export function cuttingPlaneStep(
   const [p, q, r] = given.through;
   // The step that prints the cross product: a pair's second plane has no separate normal step.
   const crossStep = options.crossStep ?? `${options.id}-normal`;
+  const normalName = options.normal ?? 'n';
   const name = (point: Pt) => displayName(point.name);
   const pair = ([a, b]: [Pt, Pt]) => `${name(a)}${name(b)}`;
   let derived: ReturnType<typeof normalOfVectors>;
@@ -231,6 +231,19 @@ export function cuttingPlaneStep(
       );
       break;
     }
+    case 'perpendicular-line': {
+      const [a, b] = given.perpendicularTo;
+      const direction = vSub(b.position, a.position);
+      if (vIsZero(direction)) return null;
+      derived = {
+        normal: direction,
+        lines: [`\\vec{${normalName}}=${vectorLine(a, b, direction)}`],
+        note: tr('Плоскость перпендикулярна прямой {{0}}, поэтому её нормаль — направляющий вектор этой прямой.', [pair([a, b])]),
+      };
+      points = [p, a, b];
+      note = tr('В уравнении плоскости используем её нормаль и координаты точки {{0}}, через которую она проходит.', [name(p)]);
+      break;
+    }
     case 'parallel-plane': {
       const [a, b, c] = given.parallelTo!;
       derived = normalOfVectors(
@@ -261,39 +274,49 @@ export function cuttingPlaneStep(
   const dValue = radNeg(vDot(derived.normal, p.position));
   const integers = toSmallestIntegers([derived.normal.x, derived.normal.y, derived.normal.z, dValue]);
   const cueOutline = given.form === 'points' ? planeOutline(p, q, r) : outline;
-  const directions: [[Pt, Pt], [Pt, Pt]] =
-    given.form === 'points'
-      ? [
-          [p, q],
-          [p, r],
-        ]
-      : given.form === 'parallel-line'
-        ? [[p, q], given.lines[0]]
-        : given.form === 'parallel-lines'
-          ? [given.lines[0], given.lines[1]]
-          : [
-              [given.parallelTo![0], given.parallelTo![1]],
-              [given.parallelTo![0], given.parallelTo![2]],
-            ];
-  const [first, second] = directions;
-  const [planeCue, normalCue] = normalPlaneCues(
-    p.position,
-    [
-      [first[0].position, first[1].position],
-      [second[0].position, second[1].position],
-    ],
-    (options.normal ?? 'n').replace('_1', '₁').replace('_2', '₂'),
-    cueOutline,
-    false,
-    derived.normal,
-  );
-  const directionCues = directions.map(([from, to], index): Cue => ({
-    kind: 'vector',
-    from: from.position,
-    to: to.position,
-    color: index === 0 ? 'a' : 'b',
-    label: pair([from, to]),
-  }));
+  const normalLabel = normalName.replace('_1', '₁').replace('_2', '₂');
+  let planeCue: Cue;
+  let normalCue: Cue;
+  let directionCues: Cue[] = [];
+  if (given.form === 'perpendicular-line') {
+    const [a, b] = given.perpendicularTo;
+    planeCue = { kind: 'plane', plane: given.plane, color: 'aux', ...(cueOutline ? { outline: cueOutline } : {}) };
+    normalCue = { kind: 'vector', from: a.position, to: b.position, color: 'result', label: normalLabel };
+  } else {
+    const directions: [[Pt, Pt], [Pt, Pt]] =
+      given.form === 'points'
+        ? [
+            [p, q],
+            [p, r],
+          ]
+        : given.form === 'parallel-line'
+          ? [[p, q], given.lines[0]]
+          : given.form === 'parallel-lines'
+            ? [given.lines[0], given.lines[1]]
+            : [
+                [given.parallelTo![0], given.parallelTo![1]],
+                [given.parallelTo![0], given.parallelTo![2]],
+              ];
+    const [first, second] = directions;
+    [planeCue, normalCue] = normalPlaneCues(
+      p.position,
+      [
+        [first[0].position, first[1].position],
+        [second[0].position, second[1].position],
+      ],
+      normalLabel,
+      cueOutline,
+      false,
+      derived.normal,
+    );
+    directionCues = directions.map(([from, to], index): Cue => ({
+      kind: 'vector',
+      from: from.position,
+      to: to.position,
+      color: index === 0 ? 'a' : 'b',
+      label: pair([from, to]),
+    }));
+  }
   const cues = [planeCue, ...directionCues, normalCue];
   const reference = given.form === 'parallel-plane' ? given.parallelTo : undefined;
   const referenceAnchor = reference?.[0].position;

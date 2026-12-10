@@ -34,6 +34,10 @@ const positive = (ctx: BuildContext, key: string, label: string): Rad => require
 
 function cubeDimensions(ctx: BuildContext): Record<string, Rad> {
   const mode = ctx.choice('definition');
+  if (mode === 'surface-area') {
+    const area = positive(ctx, 'surfaceArea', tr('Площадь полной поверхности'));
+    return { a: sqrtPositive(radMulRat(area, rat(1n, 6n)), tr('Длина ребра')) };
+  }
   const a =
     mode === 'face-diagonal'
       ? divideOrRefuse(positive(ctx, 'faceDiagonal', tr('Диагональ грани')), radSqrtInt(2), tr('Длина ребра'))
@@ -48,6 +52,7 @@ function cubeInput(key: string, ctx: BuildContext): Rad | null {
   if (key === 'a') return a;
   if (key === 'faceDiagonal') return radMul(a, radSqrtInt(2));
   if (key === 'spaceDiagonal') return radMul(a, radSqrtInt(3));
+  if (key === 'surfaceArea') return radMulRat(square(a), rat(6n));
   return null;
 }
 
@@ -76,6 +81,12 @@ function boxDimensions(ctx: BuildContext): Record<string, Rad> {
   }
   const a = positive(ctx, 'a', ab);
   const b = positive(ctx, 'b', ad);
+  if (mode === 'surface-area') {
+    const area = positive(ctx, 'surfaceArea', tr('Площадь полной поверхности'));
+    const sideArea = radSub(radMulRat(area, rat(1n, 2n)), radMul(a, b));
+    const c = requirePositive(divideOrRefuse(sideArea, radAdd(a, b), aa1), aa1);
+    return { a, b, c };
+  }
   if (mode === 'space-diagonal') {
     const diagonal = divideOrRefuse(positive(ctx, 'spaceDiagonal', ac1), a, `${ac1} / ${ab}`);
     const baseSide = divideOrRefuse(b, a, `${ad} / ${ab}`);
@@ -89,6 +100,10 @@ function boxDimensions(ctx: BuildContext): Record<string, Rad> {
 function boxInput(key: string, ctx: BuildContext): Rad | null {
   const dimensions = boxDimensions(ctx);
   if (key in dimensions) return dimensions[key];
+  if (key === 'surfaceArea') {
+    const { a, b, c } = dimensions;
+    return radMulRat(radAdd(radMul(a, b), radAdd(radMul(b, c), radMul(a, c))), rat(2n));
+  }
   const axes: Record<string, string[]> = {
     spaceDiagonal: ['a', 'b', 'c'],
     baseDiagonal: ['a', 'b'],
@@ -113,6 +128,7 @@ const BASE_MEASURE: ParamDef = {
     { value: 'side', label: tr('стороной') },
     { value: 'circumradius', label: tr('радиусом описанной окружности') },
     { value: 'inradius', label: tr('радиусом вписанной окружности') },
+    { value: 'diagonal', label: tr('диагональю квадрата'), when: { n: ['4'] } },
   ],
 };
 
@@ -133,6 +149,15 @@ function baseMeasureParams(): ParamDef[] {
       kind: 'expr',
       default: '1',
       when: { baseMeasure: ['inradius'] },
+    },
+    {
+      key: 'squareDiagonal',
+      label: 'BD',
+      labelKind: 'notation',
+      labelFor: (name) => name('B') + name('D'),
+      kind: 'expr',
+      default: '2*√2',
+      when: { baseMeasure: ['diagonal'] },
     },
   ];
 }
@@ -168,6 +193,10 @@ function regularSide(ctx: BuildContext, n: number): Rad {
       unitBase(n).inradius,
       tr('Сторона основания'),
     );
+  if (mode === 'diagonal') {
+    const diagonal = ctx.name('B') + ctx.name('D');
+    return divideOrRefuse(positive(ctx, 'squareDiagonal', diagonal), radSqrtInt(2), tr('Сторона основания'));
+  }
   return positive(ctx, 'a', tr('Сторона основания'));
 }
 
@@ -228,6 +257,7 @@ function regularInput(key: string, ctx: BuildContext, pyramid: boolean): Rad | n
   const dimensions = pyramid ? pyramidDimensions(ctx) : prismDimensions(ctx);
   const { a, h } = dimensions;
   if (key === 'a' || key === 'h') return dimensions[key];
+  if (key === 'squareDiagonal') return n === 4 ? radMul(a, radSqrtInt(2)) : null;
   if (key === SECTION_AREA_KEY) return pyramid && n === 4 ? squarePyramidSectionArea(a, h, squarePyramidSectionLabel(ctx.name)) : null;
   if (key === 'baseCircumradius') return radMul(a, unitCircumradius(n));
   const base = unitBase(n);
@@ -255,6 +285,17 @@ function pyramidChoice(key: string, ctx: BuildContext): string | null {
   return null;
 }
 
+function surfaceAreaParam(defaultValue: string): ParamDef {
+  return {
+    key: 'surfaceArea',
+    label: tr('Площадь полной поверхности'),
+    kind: 'expr',
+    dimensionPower: 2,
+    default: defaultValue,
+    when: { definition: ['surface-area'] },
+  };
+}
+
 export const REGULAR_TEMPLATES: TemplateDef[] = [
   {
     id: 'cube',
@@ -274,11 +315,13 @@ export const REGULAR_TEMPLATES: TemplateDef[] = [
           { value: 'edge', label: tr('ребром') },
           { value: 'face-diagonal', label: tr('диагональю грани') },
           { value: 'space-diagonal', label: tr('диагональю куба') },
+          { value: 'surface-area', label: tr('площадью полной поверхности') },
         ],
       },
       { key: 'a', label: tr('Длина ребра'), kind: 'expr', default: '4', when: { definition: ['edge'] } },
       { key: 'faceDiagonal', label: tr('Диагональ грани'), kind: 'expr', default: '4*√2', when: { definition: ['face-diagonal'] } },
       { key: 'spaceDiagonal', label: tr('Диагональ куба'), kind: 'expr', default: '4*√3', when: { definition: ['space-diagonal'] } },
+      surfaceAreaParam('96'),
     ],
     resolveDimensions: cubeDimensions,
     deriveInput: cubeInput,
@@ -310,6 +353,7 @@ export const REGULAR_TEMPLATES: TemplateDef[] = [
           { value: 'edges', label: tr('тремя рёбрами') },
           { value: 'space-diagonal', label: tr('двумя сторонами основания и диагональю') },
           { value: 'face-diagonals', label: tr('диагоналями трёх граней') },
+          { value: 'surface-area', label: tr('двумя сторонами основания и площадью полной поверхности') },
         ],
       },
       {
@@ -319,7 +363,7 @@ export const REGULAR_TEMPLATES: TemplateDef[] = [
         labelFor: (name) => name('A') + name('B'),
         kind: 'expr',
         default: '4',
-        when: { definition: ['edges', 'space-diagonal'] },
+        when: { definition: ['edges', 'space-diagonal', 'surface-area'] },
       },
       {
         key: 'b',
@@ -328,7 +372,7 @@ export const REGULAR_TEMPLATES: TemplateDef[] = [
         labelFor: (name) => name('A') + name('D'),
         kind: 'expr',
         default: '3',
-        when: { definition: ['edges', 'space-diagonal'] },
+        when: { definition: ['edges', 'space-diagonal', 'surface-area'] },
       },
       {
         key: 'c',
@@ -375,6 +419,7 @@ export const REGULAR_TEMPLATES: TemplateDef[] = [
         default: '√34',
         when: { definition: ['face-diagonals'] },
       },
+      surfaceAreaParam('94'),
     ],
     resolveDimensions: boxDimensions,
     deriveInput: boxInput,

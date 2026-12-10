@@ -79,6 +79,7 @@ describe('semantic template presentation', () => {
       c: 'P₁P₅',
       spaceDiagonal: 'P₁P₇',
       volume: 'Объём',
+      surfaceArea: 'Площадь полной поверхности',
       baseDiagonal: 'P₁P₃',
       faceDiagonalAB: 'P₁P₆',
       faceDiagonalAD: 'P₁P₈',

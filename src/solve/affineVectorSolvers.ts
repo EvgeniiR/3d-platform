@@ -269,7 +269,7 @@ function planeLevelReading(
 
 function segmentPlane(input: SolveInput): SolveOutcome | null {
   const given = planeOfSlot(input, 'plane');
-  if (typeof given === 'string') return null;
+  if (typeof given === 'string' || given.form === 'perpendicular-line') return null;
   const [a] = input.slots.from,
     [b] = input.slots.to;
   // A share already named as a point of the plane has a shorter direct vector argument.

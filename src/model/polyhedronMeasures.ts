@@ -133,13 +133,7 @@ export function measuresOfPolyhedron(faces: readonly (readonly V3[])[], preferre
    * writes the terms out, and twelve copies of that root is not a total anyone can read.
    * `12√(32+4√3)` is the same exact number and the way it is written on a blackboard.
    */
-  const surfaceTerms: RootSumTerm[] = [];
-  for (const face of measured) {
-    const same = surfaceTerms.find((term) => radEq(term.radicand, face.area.underRoot));
-    if (same) same.coefficient = ratAdd(same.coefficient, rat(1n));
-    else surfaceTerms.push({ coefficient: rat(1n), radicand: face.area.underRoot });
-  }
-
+  const surfaceTerms = polyhedronSurfaceTerms(measured);
   return {
     apex,
     faces: measured,
@@ -148,4 +142,16 @@ export function measuresOfPolyhedron(faces: readonly (readonly V3[])[], preferre
     surfaceTerms,
     surface: rootSumValue(surfaceTerms),
   };
+}
+
+/** Collect exact face areas, combining equal radicals before they are displayed. */
+export function polyhedronSurfaceTerms(faces: readonly PolyhedronFaceMeasure[]): RootSumTerm[] {
+  const terms: RootSumTerm[] = [];
+  for (const face of faces) {
+    const same = terms.find((term) => radEq(term.radicand, face.area.underRoot));
+    if (same) same.coefficient = ratAdd(same.coefficient, rat(1n));
+    else terms.push({ coefficient: rat(1n), radicand: face.area.underRoot });
+  }
+
+  return terms;
 }

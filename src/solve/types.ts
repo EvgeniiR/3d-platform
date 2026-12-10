@@ -1,3 +1,4 @@
+import type { SolidMeasureOptions } from './solidMeasureOptions';
 import type { SolveSearchDiagnostics } from './searchDiagnostics';
 import { tr } from '../i18n/messages';
 /** Task kinds, solution steps and cues for the 3D scene. */
@@ -16,7 +17,17 @@ import type { CheckedCoordinateProof } from './coordinates/types';
 import type { CheckedCoordinatePresentation } from './coordinates/presentationTypes';
 import type { CoordinateAnswerDefinitionEvidence } from './coordinates/answerDefinitionTypes';
 import { answerDefinitionsKey, type AnswerDefinitions } from './answerDefinitions';
-import { readPlaneRef, type PlaneForm, type PlaneRef } from '../model/planeRef';
+import {
+  EQUATION_PLANE_TASK,
+  FRAME_PLANE_TASK,
+  PERPENDICULAR_PLANE_TASK,
+  TANGENT_PLANE_TASK,
+  isSolverBlindForm,
+  readPlaneRef,
+  type PlaneForm,
+  type PlaneRef,
+  type PointPlaneForm,
+} from '../model/planeRef';
 
 export interface Pt {
   id: string;
@@ -306,8 +317,7 @@ export type MethodSolveOutcome = { readonly search?: SolveSearchDiagnostics } & 
  * explains the construction argues from, and a method that has not learned a form refuses it
  * rather than falling back to three points.
  */
-export interface GivenPlane {
-  form: Exclude<PlaneForm, 'perpendicular-line'> | 'points';
+interface GivenPlaneGeometry {
   /** The points the plane passes through: three, two (parallel to a line) or one. */
   through: Pt[];
   /** The lines it is parallel to, by two points each: one for `parallel-line`, two for `parallel-lines`. */
@@ -319,6 +329,9 @@ export interface GivenPlane {
   /** The field-style name — «MNK», «(K, L ∥ SC)» — as text and as TeX. */
   name: { display: string; tex: string };
 }
+
+export type GivenPlane = GivenPlaneGeometry &
+  ({ form: Exclude<PlaneForm, 'perpendicular-line'> | 'points' } | { form: 'perpendicular-line'; perpendicularTo: [Pt, Pt] });
 
 export type PerpendicularTaskKind = 'prove-lines-perpendicular' | 'prove-line-plane-perpendicular' | 'prove-planes-perpendicular';
 
@@ -420,6 +433,8 @@ export interface SlotSpec {
    * points and refuses the other forms in words.
    */
   planeDefinitions?: true;
+  /** This field also accepts a plane through one point perpendicular to a line. */
+  perpendicularPlane?: true;
   /**
    * The slot chooses a **body**, not points: the value is `figure` (the figure's polyhedron),
    * the id of a round body or the id of a polyhedron on points. A separate flag is needed
@@ -656,7 +671,7 @@ const TASK_SOURCES: TaskSpec[] = [
     method: 'Через уравнение плоскости и параметр точки пересечения на прямой отрезка.',
     formulaTex: '\\dfrac{AK}{KB}=\\dfrac{t}{1-t},\\quad K=A+t\\,\\overrightarrow{AB}\\in\\alpha',
     slots: [
-      { ...threePointPlane('plane', 'Плоскость'), planeDefinitions: true },
+      { ...threePointPlane('plane', 'Плоскость'), planeDefinitions: true, perpendicularPlane: true },
       { key: 'from', label: 'Начало отрезка', count: 1 },
       { key: 'to', label: 'Конец отрезка', count: 1 },
     ],
@@ -903,8 +918,8 @@ export function slotTakes(spec: SlotSpec, role: StatementRole): boolean {
 }
 
 /**
- * A plane field holding a plane given by parallelism (D-097): the construction as the
- * section on the drawing writes it, `refs` in the flat layout of its form.
+ * A plane field holding a plane given by its construction (D-097): the same record the
+ * section on the drawing holds, with point ids in the role order of its form.
  */
 export interface PlaneSlotValue {
   refs: string[];
@@ -913,14 +928,14 @@ export interface PlaneSlotValue {
 
 /**
  * What a task field holds: point ids (or a body id in a target field), or — in a plane field
- * that accepts it (`SlotSpec.planeDefinitions`) — a plane given by parallelism. A plane
+ * that accepts it (`SlotSpec.planeDefinitions`) — a constructed plane. A plane
  * through three points is always the list, never an object: one spelling per plane.
  */
 export type SlotValue = string[] | PlaneSlotValue;
 
 type SlotValueLike = readonly string[] | Readonly<PlaneSlotValue>;
 
-/** The field holds a plane given by parallelism. */
+/** The field holds a plane given by its construction. */
 export function isPlaneSlotValue(value: SlotValueLike | undefined): value is Readonly<PlaneSlotValue> {
   return value !== undefined && !Array.isArray(value);
 }
@@ -977,18 +992,29 @@ export function threePointPlaneOnly(spec: Pick<SlotSpec, 'label'>): string {
   return tr('Поле «{{0}}» принимает только плоскость по трём точкам', [spec.label]);
 }
 
-/**
- * The field holds everything it waits for. One test of fullness for the whole platform: a
- * list is full at its count, a plane given by parallelism when it is structurally whole.
- */
+/** Whether a task's plane field can hold the selected construction, before geometry is resolved. */
+export function planeFieldFormRefusal(spec: SlotSpec, form: PointPlaneForm | undefined): string | null {
+  if (form === undefined) return null;
+  if (isSolverBlindForm(form)) {
+    if (form === 'equation') return EQUATION_PLANE_TASK;
+    if (form === 'tangent-generator') return TANGENT_PLANE_TASK;
+    return FRAME_PLANE_TASK;
+  }
+  if (!spec.planeDefinitions) return threePointPlaneOnly(spec);
+  return form === 'perpendicular-line' && !spec.perpendicularPlane ? PERPENDICULAR_PLANE_TASK : null;
+}
+
+/** The field is complete when its construction is admitted and all its roles are filled. */
 export function slotFilled(spec: SlotSpec, chosen: SlotValueLike | undefined): boolean {
-  if (isPlaneSlotValue(chosen)) return typeof readPlaneRef(chosen) !== 'string';
+  if (isPlaneSlotValue(chosen)) return planeFieldFormRefusal(spec, chosen.form) === null && typeof readPlaneRef(chosen) !== 'string';
   return (chosen?.length ?? 0) >= spec.count;
 }
 
 /** What every solver is given: the exact task as the board and the tests assemble it (`assembleSolveInput`). */
 export interface SolveInput {
   method?: SolutionMethod;
+  /** A lateral surface, a quotient by pi, or both. Absent means the ordinary measure. */
+  solidMeasure?: SolidMeasureOptions;
   /** Task curriculum context, assembled from structural source metadata; never persisted. */
   chapter?: Chapter;
   /** Explicit allowed school chapters; absent permits the supported syllabus, and unverified paths refuse. */

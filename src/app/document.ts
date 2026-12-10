@@ -1,4 +1,6 @@
+import type { SolidMeasureOptions } from '../solve/solidMeasureOptions';
 import type { ClassVariantsSet } from './classVariantsTypes';
+import type { StatementQuestionParts } from './statementQuestionParts';
 import type { ProjectionBase } from '../geometry/project';
 import type { MeasureScale } from '../math/dimension';
 import type { Scene } from '../model/types';
@@ -8,7 +10,7 @@ import type { SlotValue, SolutionMethod, TaskKind } from '../solve/types';
 import type { StoredSolutionProgress } from './solutionProgressTypes';
 
 export const DOCUMENT_FORMAT = 'stereometry-document' as const;
-export const DOCUMENT_VERSION = 44 as const;
+export const DOCUMENT_VERSION = 45 as const;
 
 /**
  * What the central column shows. How many panels is a separate question, `withFigure`.
@@ -35,9 +37,15 @@ export type StepReveal = 'full' | 'question';
 /** The codes in the order the document accepts them. */
 export const STEP_REVEALS: readonly StepReveal[] = ['full', 'question'];
 
-type StatementGenerator = { kind: 'scene' } | { kind: 'library'; taskId: string };
+type StatementGenerator =
+  | {
+      kind: 'scene';
+      /** The teacher's source premises, independent of the generated question. Empty text omits the premise paragraph. */
+      commonGivens?: string;
+    }
+  | { kind: 'library'; taskId: string };
 
-export type StatementState =
+export type StatementState = (
   | {
       mode: 'plain';
       /** Ordinary authored text that is not synchronised with the scene. */
@@ -47,21 +55,33 @@ export type StatementState =
     }
   | {
       mode: 'scene';
-      /** Text and subject references form one editable statement. */
+      /** With explicit parts these nodes hold the common givens. */
       nodes: StatementNode[];
       /** The code that regenerates untouched product copy in the reader's language. */
       generator?: StatementGenerator;
       /** Whether the teacher changed the starting template of the chosen task type. */
       edited: boolean;
-    };
+    }
+) & {
+  /** Ordered prompts with the position of the current mathematical question. */
+  parts?: StatementQuestionParts;
+};
 
 /** Generated copy persists as codes; authored copy persists exactly as entered. */
-export type StoredStatementState = StatementState | { mode: 'generated'; generator: StatementGenerator };
+export type StoredStatementState = StatementState | { mode: 'generated'; generator: StatementGenerator; parts?: StatementQuestionParts };
 
 export function storedStatement(statement: StatementState): StoredStatementState {
   if (statement.mode === 'plain') return statement;
   const { generator, ...authored } = statement;
-  return !statement.edited && generator ? { mode: 'generated', generator } : authored;
+  return !statement.edited && generator
+    ? { mode: 'generated', generator, ...(statement.parts ? { parts: statement.parts } : {}) }
+    : authored;
+}
+
+export function sceneCommonGivens(statement: StatementState): string | undefined {
+  return statement.mode === 'scene' && !statement.edited && statement.generator?.kind === 'scene'
+    ? statement.generator.commonGivens
+    : undefined;
 }
 
 export const STATEMENT_POINT_WORDINGS = ['coordinates', 'name', 'round-measure', 'offset-length'] as const;
@@ -225,6 +245,7 @@ export interface DocumentState {
   revision: number;
   scene: Scene;
   taskKind: TaskKind;
+  solidMeasure?: SolidMeasureOptions;
   /** The prepared explanation; disclosure is bound separately to a reproduced argument. */
   solutionMethod: SolutionMethod;
   /**

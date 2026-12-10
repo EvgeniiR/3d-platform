@@ -1,7 +1,7 @@
 import { tr } from '../i18n/messages';
 import { displayName, escapeName } from '../math/format';
 import { vEq, vParallel, vSub } from '../math/vec3';
-import { parallelPlaneSlot, planeOfSlot } from './givenPlane';
+import { constructedPlaneSlot, planeOfSlot } from './givenPlane';
 import { segmentCue } from './tracePrimitives';
 
 import type { Cue, Pt, SolutionStep, SolveOutcome, TaskKind, SolveInput } from './types';
@@ -38,7 +38,7 @@ export function incidenceOutcome(kind: TaskKind, input: SolveInput): SolveOutcom
     case 'angle-line-plane': {
       const [first, second] = input.slots.line ?? [];
       const given = planeOfSlot(input, 'plane');
-      if (!first || !second || typeof given === 'string' || parallelPlaneSlot(input, 'plane')) return null;
+      if (!first || !second || typeof given === 'string' || constructedPlaneSlot(input, 'plane')) return null;
       const on = (point: Pt): boolean => given.through.some((q) => samePoint(q, point));
       if (!on(first) || !on(second)) return null;
       const line = name([first, second]);
@@ -63,7 +63,7 @@ export function incidenceOutcome(kind: TaskKind, input: SolveInput): SolveOutcom
     case 'distance-point-plane': {
       const [point] = input.slots.point ?? [];
       const given = planeOfSlot(input, 'plane');
-      if (!point || typeof given === 'string' || parallelPlaneSlot(input, 'plane')) return null;
+      if (!point || typeof given === 'string' || constructedPlaneSlot(input, 'plane')) return null;
       if (!given.through.some((q) => samePoint(q, point))) return null;
       const cues: Cue[] = [
         { kind: 'plane', plane: given.plane, outline: given.through.map((p) => p.position), label: given.name.display, color: 'b' },

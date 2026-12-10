@@ -20,10 +20,12 @@ import { describePlane } from '../model/sceneWording';
 import { getTaskSpec, isPlaneSlotValue, slotHasValue, slotIds, type PlaneSlotValue } from '../solve/types';
 import { fillSlotActions } from '../app/slotFill';
 import { referencedSlot, statementNodeRemoval } from '../app/statementTokens';
-import { statementParts, type FieldAccent, type StatementPart } from '../tasks/statement';
+import { statementParts, statementStemParts, type FieldAccent, type StatementPart } from '../tasks/statement';
+import { StatementQuestionEditor } from './StatementQuestionEditor';
 import { Button, Callout, Explanation, type ExplanationState, Segmented } from './atoms';
 import { ConfirmModal } from './Modals';
 import { referenceOptions } from '../tasks/statementReferences';
+import { StatementGivensEditor } from './StatementGivensEditor';
 
 const REFERENCE_TYPE_LABEL: Record<StatementReference['kind'], string> = {
   figure: tr('фигура'),
@@ -423,11 +425,12 @@ function SceneStatementEditor({
   onTaskFieldRequest,
   onReferenceInputStart,
   editing,
-}: StatementEditorProps & { editing: boolean }): ReactNode {
+  onEditPart,
+}: StatementEditorProps & { editing: boolean; onEditPart: () => void }): ReactNode {
   const statement = state.statement.mode === 'scene' ? state.statement : null;
   const nodes = statement?.nodes ?? [];
   const fallbackTextId = [...nodes].reverse().find((node) => node.kind === 'text')?.id;
-  const parts = statementParts(
+  const parts = (editing ? statementStemParts : statementParts)(
     state,
     faces.map((face) => face.ids),
   );
@@ -747,6 +750,10 @@ function SceneStatementEditor({
             setQuery('');
             setActiveOptionIndex(0);
             setPickerOpen(true);
+            return;
+          }
+          if (!nodes.some(({ id }) => id === editId)) {
+            onEditPart();
             return;
           }
           rememberCaret();
@@ -1120,12 +1127,35 @@ export function StatementEditor(props: StatementEditorProps): ReactNode {
             aria-label={tr('Обычный текст условия')}
             placeholder={tr('Введите условие задачи')}
           />
+        ) : state.statement.parts ? (
+          <StatementView parts={statementParts(state)} activePointId={props.sceneHoverPointId} onFocus={props.onReferenceFocus} />
         ) : (
           <p className="statement statement--plain-reading">{state.statement.text || tr('Введите условие задачи')}</p>
         )
       ) : (
-        <SceneStatementEditor {...props} editing={editing} />
+        <SceneStatementEditor
+          {...props}
+          editing={editing}
+          onEditPart={() => {
+            props.onBeginWording?.();
+            setEditing(true);
+          }}
+        />
       )}
+      {editing ? <StatementQuestionEditor key={state.documentId} state={state} dispatch={dispatch} /> : null}
+      {state.statement.mode === 'scene' && !state.statement.edited && state.statement.generator?.kind === 'scene' ? (
+        <StatementGivensEditor
+          key={`${state.documentId}:${state.taskKind}`}
+          visible={props.canEdit !== false && !editing}
+          text={state.statement.generator.commonGivens}
+          onOpen={() => {
+            props.onReferenceInputStart?.();
+            props.onCancelScenePick();
+            props.onReferenceFocus(null);
+          }}
+          onChange={(text) => dispatch({ type: 'set-statement-givens', text })}
+        />
+      ) : null}
     </div>
   );
 }

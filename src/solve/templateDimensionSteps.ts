@@ -188,6 +188,52 @@ export function regularTemplateDimensionSteps(
       ),
     );
   }
+  if ((state.id === 'cube' || state.id === 'box') && raw('definition') === 'surface-area') {
+    const cube = state.id === 'cube';
+    const [a, b, , d, a1] = vertices.map((vertex) => vertex.position);
+    const edge = (end: number) => escapeName(vertices[0].name) + escapeName(vertices[end].name);
+    const [ab, ad, aa1] = [edge(1), edge(3), edge(4)];
+    sides.push(
+      step(
+        'template-given-surface-area',
+        cube ? tr('Ребро куба по площади поверхности') : tr('Третье ребро по площади поверхности'),
+        cube
+          ? [`S=${given('surfaceArea')},\\quad S=6${ab}^2`, `${ab}=\\sqrt{\\dfrac{S}{6}}=${dimension('a')}`]
+          : [
+              `S=${given('surfaceArea')},\\quad ${ab}=${dimension('a')},\\quad ${ad}=${dimension('b')}`,
+              `S=2\\bigl(${ab}\\cdot ${ad}+(${ab}+${ad})\\cdot ${aa1}\\bigr)`,
+              `${aa1}=\\dfrac{S/2-${ab}\\cdot ${ad}}{${ab}+${ad}}=${dimension('c')}`,
+            ],
+        cube
+          ? tr('Поверхность куба состоит из шести равных квадратов. Находим ребро по площади одного квадрата.')
+          : tr('Грани прямоугольного параллелепипеда попарно равны. Из формулы площади поверхности выражаем третье ребро.'),
+        cube ? [segment(a, b)] : [segment(a, b), segment(a, d, undefined, 'b'), segment(a, a1, undefined, 'result')],
+      ),
+    );
+  }
+  if (raw('baseMode') === 'rhombus-diagonals') {
+    const [a, b, c, d] = vertices;
+    const names = [a, b, c, d].map((point) => escapeName(point.name));
+    const [first, second, edge] = [names[0] + names[2], names[1] + names[3], names[0] + names[1]];
+    const centre = vMid(a.position, c.position);
+    sides.push(
+      step(
+        'template-given-rhombus-edge',
+        tr('Сторона ромба по диагоналям'),
+        [
+          `${first}=${given('baseDiagonal')},\\quad ${second}=${given('baseOtherDiagonal')}`,
+          `${edge}=\\dfrac{\\sqrt{${first}^2+${second}^2}}{2}=${dimension('a')}`,
+        ],
+        tr('Диагонали ромба перпендикулярны и делятся пополам. Сторона ромба — гипотенуза треугольника с этими полудиагоналями.'),
+        [
+          segment(a.position, c.position, undefined, 'a'),
+          segment(b.position, d.position, undefined, 'b'),
+          segment(a.position, b.position, undefined, 'result'),
+          rightAngle(centre, a.position, b.position),
+        ],
+      ),
+    );
+  }
   if (state.id !== 'prism' && state.id !== 'pyramid') return { sides, height, circumradiusOnly: false };
   const n = Number(raw('n')),
     halfAngle = 180 / n;
@@ -195,6 +241,20 @@ export function regularTemplateDimensionSteps(
     center = vCentroid(base),
     midpoint = vMid(base[0], base[1]);
   const halfAngleCue: Cue = { kind: 'angle', at: center, toward1: midpoint, toward2: base[0], color: 'b', label: `${halfAngle}°` };
+  if (raw('baseMeasure') === 'diagonal') {
+    const [a, b, , d] = base;
+    const diagonal = escapeName(vertices[1].name) + escapeName(vertices[3].name);
+    const side = escapeName(vertices[0].name) + escapeName(vertices[1].name);
+    sides.push(
+      step(
+        'template-given-base-side',
+        tr('Сторона квадрата по диагонали'),
+        [`${diagonal}=${given('squareDiagonal')},\\quad ${side}=\\dfrac{${diagonal}}{\\sqrt{2}}=${dimension('a')}`],
+        tr('Диагональ квадрата в √2 раза длиннее его стороны по теореме Пифагора.'),
+        [triangle(a, b, d), segment(b, d, undefined, 'b'), segment(a, b, undefined, 'result'), rightAngle(a, b, d)],
+      ),
+    );
+  }
   if (raw('baseMeasure') === 'circumradius')
     sides.push(
       step(

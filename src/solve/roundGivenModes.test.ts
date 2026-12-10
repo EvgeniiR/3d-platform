@@ -90,6 +90,49 @@ describe('round-solid proofs retain their selected givens', () => {
     }
   });
 
+  it('retains slant givens and sphere volume without disclosing derived radii in the condition', () => {
+    const examples = [
+      {
+        kind: 'cone',
+        params: { heightMode: 'slant-angle', slantHeight: '2', slantInclination: '30' },
+        task: 'solid-volume',
+        given: 'Образующая равна 2 и наклонена к плоскости основания под углом 30°',
+        evidence: ['solid-r-slant', 'solid-h-template'],
+        answer: 'V = \\pi',
+      },
+      {
+        kind: 'cone',
+        params: { heightMode: 'height-slant', h: '6', slantHeight: '10' },
+        task: 'solid-volume',
+        given: 'Высота равна 6, образующая равна 10',
+        evidence: ['solid-r-slant'],
+        answer: 'V = 128\\pi',
+      },
+      {
+        kind: 'sphere',
+        params: { radiusMode: 'volume', volumeFactor: '288' },
+        task: 'solid-surface-area',
+        given: 'Объём шара равен 288π',
+        evidence: ['solid-r-volume'],
+        answer: 'S = 144\\pi',
+      },
+    ] as const;
+    for (const { kind, params, task, given, evidence, answer } of examples) {
+      const built = templateScene(kind, params);
+      expect(built.template!.params).not.toHaveProperty('r');
+      const text = statementBodyText(built, built.bodies[0], PLAIN_SCALE, true);
+      expect(text).toContain(given);
+      expect(text).not.toContain('радиус');
+      expect(roundBodyGivens(built, built.bodies[0])).toEqual({ coordinatePoints: [], missing: [] });
+      const result = solve(task, data(built));
+      if (!result.ok) throw new Error(result.error);
+      expect(result.solution.answerTex.split(' \\approx')[0]).toBe(answer);
+      expect(result.solution.steps.slice(0, -1).map((step) => step.id)).toEqual(evidence);
+      for (const { lines } of result.solution.steps)
+        for (const line of lines) expect(() => katex.renderToString(line, { throwOnError: true })).not.toThrow();
+    }
+  });
+
   it('keeps diameter and axial diagonal distinct and derives the radius needed by a height-only request', () => {
     for (const [kind, params] of CASES.filter(([kind, params]) => kind !== 'sphere' && params.radiusMode === 'diameter')) {
       const built = templateScene(kind, params),

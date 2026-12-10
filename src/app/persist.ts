@@ -1,3 +1,4 @@
+import { isSolidMeasureOptions } from '../solve/solidMeasureOptions';
 import { migrateRetiredResearchProgress } from './solutionProgressMigration';
 import { canonicalTaskSlots } from '../tasks/taskSlots';
 import { encodeDocumentExport } from './documentPayload';
@@ -59,7 +60,6 @@ import { COORDINATE_AXES, COORDINATE_PLANES, type CoordinateAxis, type Coordinat
 import {
   COORDINATE_PLANE_FORMS,
   EQUATION_PLANE_TASK,
-  PERPENDICULAR_PLANE_TASK,
   PLANE_FORMS,
   readPlaneRef,
   type PlaneForm,
@@ -95,6 +95,7 @@ import { LABEL_SCALES, PROJECTIONS, type ViewportFlags } from '../scene/view';
 import {
   TASK_SPECS,
   getTaskSpec,
+  planeFieldFormRefusal,
   targetObjectOf,
   targetTakes,
   threePointPlaneOnly,
@@ -128,6 +129,7 @@ import { compileStatementTemplate } from './statementSource';
 import { findLibraryTask } from '../tasks/library';
 import { parseSketch } from './sketchParser';
 import { parseTeacherSolution } from './teacherSolutionParser';
+import { parseStatementQuestionParts } from './statementQuestionParts';
 import { withTeacherSolution } from '../model/teacherSolution';
 import { parseSolutionProgress } from './solutionProgressCodec';
 import { isOneOf, isRecord, isString, Issues, optionalString, type DocumentIssue } from './persistValidation';
@@ -267,7 +269,8 @@ function parsePlaneSlot(
   if (value.form === 'equation') return issues.error(`${path}.form`, planeStructureMessage(EQUATION_PLANE_TASK));
   const form = planeFormPart(value.form, `${path}.form`, issues);
   if (!form.ok || form.form === undefined) return null;
-  if (form.form === 'perpendicular-line') return issues.error(`${path}.form`, planeStructureMessage(PERPENDICULAR_PLANE_TASK));
+  const refusal = planeFieldFormRefusal(spec, form.form);
+  if (refusal) return issues.error(`${path}.form`, planeStructureMessage(refusal));
   if (!Array.isArray(value.refs) || !value.refs.every(isString)) {
     return issues.error(`${path}.refs`, tr('нужен список имён точек'));
   }
@@ -2046,7 +2049,7 @@ export function isWellFormedStatementReference(reference: StatementReference): b
   return parseStatementReference(reference, 'reference', none, none, none, new Issues()) !== null;
 }
 
-function parseStatement(raw: unknown, path: string, scene: Scene, issues: Issues): StoredStatementState | null {
+function parseStatement(raw: unknown, path: string, scene: Scene, issues: Issues, taskKind: TaskKind): StoredStatementState | null {
   const ids = new Set(scene.points.map((point) => point.id));
   const bodies = new Set(scene.bodies.map((body) => body.id));
   const polyhedra = new Set(scene.polyhedra.map((polyhedron) => polyhedron.id));
@@ -2060,10 +2063,19 @@ function parseStatement(raw: unknown, path: string, scene: Scene, issues: Issues
   }
 
   if (!isRecord(raw)) return issues.error(path, tr('условие отсутствует или повреждено'));
+  const parts = raw.parts === undefined ? undefined : parseStatementQuestionParts(raw.parts, `${path}.parts`, taskKind, ids, issues);
+  if (parts === null) return null;
+  const extra = parts ? { parts } : {};
   if (raw.mode === 'generated') {
     if (!isRecord(raw.generator)) return issues.error(`${path}.generator`, tr('Не указан источник автоматического условия.'));
-    if (raw.generator.kind === 'scene') return { mode: 'generated', generator: { kind: 'scene' } };
+    if (raw.generator.kind === 'scene') {
+      const commonGivens = raw.generator.commonGivens;
+      if (commonGivens !== undefined && !isString(commonGivens))
+        return issues.error(`${path}.generator.commonGivens`, tr('Исходные данные должны быть записаны текстом.'));
+      return { mode: 'generated', generator: { kind: 'scene', ...(commonGivens === undefined ? {} : { commonGivens }) }, ...extra };
+    }
     if (raw.generator.kind === 'library' && isString(raw.generator.taskId) && findLibraryTask(raw.generator.taskId)) {
+      if (parts) return issues.error(`${path}.parts`, tr('Подпункты требуют собственного условия.'));
       return { mode: 'generated', generator: { kind: 'library', taskId: raw.generator.taskId } };
     }
     return issues.error(`${path}.generator`, tr('Источник автоматического условия не поддерживается.'));
@@ -2071,11 +2083,11 @@ function parseStatement(raw: unknown, path: string, scene: Scene, issues: Issues
   const edited = raw.edited === true;
   if (raw.mode === 'plain') {
     if (!isString(raw.text)) return issues.error(`${path}.text`, tr('текст условия должен быть записан текстом'));
-    return { mode: 'plain', text: raw.text, edited };
+    return { mode: 'plain', text: raw.text, edited, ...extra };
   }
   if (raw.mode === 'scene') {
     const nodes = parseStatementNodes(raw.nodes, `${path}.nodes`, ids, bodies, polyhedra, issues);
-    return nodes ? { mode: 'scene', nodes, edited } : null;
+    return nodes ? { mode: 'scene', nodes, edited, ...extra } : null;
   }
   return issues.error(`${path}.mode`, tr('условие записано неизвестным способом (ожидается plain или scene)'));
 }
@@ -2119,7 +2131,7 @@ function parseSlots(
       issues.error(`${path}.${key}`, tr('у задачи «{{0}}» нет такого поля', [getTaskSpec(kind).title]));
       continue;
     }
-    // A plane given by parallelism is an object; only a field that accepts it may hold one,
+    // A constructed plane is an object. Only a field that accepts its form may hold one,
     // and every other field refuses it rather than reading its ids as three points (D-075).
     if (isRecord(value)) {
       const plane = parsePlaneSlot(value, `${path}.${key}`, spec, ids, issues);
@@ -2471,6 +2483,8 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   42: (raw) => ({ ...raw, version: 43 }),
   // v44 preserves the wording of linked references when generated text is edited (D-076).
   43: (raw) => ({ ...raw, version: 44 }),
+  // v45 preserves ordered statement parts, authored givens and the requested scope of a solid measure (D-076).
+  44: (raw) => ({ ...raw, version: 45 }),
 };
 
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {
@@ -2516,6 +2530,10 @@ export function parseDocument(input: unknown): ParseOutcome {
     return { ok: false, errors: issues.errors };
   }
   const taskKind = raw.taskKind as TaskKind;
+  const solidMeasure = isSolidMeasureOptions(taskKind, raw.solidMeasure) ? raw.solidMeasure : undefined;
+  if (raw.solidMeasure !== undefined && !solidMeasure) {
+    issues.error('solidMeasure', tr('Искомая величина не подходит для этого типа задачи.'));
+  }
   const solutionMethod = raw.solutionMethod === undefined ? 'coordinate' : raw.solutionMethod;
   if (solutionMethod !== 'coordinate' && solutionMethod !== 'synthetic' && solutionMethod !== 'volume' && solutionMethod !== 'traces') {
     issues.error('solutionMethod', tr('неизвестный метод решения «{{0}}»', [String(solutionMethod)]));
@@ -2528,7 +2546,7 @@ export function parseDocument(input: unknown): ParseOutcome {
   const statement =
     raw.statement === undefined
       ? ({ mode: 'plain', text: '', edited: false } as StatementState)
-      : parseStatement(raw.statement, 'statement', scene, issues);
+      : parseStatement(raw.statement, 'statement', scene, issues, taskKind);
   const scale = parseScale(raw.scale, 'scale', issues);
 
   let documentId = optionalString(raw.documentId)?.trim() ?? '';
@@ -2581,6 +2599,7 @@ export function parseDocument(input: unknown): ParseOutcome {
       revision,
       scene,
       taskKind,
+      ...(solidMeasure ? { solidMeasure } : {}),
       solutionMethod: solutionMethod as SolutionMethod,
       ...(solutionRoute ? { solutionRoute } : {}),
       slots,

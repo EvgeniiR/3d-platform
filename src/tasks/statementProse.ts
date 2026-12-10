@@ -100,6 +100,19 @@ function figureNoun(scene: Scene, grammaticalCase: GrammaticalCase, kindIsQuesti
   const native = verifiedTemplate(scene);
   const template = scene.template;
   const genitive = grammaticalCase === 'genitive';
+  if (native && template?.id === 'parallelepiped' && template.params.baseMode === 'rhombus-diagonals') {
+    const right = template.params.foot === 'A';
+    return {
+      text: right
+        ? genitive
+          ? tr('прямой призмы')
+          : tr('прямая призма')
+        : genitive
+          ? tr('призмы', [], undefined, 'polyhedron.kind')
+          : tr('призма'),
+      feminine: true,
+    };
+  }
   if (native && template?.id === 'trapezoid-prism') {
     return {
       text: genitive ? tr('прямой призмы с равнобедренной трапецией в основании') : tr('прямая призма'),
@@ -131,6 +144,7 @@ export function statedFigureName(
   const noun = figureNoun(scene, grammaticalCase, kindIsQuestion);
   const name = `${noun.text} ${points.map((point) => displayName(point.name)).join('')}`;
   if (grammaticalCase !== 'nominative' || !verifiedTemplate(scene)) return name;
+  if (scene.template?.params.baseMode === 'rhombus-diagonals') return tr('{{0}} с ромбом в основании', [name]);
   if (scene.template?.id === 'parallelogram-pyramid') return tr('{{0}} с параллелограммом в основании', [name]);
   if (scene.template?.id === 'trapezoid-prism') return tr('{{0}} с равнобедренной трапецией в основании', [name]);
   return name;
@@ -156,6 +170,7 @@ const QUANTITY_SENTENCES: Readonly<Record<string, string>> = {
   lateralEdge: 'Боковое ребро равно {{0}}. ',
   faceDiagonal: 'Диагональ грани равна {{0}}. ',
   spaceDiagonal: 'Диагональ куба равна {{0}}. ',
+  surfaceArea: 'Площадь полной поверхности равна {{0}}. ',
   baseCircumradius: 'Радиус описанной около основания окружности равен {{0}}. ',
   baseInradius: 'Радиус вписанной в основание окружности равен {{0}}. ',
   k: 'Высота трапеции в основании равна {{0}}. ',
@@ -188,6 +203,20 @@ export function templateGivenSentences(scene: Scene): StatementChunk[] {
       ? verifiedTemplate(scene)?.points.at(-1)
       : null;
   const chunks: StatementChunk[] = [];
+  if (template.id === 'general-tetrahedron' && params.baseMode === 'orthogonal-edges') {
+    const points = verifiedTemplate(scene)?.points;
+    if (points?.length === 4 && points.every((point) => point !== null)) {
+      const [a, b, c, d] = points;
+      chunks.push(
+        ...statementSentence('Рёбра {{0}}, {{1}} и {{2}} попарно перпендикулярны. ', [
+          { kind: 'line', a: d!.id, b: a!.id },
+          { kind: 'line', a: d!.id, b: b!.id },
+          { kind: 'line', a: d!.id, b: c!.id },
+        ]),
+      );
+    }
+  }
+  const rightRhombicPrism = template.id === 'parallelepiped' && params.baseMode === 'rhombus-diagonals' && params.foot === 'A';
   let notation: StatementChunk[] = [];
   const flush = () => {
     if (notation.length) chunks.push(...statementSentence('Известно, что {{0}}. ', [statementList(notation)]));
@@ -195,6 +224,7 @@ export function templateGivenSentences(scene: Scene): StatementChunk[] {
   };
   for (const parameter of selected) {
     const key = parameter.key;
+    if (rightRhombicPrism && key === 'foot') continue;
     if (tetrahedronApex && key === 'h') continue;
     if (tetrahedronApex && key === 'foot') {
       flush();
@@ -229,7 +259,7 @@ export function templateGivenSentences(scene: Scene): StatementChunk[] {
         continue;
       }
     }
-    const sentence = quantitySentence(template.id, parameter);
+    const sentence = rightRhombicPrism && key === 'h' ? 'Боковое ребро равно {{0}}. ' : quantitySentence(template.id, parameter);
     if (sentence) {
       flush();
       chunks.push(...statementSentence(sentence, [{ kind: 'parameter', key }]));

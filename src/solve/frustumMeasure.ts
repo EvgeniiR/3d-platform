@@ -1,6 +1,6 @@
 /** The coordinate method for the volume and the surface of a frustum of a cone: the school formulas over the exact radii and height. */
 import { tr } from '../i18n/messages';
-import { displayName, piAnswer, piValue, piValueTex, radToTex, rootSumValue, rootValue, valueInContextTex } from '../math/format';
+import { displayName, piValue, piValueTex, radToTex, rootSumValue, rootValue, valueInContextTex } from '../math/format';
 import { radAdd, radAsRat, radFromInt, radMul, radMulRat, radSub } from '../math/rad';
 import { rat } from '../math/rational';
 import { vSub } from '../math/vec3';
@@ -9,6 +9,7 @@ import { givenRoundBodyHeight } from '../model/roundBodyGivens';
 import { measuresOfSolid } from '../model/solidMeasures';
 import { bodyGenitiveName } from '../tasks/bodyStatement';
 import { productSubstitutionTex } from './helpers';
+import { roundMeasureResult } from './roundMeasureResult';
 import { axialSectionDrawing } from './roundAxialDrawing';
 import type { Cue, SolutionStep, SolveInput, SolveOutcome } from './types';
 
@@ -42,7 +43,9 @@ export function solveFrustumMeasure(
   requested: 'volume' | 'surface',
 ): SolveOutcome {
   const { geometry } = body;
-  const measures = measuresOfSolid(geometry);
+  const options = input.solidMeasure;
+  const lateral = options?.surface === 'lateral';
+  const measures = measuresOfSolid(geometry, options?.surface);
   const topSq = geometry.topRadiusSq;
   const heightSq = measures.heightSq!;
   if (requested === 'surface' && measures.slantSq === null)
@@ -126,8 +129,15 @@ export function solveFrustumMeasure(
     return { u, v, uSq, vSq, factor };
   })();
   const value = piValue(rootSumValue(requested === 'volume' ? measures.volumeFactor : measures.surfaceFactor));
-  const symbol = requested === 'volume' ? 'V' : 'S';
-  const rule = requested === 'volume' ? '\\dfrac{1}{3}\\pi h\\left(r^2+rr_2+r_2^2\\right)' : '\\pi\\left(r^2+r_2^2+(r+r_2)l\\right)';
+  const symbol = requested === 'volume' ? 'V' : lateral ? 'S_{\\mathrm{lat}}' : 'S';
+  const targetName = input.scene && definition ? bodyGenitiveName(input.scene, definition) : body.label;
+  const result = roundMeasureResult(requested, targetName, symbol, value, options);
+  const rule =
+    requested === 'volume'
+      ? '\\dfrac{1}{3}\\pi h\\left(r^2+rr_2+r_2^2\\right)'
+      : lateral
+        ? '\\pi(r+r_2)l'
+        : '\\pi\\left(r^2+r_2^2+(r+r_2)l\\right)';
   const substituted =
     requested === 'volume'
       ? productSubstitutionTex([
@@ -138,11 +148,13 @@ export function solveFrustumMeasure(
         ])
       : productSubstitutionTex([
           '\\pi',
-          `\\left(${radToTex(measures.radiusSq)}+${radToTex(topSq)}+\\left(${radius.tex}+${topRadius.tex}\\right)\\cdot ${slant!.tex}\\right)`,
+          lateral
+            ? `\\left(\\left(${radius.tex}+${topRadius.tex}\\right)\\cdot ${slant!.tex}\\right)`
+            : `\\left(${radToTex(measures.radiusSq)}+${radToTex(topSq)}+\\left(${radius.tex}+${topRadius.tex}\\right)\\cdot ${slant!.tex}\\right)`,
         ]);
   const calculation: SolutionStep = {
     id: 'solid-' + requested + '-frustum',
-    title: requested === 'volume' ? tr('Объём') : tr('Площадь полной поверхности'),
+    title: result.title,
     lines: [
       `${symbol}=${rule}`,
       ...(conjugate
@@ -153,27 +165,30 @@ export function solveFrustumMeasure(
           ]
         : []),
       `${symbol}=${substituted}=${piValueTex(value)}`,
+      ...result.quotientLines,
     ],
-    note:
+    note: [
       requested === 'volume'
         ? conjugate
           ? tr(
               'Подставим радиусы как сумму и разность одних и тех же величин. При раскрытии скобок противоположные слагаемые сокращаются, и в формуле объёма остаётся множитель 3u² + v².',
             )
           : tr(
-              'Объём усечённого конуса — треть произведения высоты на сумму площадей оснований и среднего геометрического этих площадей. Подставляем размеры; π остаётся в ответе.',
+              'Объём усечённого конуса — треть произведения высоты на сумму площадей оснований и среднего геометрического этих площадей. Подставляем размеры.',
             )
-        : tr('Складываем площади оснований πr² и πr₂² и площадь боковой поверхности π(r + r₂)l.'),
+        : lateral
+          ? tr('Площадь боковой поверхности усечённого конуса равна π, умноженному на сумму радиусов оснований и на образующую.')
+          : tr('Складываем площади оснований πr² и πr₂² и площадь боковой поверхности π(r + r₂)l.'),
+      ...(options?.divideByPi ? [tr('Делим найденную величину на π.')] : []),
+    ].join(' '),
     cues: [...cues('result'), ...volumeDimensions],
   };
   return {
     ok: true,
     solution: {
-      question: tr(requested === 'volume' ? 'Объём {{0}}' : 'Площадь полной поверхности {{0}}', [
-        input.scene && definition ? bodyGenitiveName(input.scene, definition) : body.label,
-      ]),
+      question: result.question,
       steps: [dimensions, calculation],
-      answerTex: `${symbol} = ${piAnswer(value)}`,
+      answerTex: result.answerTex,
       cues: calculation.cues,
       warnings: [],
     },

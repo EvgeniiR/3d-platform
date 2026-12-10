@@ -45,7 +45,6 @@ const RESULT_NAME: Partial<Record<TaskKind, string>> = {
   'distance-skew-lines': 'd',
   'triangle-area': 'S',
   'tetrahedron-volume': 'V',
-  'solid-volume': 'V',
   section: 'S',
 };
 

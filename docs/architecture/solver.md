@@ -24,7 +24,8 @@ proof pipeline, search objectives and guarantee scope, publication checks and sa
 | Presentation | `claim/semanticExplanation*`, `claim/arithmeticWork.ts`, `claim/semanticPublication.ts`, `publicPresentation.ts`, `stepViews.ts`, `cueLabels.ts`, `solutionLabels.ts`, `planeNames.ts`, `answerShape.ts`, `helpers.ts` | One checked mathematical explanation and arithmetic ledger, shared structural teaching hints, actual bilingual paragraph bounds and theorem-witness drawings; common question, name, plane-order, view and scale decoration |
 | Dimensions | `dimensions.ts`, `roundDimensions.ts`, `templateDimensionSteps.ts` | Normalizing and scale-restoring steps; derived round-body dimensions |
 
-A new task kind needs a spec in `types.ts`, a row in the coordinate table (an explicit refusal until supported), a place in `KIND_METHODS` and exact-result tests; bounded section, skew-distance, perpendicularity, measure, selected-part and whole-solid adapters are enabled for their certified source domains, and ordered volume ratios use coordinate volume decompositions or certified geometric comparisons.
+A new task kind needs a spec in `types.ts`, a row in the coordinate table (an explicit refusal until supported), a place in `KIND_METHODS` and exact-result tests; bounded section, skew-distance, perpendicularity, measure, selected-part and whole-solid adapters are enabled for their certified source domains, and ordered volume ratios use coordinate volume decompositions or certified geometric comparisons. For a segment division ratio, the coordinate solution takes the
+direction of a given perpendicular line as the plane's normal.
 
 ### The step contract
 

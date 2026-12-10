@@ -31,8 +31,8 @@ export type PlaneForm = 'parallel-line' | 'parallel-lines' | 'parallel-plane' | 
  */
 export const NOT_SKEW_PAIR = tr('Прямые не скрещиваются: единственной пары параллельных плоскостей через них нет.');
 
-/** Why a plane through a point perpendicular to a line fills no task field: the solver has not learned it (D-097). */
-export const PERPENDICULAR_PLANE_TASK = tr('Плоскость, перпендикулярная прямой, в задаче не поддерживается');
+/** A plane through a point perpendicular to a line is allowed in specific task fields (D-097). */
+export const PERPENDICULAR_PLANE_TASK = tr('Это поле задачи не принимает плоскость, перпендикулярную прямой');
 
 /** Why a plane of the coordinate frame fills no task field: the solver has not learned it (D-102). */
 export const FRAME_PLANE_TASK = tr('Координатная плоскость в задаче не поддерживается');
@@ -442,7 +442,8 @@ export function formatPlane(def: PlaneDef, names: PlaneNames, style: 'field' | '
       const m = names.point(def.point);
       const line = names.line(...def.line);
       const perpendicular = sign === '∥' ? '⊥' : '\\perp';
-      return field ? `(${m} ${perpendicular} ${line})` : tr('через {{0}} перпендикулярно {{1}}', [m, line]);
+      if (style === 'statement') return tr('через {{0}} перпендикулярно прямой {{1}}', [m, line]);
+      return field ? bracket(`${m} ${perpendicular} ${line}`) : tr('через {{0}} перпендикулярно {{1}}', [m, line]);
     }
     case 'tangent-generator': {
       const m = names.point(def.point);

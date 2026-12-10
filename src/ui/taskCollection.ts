@@ -11,7 +11,9 @@ export function documentStatement(document: DocumentState): string {
   const cached = statements.get(document);
   if (cached !== undefined) return cached;
   const value =
-    document.statement.mode === 'plain' ? document.statement.text : statementText(applyDocumentState(createInitialState(), document));
+    document.statement.mode === 'plain' && !document.statement.parts
+      ? document.statement.text
+      : statementText(applyDocumentState(createInitialState(), document));
   statements.set(document, value);
   return value;
 }

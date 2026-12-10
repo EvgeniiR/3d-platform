@@ -255,6 +255,7 @@ function reduce(state: AppState, action: Action): AppState {
   const documentChanged =
     next.scene !== state.scene ||
     next.taskKind !== state.taskKind ||
+    next.solidMeasure !== state.solidMeasure ||
     next.slots !== state.slots ||
     next.statement !== state.statement ||
     next.scale !== state.scale ||
@@ -268,7 +269,11 @@ function reduce(state: AppState, action: Action): AppState {
   // a construction off the drawing before the walkthrough at the board does not mean solving the
   // task differently, and losing the finished solution at exactly that moment would be the
   // worst answer to «hide». The sketch is the third such exception: it illustrates the statement and does not solve it.
-  const invalidatesSolution = questionEdited(state, next) || next.taskKind !== state.taskKind || next.slots !== state.slots;
+  const invalidatesSolution =
+    questionEdited(state, next) ||
+    next.taskKind !== state.taskKind ||
+    next.slots !== state.slots ||
+    next.solidMeasure !== state.solidMeasure;
   // Answer following keeps the answer through a change of values alone;
   // the solution is recomputed from them where it is drawn (D-024).
   const consistent = !invalidatesSolution

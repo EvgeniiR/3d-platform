@@ -246,10 +246,52 @@ describe('the readable task condition', () => {
     const text = 'Teacher wording\nAB = 5.  Keep spacing.';
     const host = await renderPanel({ ...createInitialState(), statement: { mode: 'plain', text, edited: true } });
     expect(host.querySelector('.statement--plain-reading')?.textContent).toBe(text);
+    expect(host.querySelector('.statement-givens')).toBeNull();
     expect(host.querySelector('textarea')).toBeNull();
     await act(async () => host.querySelector<HTMLButtonElement>('.statement-mode__actions button')!.click());
     expect(host.querySelector('textarea')?.value).toBe(text);
     expect(document.activeElement).toBe(host.querySelector('textarea'));
+  });
+
+  it('applies and clears only the common givens while keeping question references live', async () => {
+    const text = '  Дан куб.\nСторона равна 4.  ';
+    const actions: Action[] = [];
+    const state = { ...createInitialState(), slots: { l1: ['A', 'B'], l2: ['C', 'D'] } };
+    const host = await renderPanel(state, { live: true, actions });
+    const editor = host.querySelector<HTMLElement>('.statement-givens')!;
+    const trigger = editor.querySelector<HTMLButtonElement>('button')!;
+    const givensActions = () => actions.filter((action) => action.type === 'set-statement-givens');
+    expect(editor.hidden).toBe(true);
+    await act(async () => host.querySelector<HTMLButtonElement>('.task-edit')!.click());
+    await act(async () => trigger.click());
+    const input = editor.querySelector('textarea')!;
+    expect(document.activeElement).toBe(input);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, text);
+      input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+    });
+    expect(givensActions()).toEqual([]);
+    await act(async () => editor.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+    expect(givensActions()).toEqual([{ type: 'set-statement-givens', text }]);
+    const surface = host.querySelector('.statement-editor__surface')!;
+    expect(surface.textContent).toContain('  Дан куб.');
+    expect(surface.textContent).toContain('Сторона равна 4.  ');
+    expect(surface.querySelector('br')).not.toBeNull();
+    expect([...surface.querySelectorAll('.statement-token--taskField .statement-token__label')].map((label) => label.textContent)).toEqual([
+      'AB',
+      'CD',
+    ]);
+    expect(document.activeElement).toBe(trigger);
+    await act(async () => trigger.click());
+    expect(editor.querySelector('textarea')?.value).toBe(text);
+    await act(async () =>
+      [...editor.querySelectorAll('button')].find((button) => button.textContent === 'Вернуть автоматические данные')!.click(),
+    );
+    expect(givensActions()).toEqual([
+      { type: 'set-statement-givens', text },
+      { type: 'set-statement-givens', text: null },
+    ]);
+    expect(surface.querySelector('.statement-token--parameter')).not.toBeNull();
   });
 });
 

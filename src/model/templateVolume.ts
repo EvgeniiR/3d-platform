@@ -137,6 +137,8 @@ export function withInverseVolume(template: TemplateDef): TemplateDef {
       const resolved = active(ctx) ? resolve(ctx) : (template.resolveDimensions?.(ctx) ?? { a: ctx.value('a') });
       if (key === 'volume') {
         if (template.id === 'box') return radMul(radMul(resolved.a, resolved.b), resolved.c);
+        if (template.id === 'general-tetrahedron' && resolved.apexEdgeA !== undefined)
+          return radMulRat(radMul(radMul(resolved.apexEdgeA, resolved.apexEdgeB), resolved.apexEdgeC), rat(1n, 6n));
         if (template.id === 'trapezoid-prism')
           return radMulRat(radMul(radMul(radAdd(resolved.a, resolved.b), resolved.k), resolved.h), rat(1n, 2n));
         if (unknowns.includes('b')) {

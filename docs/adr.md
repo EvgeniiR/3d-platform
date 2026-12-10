@@ -349,9 +349,9 @@ this decision rejects for the polyhedron — and it left the platform with two w
 ## D-097. A plane is kept as the construction that fixes it
 
 A section's cutting plane, the plane of a point definition and a plane task field are stored
-the way the teacher gave them: three points, or points together with the lines or the plane
-they are parallel to. A line inside a point definition may likewise be a point and the line it
-is parallel to. Resolution, identity, the spoken name and every solver read that definition;
+the way the teacher gave them: three points or the points and directions that define the
+parallelism or perpendicularity. A line inside a point definition may likewise be a point and
+the line it is parallel to. Resolution, identity, the spoken name and every solver read that definition;
 none of them reduces it to three points.
 
 The rejected alternative keeps «three points» everywhere and adds a hidden point K + (C − S)
@@ -361,8 +361,7 @@ premise «∥ SC» disappears, so the trace method would have to rediscover the 
 coordinates — exactly the evidence D-091 refuses as a reason.
 
 The accepted cost is that every reader of a plane handles each form through one module, and a
-method that has not learned a form refuses it rather than falling back to three points; the
-solver has not learned a plane through a point perpendicular to a line. A
+method that has not learned a form refuses it rather than falling back to three points. A
 definition that fixes no plane — the line lies in it, the two lines are parallel, the point
 lies on the given plane — is refused in words (D-069). Three-point records keep their shape and
 their identities.

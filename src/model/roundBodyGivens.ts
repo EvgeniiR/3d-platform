@@ -73,7 +73,8 @@ export function roundTemplateGivens(scene: Scene, body: SceneBody): RoundTemplat
 /** A declared height is a given; a derived height remains a result even on the native axis. */
 export function givenRoundBodyHeight(scene: Scene, body: SceneBody): string | null {
   const verified = roundTemplateGivens(scene, body);
-  return body.kind !== 'sphere' && verified?.heightMatches && (verified.params.heightMode ?? 'height') === 'height'
+  const mode = verified?.params.heightMode ?? 'height';
+  return body.kind !== 'sphere' && verified?.heightMatches && (mode === 'height' || mode === 'height-slant')
     ? (verified.params.h ?? null)
     : null;
 }

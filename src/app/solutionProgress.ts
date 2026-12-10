@@ -28,7 +28,7 @@ export { SOLUTION_PROGRESS_LIMITS, SOLUTION_PROGRESS_VERSION } from './solutionP
 
 export type SolutionProgressSource = Pick<
   AppState,
-  'scene' | 'taskKind' | 'slots' | 'scale' | 'statement' | 'walkthrough' | 'lessonCheckpoint'
+  'scene' | 'taskKind' | 'solidMeasure' | 'slots' | 'scale' | 'statement' | 'walkthrough' | 'lessonCheckpoint'
 >;
 const SOURCE_KEYS = ['points', 'segments', 'circles', 'polyhedra', 'sections', 'bodies'] as const;
 
@@ -90,6 +90,7 @@ function fingerprintWithSlots(state: SolutionProgressSource, scene: Scene, slots
   return `sq1:${digest({
     scene: mathematicalScene,
     kind: state.taskKind,
+    ...(state.solidMeasure ? { solidMeasure: state.solidMeasure } : {}),
     slots,
     scale: state.scale,
     curriculumSource,

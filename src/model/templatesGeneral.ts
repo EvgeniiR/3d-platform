@@ -4,10 +4,12 @@ import { RAD_ONE, type Rad, radAdd, radEq, radIsZero, radMul, radMulRat, radSign
 import { cosDeg, sinDeg } from '../math/parse';
 import { displayName } from '../math/format';
 import { rat } from '../math/rational';
-import { type V3, v3, vAdd, vCentroid, vLenSq, vMid, vScale, vSub } from '../math/vec3';
+import { type V3, v3, vDot, vAdd, vCentroid, vLenSq, vMid, vScale, vSub } from '../math/vec3';
 import type { BuildContext, NativeName, ParamDef, TemplateDef } from './templateParams';
 import { lowerFirstWord, vertices } from './templateParams';
-import { divideOrRefuse, requirePositive, sqrtPositive, zero } from './templateGeometry';
+import { LETTERS, divideOrRefuse, requirePositive, sqrtPositive, zero } from './templateGeometry';
+
+const ORTHOGONAL_EDGES = ['apexEdgeA', 'apexEdgeB', 'apexEdgeC'] as const;
 
 /**
  * Angles between the two given base sides. cos and sin of these lie in the radical
@@ -103,6 +105,8 @@ function generalBodyParams(spec: GeneralBodySpec): ParamDef[] {
   const triangle = spec.base === 'triangle';
   const tetrahedron = spec.id === 'general-tetrahedron';
   const projected = tetrahedron ? { baseMode: ['sas', 'sss'] } : undefined;
+  const sideModes = triangle ? ['sas', 'sss', 'six-edges'] : ['sas', 'diagonal'];
+  const sideGivens = tetrahedron || !triangle ? { baseMode: sideModes } : undefined;
   const baseWhen = (mode: string) => ({ ...projected, baseMode: [mode] });
   const verticalWhen = (mode: string) => ({ ...projected, verticalMode: [mode] });
   const top = spec.shape === 'prism' ? 'A1' : spec.topVertex;
@@ -129,11 +133,25 @@ function generalBodyParams(spec: GeneralBodySpec): ParamDef[] {
                 label: tr('Двумя сторонами и диагональю {{0}}', ['AC']),
                 labelFor: (name: NativeName) => tr('Двумя сторонами и диагональю {{0}}', [name('A') + name('C')]),
               },
+              { value: 'rhombus-diagonals', label: tr('Диагоналями ромба') },
             ]),
-        ...(tetrahedron ? [{ value: 'six-edges', label: tr('Шестью рёбрами') }] : []),
+        ...(tetrahedron
+          ? [
+              { value: 'six-edges', label: tr('Шестью рёбрами') },
+              { value: 'orthogonal-edges', label: tr('Тремя попарно перпендикулярными рёбрами') },
+            ]
+          : []),
       ],
     },
-    { key: 'a', label: 'AB', labelKind: 'notation' as const, labelFor: (name) => name('A') + name('B'), kind: 'expr', default: '4' },
+    {
+      key: 'a',
+      label: 'AB',
+      labelKind: 'notation',
+      labelFor: (name) => name('A') + name('B'),
+      kind: 'expr',
+      default: '4',
+      when: sideGivens,
+    },
     {
       key: 'b',
       label: spec.sideB,
@@ -141,6 +159,7 @@ function generalBodyParams(spec: GeneralBodySpec): ParamDef[] {
       labelFor: (name) => name('A') + name(triangle ? 'C' : 'D'),
       kind: 'expr',
       default: '3',
+      when: sideGivens,
     },
     {
       key: 'angle',
@@ -173,7 +192,16 @@ function generalBodyParams(spec: GeneralBodySpec): ParamDef[] {
             labelFor: (name: NativeName) => name('A') + name('C'),
             kind: 'expr' as const,
             default: '√37',
-            when: { baseMode: ['diagonal'] },
+            when: { baseMode: ['diagonal', 'rhombus-diagonals'] },
+          },
+          {
+            key: 'baseOtherDiagonal',
+            label: 'BD',
+            labelKind: 'notation' as const,
+            labelFor: (name: NativeName) => name('B') + name('D'),
+            kind: 'expr' as const,
+            default: '6',
+            when: { baseMode: ['rhombus-diagonals'] },
           },
         ]),
     {
@@ -212,6 +240,18 @@ function generalBodyParams(spec: GeneralBodySpec): ParamDef[] {
     },
     ...(tetrahedron
       ? [
+          ...ORTHOGONAL_EDGES.map((key, index) => {
+            const vertex = LETTERS[index];
+            return {
+              key,
+              label: vertex + 'D',
+              labelKind: 'notation' as const,
+              labelFor: (name: NativeName) => name(vertex) + name('D'),
+              kind: 'expr' as const,
+              default: '3',
+              when: { baseMode: ['orthogonal-edges'] },
+            };
+          }),
           {
             key: 'd',
             label: 'AD',
@@ -272,7 +312,7 @@ interface GeneralBase {
 
 /** The base ring is counter-clockwise, A is the origin and AB lies along Ox. */
 function generalBase(spec: GeneralBodySpec, ctx: BuildContext, a: Rad, b: Rad): GeneralBase {
-  if (spec.base === 'parallelogram' && ctx.choice('baseMode') === 'diagonal') {
+  if (spec.base === 'parallelogram' && ['diagonal', 'rhombus-diagonals'].includes(ctx.choice('baseMode'))) {
     const name = ctx.name;
     const diagonal = requirePositive(ctx.value('baseDiagonal'), tr('Длина диагонали {{0}}', [name('A') + name('C')]));
     if (
@@ -385,8 +425,28 @@ interface GeneralResolution {
 function resolveGeneral(spec: GeneralBodySpec, ctx: BuildContext): GeneralResolution {
   const name = ctx.name;
   const ab = name('A') + name('B');
-  const a = requirePositive(ctx.value('a'), tr('Ребро {{0}}', [ab]));
-  const b = requirePositive(ctx.value('b'), tr('Ребро {{0}}', [name('A') + name(spec.base === 'triangle' ? 'C' : 'D')]));
+  const mode = ctx.choice('baseMode');
+  if (spec.id === 'general-tetrahedron' && mode === 'orthogonal-edges') {
+    const [a, b, c] = ORTHOGONAL_EDGES.map((key, index) =>
+      requirePositive(ctx.value(key), tr('Ребро {{0}}', [name(LETTERS[index]) + name('D')])),
+    );
+    return {
+      ring: [v3(a, zero(), zero()), v3(zero(), b, zero()), v3(zero(), zero(), c)],
+      apex: v3(zero(), zero(), zero()),
+      dimensions: { apexEdgeA: a, apexEdgeB: b, apexEdgeC: c },
+    };
+  }
+  let a: Rad;
+  let b: Rad;
+  if (mode === 'rhombus-diagonals') {
+    const p = requirePositive(ctx.value('baseDiagonal'), name('A') + name('C'));
+    const q = requirePositive(ctx.value('baseOtherDiagonal'), name('B') + name('D'));
+    const ratio = divideOrRefuse(q, p, tr('Отношение диагоналей'));
+    a = b = radMul(radMulRat(p, rat(1n, 2n)), sqrtPositive(radAdd(RAD_ONE, radSquare(ratio)), ab));
+  } else {
+    a = requirePositive(ctx.value('a'), tr('Ребро {{0}}', [ab]));
+    b = requirePositive(ctx.value('b'), tr('Ребро {{0}}', [name('A') + name(spec.base === 'triangle' ? 'C' : 'D')]));
+  }
   const { ring, normalized } = generalBase(spec, ctx, a, b);
   const last = ring[ring.length - 1];
   const dimensions: Record<string, Rad> = { a, b, baseX: last.x, baseY: last.y };
@@ -451,6 +511,7 @@ function generalBodyTemplate(spec: GeneralBodySpec): TemplateDef {
     resolveDimensions: (ctx) => resolveGeneral(spec, ctx).dimensions,
     deriveChoice: (key, ctx) => {
       const { ring, apex, dimensions } = resolveGeneral(spec, ctx);
+      if (dimensions.apexEdgeA !== undefined) return null;
       const last = ring[ring.length - 1];
       if (key === 'angle') {
         const cosine = divideOrRefuse(
@@ -476,33 +537,42 @@ function generalBodyTemplate(spec: GeneralBodySpec): TemplateDef {
     },
     deriveInput: (key, ctx) => {
       const { ring, apex, dimensions } = resolveGeneral(spec, ctx);
-      if (key === 'h') return dimensions.h;
-      if (key === 'baseDiagonal' && dimensions.baseDiagonal !== undefined) return dimensions.baseDiagonal;
-      const endpoints: [V3, V3] | undefined =
-        key === 'baseDiagonal' && spec.base === 'parallelogram'
-          ? [ring[0], ring[2]]
-          : key === 'c'
-            ? [ring[1], ring[2]]
-            : key === 'l' || key === 'd'
-              ? [ring[0], apex]
-              : key === 'e'
-                ? [ring[1], apex]
-                : key === 'f'
-                  ? [ring[2], apex]
-                  : undefined;
-      if (!endpoints) return null;
-      const vector = vSub(endpoints[1], endpoints[0]);
+      if (key in dimensions) return dimensions[key];
+      const orthogonalIndex = ORTHOGONAL_EDGES.findIndex((candidate) => candidate === key);
+      if (orthogonalIndex !== -1) {
+        if (spec.id !== 'general-tetrahedron') return null;
+        const [first, second, third] = ring.map((point) => vSub(point, apex));
+        if (![vDot(first, second), vDot(first, third), vDot(second, third)].every(radIsZero)) return null;
+      }
+      const endpoints: Record<string, [V3, V3]> = {
+        a: [ring[0], ring[1]],
+        b: [ring[0], ring.at(-1)!],
+        c: [ring[1], ring[2]],
+        l: [ring[0], apex],
+        d: [ring[0], apex],
+        e: [ring[1], apex],
+        f: [ring[2], apex],
+      };
+      if (spec.base === 'parallelogram') {
+        endpoints.baseDiagonal = [ring[0], ring[2]];
+        if (radEq(dimensions.a, dimensions.b)) endpoints.baseOtherDiagonal = [ring[1], ring[3]];
+      }
+      if (orthogonalIndex !== -1) endpoints[key] = [ring[orthogonalIndex], apex];
+      const pair = endpoints[key];
+      if (!pair) return null;
+      const vector = vSub(pair[1], pair[0]);
       const root = radSqrt(vLenSq(vector));
       if (root !== null) return root;
+      const scale = dimensions.a ?? dimensions.apexEdgeA;
       const unit = v3(
-        ...((['x', 'y', 'z'] as const).map((axis) => divideOrRefuse(vector[axis], dimensions.a, ctx.name('A') + ctx.name('B'))) as [
+        ...((['x', 'y', 'z'] as const).map((axis) => divideOrRefuse(vector[axis], scale, ctx.name('A') + ctx.name('B'))) as [
           Rad,
           Rad,
           Rad,
         ]),
       );
       const unitRoot = radSqrt(vLenSq(unit));
-      return unitRoot === null ? null : radMul(dimensions.a, unitRoot);
+      return unitRoot === null ? null : radMul(scale, unitRoot);
     },
     build: (ctx) => {
       const { ring, apex } = resolveGeneral(spec, ctx);

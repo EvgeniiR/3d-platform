@@ -87,7 +87,7 @@ import { isTrueShapeBase, sameProjectionBase, type ProjectionBase } from '../geo
 import { computeFigure, type FigureFace } from '../model/figure';
 import { SPACE_TARGET, type EdgeStyleOverride, type PointDef, type Scene, type SceneBody } from '../model/types';
 import type { ScenePickHit } from '../scene/renderFigure';
-import { getTaskSpec, slotIds } from '../solve/types';
+import { getTaskSpec, planeFieldFormRefusal, slotIds } from '../solve/types';
 import type { StatementReference } from './document';
 import { questionFieldFilled } from './taskReadiness';
 import { fillSlotActions, slotAcceptsReference } from './slotFill';
@@ -1571,6 +1571,8 @@ function sectionActions(context: ObjectActionContext, id: string, place: ScenePi
   // A moved plane no longer passes through the points a task field would hold, so the
   // bridge into the task waits for the plane to come back — and says so (D-069).
   const shifted = sectionShifted(section);
+  const sectionField = getTaskSpec('section').slots.find(({ plane }) => plane)!;
+  const areaTaskRefusal = shifted ? shiftedSectionReason(scene, section) : planeFieldFormRefusal(sectionField, section.form);
 
   actions.push(
     thicknessAction({ one: tr('сечение'), of: tr('сечения'), bold: tr('жирным') }, section.bold, { type: 'toggle-section-bold', id }),
@@ -1582,9 +1584,9 @@ function sectionActions(context: ObjectActionContext, id: string, place: ScenePi
             group: 'find' as const,
             label: tr('Найти площадь этого сечения'),
             effect: dispatch({ type: 'set-task-from-section', id }),
-            confirm: shifted ? undefined : (taskReplacementConfirmation(context.state, 'section') ?? undefined),
-            disabled: shifted || undefined,
-            hint: shifted ? `${shiftedSectionReason(scene, section)}.` : undefined,
+            confirm: areaTaskRefusal ? undefined : (taskReplacementConfirmation(context.state, 'section') ?? undefined),
+            disabled: areaTaskRefusal !== null || undefined,
+            hint: areaTaskRefusal ? `${areaTaskRefusal}.` : undefined,
             menu: true,
           },
         ]),

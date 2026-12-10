@@ -21,20 +21,21 @@ import { sectionKindGate } from './coordinateSections';
 import { planeFromPoints } from '../geometry/section';
 import { displayName } from '../math/format';
 import { vEq } from '../math/vec3';
-import { getTaskSpec, threePointPlaneOnly, type SolveInput, type SolveOutcome, type TaskKind } from './types';
+import { getTaskSpec, planeFieldFormRefusal, threePointPlaneOnly, type SolveInput, type SolveOutcome, type TaskKind } from './types';
 import { parallelSectionsGate } from './parallelSections';
 import { segmentMeetsPlane, segmentPlaneRefusal } from './segmentPlane';
 import { claimRefusal, isClaimKind } from './claims';
 import { solveConstructionTraces } from './constructionTraces';
 import { incidenceOutcome } from './incidence';
 import { KIND_METHODS, type Offered, hasMethodAlternatives, otherMethodsTail, wordRefusal } from './methodSupport';
+import { solidMeasureRefusal, solidMeasureSupport } from './solidMeasureOptions';
 import { scopeRefusal } from './methodScope';
 import { memoized } from './solveMemo';
 import { canonicalFaces } from './solveInputFaces';
 import { measureTraceSection, proveTraceVertices } from './traceMeasurement';
 import { solveTraces } from './traces';
 import { schoolTraceMeasurement } from './traceSchoolMeasurement';
-import { parallelPlaneSlot, planeOfSlot } from './givenPlane';
+import { constructedPlaneSlot, planeOfSlot } from './givenPlane';
 import type { MethodSolveOutcome, SemanticProofDiagnostics, SolveProofDiagnostics, Solution, SolutionMethod } from './types';
 import { coordinateSectionOutcome } from './coordinates/publicAdapter';
 import { applyMeasureScale } from './dimensions';
@@ -149,7 +150,7 @@ function solveFresh(kind: TaskKind, input: SolveInput): Solved {
   const spec = getTaskSpec(kind);
   const ordinary = ordinaryPointPlaneInput(
     input,
-    spec.slots.filter((slot) => slot.plane && !parallelPlaneSlot(input, slot.key)).map((slot) => slot.key),
+    spec.slots.filter((slot) => slot.plane && !constructedPlaneSlot(input, slot.key)).map((slot) => slot.key),
   );
   if (typeof ordinary === 'string')
     return refused(
@@ -171,13 +172,13 @@ function solveFresh(kind: TaskKind, input: SolveInput): Solved {
       if (kind === 'volume-ratio' && !input.targetSlots?.[slot.key]) return refused(tr('Не выбрано: {{0}}', [slot.label]));
       continue;
     }
-    // A plane given by parallelism is checked as the construction it is, by the resolution
-    // that fixes it (`planeOfSlot`), and only where the field accepts one: every other plane
-    // field keeps three points and says so.
-    if (slot.plane && parallelPlaneSlot(input, slot.key)) {
+    // Check both the slot's supported forms and the exact resolution of the authored plane.
+    if (slot.plane && constructedPlaneSlot(input, slot.key)) {
       if (!slot.planeDefinitions) return refused(threePointPlaneOnly(slot));
       const given = planeOfSlot(input, slot.key);
       if (typeof given === 'string') return refused(given);
+      const problem = planeFieldFormRefusal(slot, given.form === 'points' ? undefined : given.form);
+      if (problem) return refused(problem);
       continue;
     }
     const chosen = input.slots[slot.key] ?? [];
@@ -212,6 +213,13 @@ function solveFresh(kind: TaskKind, input: SolveInput): Solved {
   // A proof task is refused unless its claim holds; every method then proves a true claim (`claims.ts`).
   const refusal = segmentPlaneGate(kind, input) ?? (isClaimKind(kind) ? claimRefusal(kind, input) : null);
   if (refusal !== null) return refused(refusal);
+
+  if (input.solidMeasure !== undefined) {
+    const target = input.targets?.[kind] ?? null;
+    const body = input.bodies?.find(({ id }) => id === target);
+    const error = solidMeasureRefusal(kind, input.solidMeasure, solidMeasureSupport(input.scene, target, body?.geometry.kind));
+    if (error) return refused(error);
+  }
 
   // A method the kind does not have, and a round body under a task of polyhedra, are refused here once.
   const outOfScope = scopeRefusal(kind, input);
@@ -265,6 +273,7 @@ const refused = (error: string): Solved => ({ ok: false, error, search: noSearch
 /** What the method of the input makes of the task, before the steps are looked at and the scale applied; kept once per input. */
 function dispatched(kind: TaskKind, input: SolveInput): MethodSolveOutcome {
   return memoized('method', kind, input, () => {
+    if (input.solidMeasure) return solveCoordinate(kind, input);
     const semantic =
       schoolTraceMeasurement(kind, input) ??
       sectionOutcome(kind, input) ??

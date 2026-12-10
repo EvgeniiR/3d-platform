@@ -62,6 +62,10 @@ function schoolScope(kind: TaskKind, input: SolveInput, method: 'synthetic' | 'v
       : tr(
           'Для круглого тела школьный путь — формула его объёма или площади поверхности через размеры тела. Она показана в способе «По формулам тела».',
         );
+  if (kind === 'solid-surface-area' && input.solidMeasure?.surface === 'lateral')
+    return (
+      tr('Площадь боковой поверхности этого многогранника вычисляется по площадям его боковых граней. ') + otherMethodsTail(kind, method)
+    );
   if (!inScope && method === 'volume')
     return (
       (VOLUME_OR_AREA_KINDS.has(kind)
@@ -88,6 +92,9 @@ function tracesScope(kind: TaskKind, input: SolveInput): string | null {
 /** Why the method of `input` cannot answer this task at all, in the words the reader sees; `null` when it can be asked. */
 export function scopeRefusal(kind: TaskKind, input: SolveInput): string | null {
   const method = input.method ?? 'coordinate';
+  const plane = input.planes?.plane;
+  if (method !== 'coordinate' && plane && typeof plane !== 'string' && plane.form === 'perpendicular-line')
+    return tr('Для плоскости, заданной точкой и нормалью, выберите координатно-векторный метод.');
   if (method === 'traces') return tracesScope(kind, input);
   if (method === 'coordinate')
     return KIND_METHODS[kind].includes(method)

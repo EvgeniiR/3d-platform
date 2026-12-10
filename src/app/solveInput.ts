@@ -4,7 +4,10 @@ import { assembleSolveInput, solveParts, type SolveParts } from '../tasks/taskSo
 import { questionView } from './lessonAdditions';
 import type { AppState } from './store';
 
-type SolveInputState = Pick<AppState, 'scene' | 'walkthrough' | 'lessonCheckpoint' | 'taskKind' | 'slots' | 'statement' | 'scale'>;
+type SolveInputState = Pick<
+  AppState,
+  'scene' | 'walkthrough' | 'lessonCheckpoint' | 'taskKind' | 'solidMeasure' | 'slots' | 'statement' | 'scale'
+>;
 
 /**
  * The exact task the solvers and the method list receive: the shared assembly

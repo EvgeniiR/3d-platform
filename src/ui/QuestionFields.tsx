@@ -10,7 +10,17 @@ import { questionFieldFilled, targetFieldValue } from '../app/taskReadiness';
 import { statementNamesTaskField } from '../app/statementTokens';
 import { referenceOptions } from '../tasks/statementReferences';
 import { describePlane, sectionPlaneName } from '../model/sceneWording';
-import { FIGURE_TARGET, getTaskSpec, isPlaneSlotValue, slotHasValue, slotIds, targetTakes, type SlotSpec } from '../solve/types';
+import { SPACE_TARGET } from '../model/types';
+import {
+  FIGURE_TARGET,
+  getTaskSpec,
+  isPlaneSlotValue,
+  planeFieldFormRefusal,
+  slotHasValue,
+  slotIds,
+  targetTakes,
+  type SlotSpec,
+} from '../solve/types';
 import { Button, Chip, Select } from './atoms';
 import type { QuestionInputController } from './useQuestionInput';
 
@@ -81,11 +91,14 @@ function QuestionField({
     ...options.map((option) => ({ ...option, actions: fillSlotActions(field, option.reference) ?? [], reason: null as string | null })),
     ...(field.plane
       ? state.scene.sections
-          .filter((section) => field.planeDefinitions || section.form === undefined)
+          .filter((section) => planeFieldFormRefusal(field, section.form) === null)
           .map((section) => ({
             key: `section:${section.id}`,
-            label: tr('Плоскость сечения {{0}}', [sectionPlaneName(state.scene, section)]),
-            group: tr('Сечения'),
+            label:
+              section.target === SPACE_TARGET
+                ? tr('Плоскость {{0}}', [sectionPlaneName(state.scene, section)])
+                : tr('Плоскость сечения {{0}}', [sectionPlaneName(state.scene, section)]),
+            group: section.target === SPACE_TARGET ? tr('Плоскости') : tr('Сечения'),
             actions: [
               { type: 'set-active-slot', key: field.key },
               { type: 'pick-section', id: section.id },
@@ -247,7 +260,11 @@ function QuestionField({
         </p>
       ) : null}
       {field.planeDefinitions && !plane ? (
-        <p className="hint hint--tight">{tr('Грань, три точки или плоскость построенного сечения.')}</p>
+        <p className="hint hint--tight">
+          {field.perpendicularPlane
+            ? tr('Грань, три точки или построенная плоскость.')
+            : tr('Грань, три точки или плоскость построенного сечения.')}
+        </p>
       ) : null}
       {byName ? (
         <div

@@ -1,9 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { getTaskSpec, slotFilled, threePointPlaneOnly } from '../solve/types';
+import { setAppLocale } from '../i18n/locale';
+import { SPACE_TARGET } from '../model/types';
+import { solve } from '../solve/solvers';
+import { getTaskSpec, slotFilled, threePointPlaneOnly, type PlaneSlotValue } from '../solve/types';
+import { statementText } from '../tasks/statement';
+import { assembleSolveInput } from '../tasks/taskSolveInput';
 import { planSectionFromTask, sectionOfTaskField, taskFieldOfSection } from './sectionConstructions';
 import { computeFigure } from '../model/figure';
 import { resolveScene } from '../model/resolveScene';
-import { createInitialState, reducer, SHIFTED_SECTION_TASK, type Action, type AppState } from './store';
+import { canonicalDocument, parseDocument } from './persist';
+import {
+  applyDocumentState,
+  createInitialState,
+  reducer,
+  SHIFTED_SECTION_TASK,
+  toDocumentState,
+  type Action,
+  type AppState,
+} from './store';
 import { run } from '../test/storeHarness';
 
 /**
@@ -161,5 +175,98 @@ describe('“Construct a section in the drawing” for a plane given by parallel
     const rebuilt = run(removed, { type: 'add-section-from-task' });
     expect(rebuilt.scene.sections.map((section) => section.id)).toContain(parallel);
     expect(rebuilt.scene.sections.find((section) => section.id === parallel)?.form).toBe('parallel-line');
+  });
+});
+
+/** The perpendicular bisector plane of the space diagonal of a rectangular box. */
+function perpendicularPlaneBoard(target?: string) {
+  const prepared = run(
+    createInitialState(),
+    { type: 'set-template', id: 'box' },
+    { type: 'set-template-param', key: 'a', value: '5' },
+    { type: 'set-template-param', key: 'b', value: '3' },
+    { type: 'set-template-param', key: 'c', value: '4' },
+    { type: 'add-derived-point', def: { kind: 'midpoint', a: 'A', b: 'C1' } },
+  );
+  const midpoint = prepared.scene.points.at(-1)!;
+  const plane: PlaneSlotValue = { refs: [midpoint.id, 'A', 'C1'], form: 'perpendicular-line' };
+  const state = run(prepared, { type: 'rename-point', id: midpoint.id, name: 'M' }, { type: 'add-section', plane, target });
+  return { state, plane, midpoint: midpoint.id, section: state.scene.sections[0].id };
+}
+
+describe('a segment division ratio with a perpendicular plane', () => {
+  it('opens the constructed plane, states its original definition and shows the exact directed ratio', () => {
+    const board = perpendicularPlaneBoard(SPACE_TARGET);
+    const state = run(
+      board.state,
+      { type: 'set-task-kind', kind: 'segment-plane-ratio' },
+      { type: 'set-active-slot', key: 'plane' },
+      { type: 'pick-section', id: board.section },
+      { type: 'pick-point', id: 'A1' },
+      { type: 'pick-point', id: 'B1' },
+    );
+    expect(state.slots).toEqual({ plane: board.plane, from: ['A1'], to: ['B1'] });
+    expect(state.activeSlot).toBeNull();
+    expect(sectionOfTaskField(state.scene, state.taskKind, state.slots, 'plane')?.id).toBe(board.section);
+    expect(statementText(state)).toContain('плоскость, проходящая через M перпендикулярно прямой AC₁, делит отрезок A₁B₁');
+    try {
+      setAppLocale('en');
+      expect(statementText(state)).toContain('plane through M perpendicular to line AC₁');
+    } finally {
+      setAppLocale('ru');
+    }
+
+    const document = canonicalDocument(toDocumentState(state));
+    const parsed = parseDocument(JSON.parse(JSON.stringify(document)));
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
+    const restored = applyDocumentState(createInitialState(), parsed.document);
+    expect(restored.slots).toEqual(state.slots);
+    expect(statementText(restored)).toBe(statementText(state));
+
+    const input = assembleSolveInput(restored);
+    const outcome = solve(state.taskKind, { ...input, method: 'coordinate' });
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.solution.answerTex).toMatch(/=\s*9:16$/);
+    expect(outcome.solution.steps.find(({ id }) => id === 'plane-equation-normal')?.lines).toEqual([
+      '\\vec{n}=\\overrightarrow{AC_{1}} = \\left(5;\\ 3;\\ 4\\right)',
+    ]);
+    for (const method of ['synthetic', 'traces'] as const) {
+      expect(solve(state.taskKind, { ...input, method })).toMatchObject({
+        ok: false,
+        error: expect.stringContaining('координатно-векторный метод'),
+      });
+    }
+
+    const renamed = run(restored, { type: 'rename-point', id: board.midpoint, name: 'P' });
+    expect(statementText(renamed)).toContain('проходящая через P перпендикулярно прямой AC₁');
+    const resized = run(renamed, { type: 'set-template-param', key: 'a', value: '6' });
+    const reverse = { ...resized, slots: { ...resized.slots, from: ['B1'], to: ['A1'] } };
+    const resizedOutcome = solve(state.taskKind, { ...assembleSolveInput(reverse), method: 'coordinate' });
+    if (!resizedOutcome.ok) throw new Error(resizedOutcome.error);
+    expect(resizedOutcome.solution.answerTex).toMatch(/=\s*43:29$/);
+  });
+
+  it('refuses a perpendicular construction in other plane fields and invalid roles in the ratio field', () => {
+    const board = perpendicularPlaneBoard();
+    const refused = run(
+      board.state,
+      { type: 'set-task-kind', kind: 'section' },
+      { type: 'set-active-slot', key: 'plane' },
+      { type: 'pick-section', id: board.section },
+    );
+    expect(refused.slots.plane).toEqual([]);
+    expect(refused.message?.text).toContain('не принимает плоскость, перпендикулярную прямой');
+    const quickTask = run(board.state, { type: 'set-task-from-section', id: board.section });
+    expect(quickTask.slots).toEqual(board.state.slots);
+
+    const document = toDocumentState(refused);
+    for (const [taskKind, refs, path] of [
+      ['section', board.plane.refs, 'slots.plane.form'],
+      ['segment-plane-ratio', [board.midpoint, 'A', 'A'], 'slots.plane.refs'],
+      ['segment-plane-ratio', [board.midpoint, 'A', 'absent'], 'slots.plane.refs'],
+    ] as const) {
+      const parsed = parseDocument({ ...document, taskKind, slots: { plane: { ...board.plane, refs } } });
+      expect(parsed.ok ? [] : parsed.errors.map((error) => error.path)).toContain(path);
+    }
   });
 });

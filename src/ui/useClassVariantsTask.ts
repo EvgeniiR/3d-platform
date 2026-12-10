@@ -15,7 +15,7 @@ export function useClassVariantsTask(
   documentToken = state.documentId,
   sourceScene = state.scene,
 ): ClassVariantsTask {
-  const { statement, scale, taskKind, slots, solutionMethod, solutionRoute } = state;
+  const { statement, scale, taskKind, solidMeasure, slots, solutionMethod, solutionRoute } = state;
   const scene = sourceScene;
   const saved = state.solutionProgress?.walkthrough?.selection;
   const argument = selected?.kind === 'argument' ? selected.intent : saved?.kind === 'argument' ? saved.argument : undefined;
@@ -25,12 +25,13 @@ export function useClassVariantsTask(
       statement,
       scale,
       taskKind,
+      solidMeasure,
       slots,
       solutionMethod,
       solutionRoute,
       documentToken,
       ...(argument ? { argument } : {}),
     }),
-    [scene, statement, scale, taskKind, slots, solutionMethod, solutionRoute, argument, documentToken],
+    [scene, statement, scale, taskKind, solidMeasure, slots, solutionMethod, solutionRoute, argument, documentToken],
   );
 }

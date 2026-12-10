@@ -13,6 +13,7 @@ import type { RouteCode } from '../solve/routes';
 import type { Solution, SolutionMethod, SolutionStep, SolveOutcome, StepPlane } from '../solve/types';
 import { getTaskSpec, usesBodyFormulas } from '../solve/types';
 import { statementParts } from '../tasks/statement';
+import { statementSolvedPart } from '../tasks/statementQuestions';
 import { statementNamesTaskField } from '../app/statementTokens';
 import { Button, Callout, Formula, Popover, Switch } from './atoms';
 import type { FullscreenControl } from './fullscreen';
@@ -329,7 +330,8 @@ export function WalkthroughCard({
   const showSwitch = hasTeacherSteps && (!teaching || solverAvailable);
   const answerWritten = solution === null || hasAnswer(solution);
   const solverLabel = methodOptions.find((option) => option.method === state.solutionMethod)?.label ?? '';
-  const answerLabel = teaching ? tr('Ответ учителя') : tr('Ответ');
+  const solvedPart = teaching ? null : statementSolvedPart(state.statement.parts);
+  const answerLabel = teaching ? tr('Ответ учителя') : solvedPart ? tr('Ответ к пункту {{0}}', [solvedPart]) : tr('Ответ');
   const scale = labelScaleFactor(state.presentation.labelScale) / labelScaleFactor('normal');
   const spec = getTaskSpec(state.taskKind);
   const listRef = useRef<HTMLOListElement>(null);
@@ -510,6 +512,7 @@ export function WalkthroughCard({
           </Callout>
         ) : (
           <>
+            {solvedPart ? <p className="solution__question">{tr('Решение пункта {{0}}', [solvedPart])}</p> : null}
             {solution && !teaching && !statementOwnsQuestion(state) ? <p className="solution__question">{solution.question}</p> : null}
             {solution && solution.warnings.length > 0 ? (
               <Callout kind="info">

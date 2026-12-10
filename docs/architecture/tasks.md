@@ -49,8 +49,10 @@ the figure follows its template: once a vertex is moved off it, the reference re
 instead of leaving a number beside a disagreeing figure, and "Restore the template" brings it back.
 Generated statements name the figure and group compatible givens in dependency order through live references.
 Authored coordinates remain coordinate givens, and grammatical roles for references survive linked edits.
+Teachers can supply the common givens as authored text.
+Optional ordered subquestions retain their text and live proof operands independently of the common givens, and one marked part names the question the walkthrough answers.
 Typed authored text is verbatim; legacy prose without a generator identity stays verbatim even if its edited flag
-is false. Solvers read only `taskKind` and the task fields — never Russian text and never statement tokens
+is false. Solvers read the kind, task fields and requested measure scope (a lateral surface or a quotient by π) from structured data
 (D-012). Every canonical question field remains available through explicit editing below the statement, independently of which fields its prose names. Hover, focus and "insert by picking" are UI state outside `DocumentState`; a reference pick is
 handled by every drawing with the same priority (point, line, round solid, face) and does not change the
 standing tool, and the transient auto-created end of an unfinished line is never offered as a reference.

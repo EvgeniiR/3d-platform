@@ -1,5 +1,5 @@
 import { tr } from '../i18n/messages';
-import { displayName, escapeName, radToTex, rootValue } from '../math/format';
+import { displayName, escapeName, exactValue, piValue, piValueTex, radToTex, rootValue } from '../math/format';
 import { parseExact } from '../math/parse';
 import { rat } from '../math/rational';
 import { type Rad, radFromInt, radIsZero, radMul, radSub } from '../math/rad';
@@ -7,6 +7,7 @@ import { vEq, vLenSq, vSub } from '../math/vec3';
 import type { BodyGeometry } from '../model/bodies';
 import { pointOnRim, pointOnSphereAngle } from '../model/bodySurface';
 import { givenRoundBodyHeight, roundBodyGivens, roundTemplateGivens } from '../model/roundBodyGivens';
+import { coneRadiusFromSlant } from '../model/templatesRound';
 import type { Scene, SceneBody } from '../model/types';
 import { coordsTex, factorTex } from './helpers';
 import { axialSectionDrawing } from './roundAxialDrawing';
@@ -33,7 +34,11 @@ export interface RoundDimensionNeeds {
  */
 export function givenConeSlant(scene: Scene, body: SceneBody): boolean {
   const verified = roundTemplateGivens(scene, body);
-  return body.kind === 'cone' && !!verified?.heightMatches && verified.params.heightMode === 'slant';
+  return (
+    body.kind === 'cone' &&
+    !!verified?.heightMatches &&
+    (verified.params.heightMode === 'slant' || coneRadiusFromSlant(verified.params.heightMode))
+  );
 }
 
 /** Authored coordinates justify only the dimensions consumed by the selected formula. */
@@ -45,8 +50,8 @@ export function roundDimensionEvidence(
 ): RoundDimensionEvidence {
   const heightNeeded = needs.height !== false && body.kind !== 'sphere';
   const verified = roundTemplateGivens(scene, body);
-  const radiusNeeded =
-    needs.radius !== false || (heightNeeded && verified?.heightMatches && (verified.params.heightMode ?? 'height') !== 'height');
+  const nativeHeight = givenRoundBodyHeight(scene, body);
+  const radiusNeeded = needs.radius !== false || (heightNeeded && !!verified?.heightMatches && nativeHeight === null);
   const axial =
     geometry.kind === 'cylinder' &&
     ((radiusNeeded && verified?.radiusMatches && verified.params.radiusMode === 'diameter') ||
@@ -156,11 +161,59 @@ export function roundDimensionEvidence(
       cues: [{ kind: 'body', id: body.id, color: 'aux' }, ...diameterCues],
       ...(axial ? { view: axial.view } : {}),
     });
+  } else if (radiusNeeded && verified?.radiusMatches && verified.params.radiusMode === 'volume' && geometry.kind === 'sphere') {
+    const { params, dimensions } = verified;
+    const volume = piValueTex(piValue(exactValue(parseExact(params.volumeFactor))));
+    const rim = pointOnSphereAngle(geometry, rat(90), rat(0));
+    result.radiusDerived = true;
+    result.steps.push({
+      id: 'solid-r-volume',
+      title: tr('Радиус шара по объёму'),
+      lines: [`V=${volume},\\quad V=\\dfrac{4}{3}\\pi r^3`, `r=\\sqrt[3]{\\dfrac{3V}{4\\pi}}=${radToTex(dimensions.r)}`],
+      note: tr('Из формулы объёма шара выражаем куб радиуса и извлекаем кубический корень.'),
+      cues: [
+        { kind: 'body', id: body.id, color: 'aux' },
+        ...(typeof rim === 'string'
+          ? []
+          : [{ kind: 'segment' as const, from: geometry.center, to: rim, color: 'result' as const, label: 'r' }]),
+      ],
+    });
+  } else if (radiusNeeded && verified?.heightMatches && coneRadiusFromSlant(verified.params.heightMode) && geometry.kind === 'cone') {
+    const { params, dimensions } = verified;
+    const slant = radToTex(parseExact(params.slantHeight));
+    const r = radToTex(dimensions.r);
+    const byAngle = params.heightMode === 'slant-angle';
+    const rim = pointOnRim(geometry, 'base', rat(0));
+    result.radiusDerived = true;
+    result.steps.push({
+      id: 'solid-r-slant',
+      title: tr('Радиус основания по образующей'),
+      lines: byAngle
+        ? [
+            `l=${slant},\\quad\\alpha=${params.slantInclination}^\\circ`,
+            `r=l\\cos\\alpha=${slant}\\cos ${params.slantInclination}^\\circ=${r}`,
+          ]
+        : [`l=${slant},\\quad h=${radToTex(dimensions.h)}`, `r=\\sqrt{l^2-h^2}=${r}`],
+      note: byAngle
+        ? tr('Радиус — прилежащий катет прямоугольного треугольника при угле наклона образующей к основанию.')
+        : tr('Образующая — гипотенуза, а высота и радиус — катеты. Находим радиус по теореме Пифагора.'),
+      cues: [
+        { kind: 'body', id: body.id, color: 'aux' },
+        { kind: 'segment', from: geometry.base, to: geometry.apex, color: 'a', label: 'h' },
+        ...(typeof rim === 'string'
+          ? []
+          : [
+              { kind: 'segment' as const, from: geometry.apex, to: rim, color: 'a' as const, label: 'l' },
+              { kind: 'segment' as const, from: geometry.base, to: rim, color: 'result' as const, label: 'r' },
+              { kind: 'angle' as const, at: geometry.base, toward1: rim, toward2: geometry.apex, color: 'b' as const },
+            ]),
+      ],
+    });
   } else if (radiusNeeded && body.radius.kind === 'expr') {
     result.radiusGiven = true;
   }
   if (heightNeeded && geometry.kind !== 'sphere') {
-    if (givenRoundBodyHeight(scene, body) !== null) {
+    if (nativeHeight !== null) {
       result.heightGiven = true;
     } else if (verified?.heightMatches) {
       result.heightDerived = true;
@@ -178,6 +231,9 @@ export function roundDimensionEvidence(
         note = tr(
           'Образующая конуса задана. Она является гипотенузой прямоугольного треугольника с катетами r и h; высоту находим по теореме Пифагора.',
         );
+      } else if (params.heightMode === 'slant-angle') {
+        lines.push(`l=${radToTex(parseExact(params.slantHeight))},\\quad\\alpha=${params.slantInclination}^\\circ`, `h=l\\sin\\alpha=${h}`);
+        note = tr('Высота — противолежащий катет прямоугольного треугольника при угле наклона образующей к основанию.');
       } else if (params.heightMode === 'inclination') {
         lines.push(
           `\\alpha=${params.slantInclination}^\\circ,\\quad\\operatorname{tg}\\alpha=\\dfrac{h}{r}`,
@@ -220,7 +276,7 @@ export function roundDimensionEvidence(
                   { kind: 'segment' as const, from: geometry.base, to: coneRim, color: 'a' as const, label: 'r' },
                   { kind: 'segment' as const, from: coneRim, to: geometry.apex, color: 'a' as const, label: 'l' },
                   { kind: 'angle' as const, at: geometry.base, toward1: coneRim, toward2: geometry.apex, color: 'b' as const },
-                  ...(params.heightMode === 'inclination'
+                  ...(['inclination', 'slant-angle'].includes(params.heightMode)
                     ? [
                         {
                           kind: 'angle' as const,

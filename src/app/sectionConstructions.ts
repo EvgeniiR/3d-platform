@@ -106,7 +106,9 @@ export function sectionOfTaskField(
   if (!spec?.plane) return null;
   const plane = slotPlaneRef(slots[key]);
   if (!plane) return null;
-  const section = sectionOnPlane(scene, plane, sectionTargetOfTask(taskTarget(kind, slots)));
+  const cut = sectionOnPlane(scene, plane, sectionTargetOfTask(taskTarget(kind, slots)));
+  if (cut && !sectionShifted(cut)) return cut;
+  const section = spec.perpendicularPlane && plane.form === 'perpendicular-line' ? sectionOnPlane(scene, plane, SPACE_TARGET) : null;
   // The field names the plane by its construction. A section moved off it keeps its
   // identity (D-039) but is another plane, so the task no longer speaks about its cut: the
   // statement lights the field's points instead, and the inspector names no field.

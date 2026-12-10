@@ -117,6 +117,7 @@ function documentContentChanged(one: AppState, two: AppState): boolean {
   return (
     sceneChanged ||
     one.taskKind !== two.taskKind ||
+    one.solidMeasure !== two.solidMeasure ||
     one.slots !== two.slots ||
     one.statement !== two.statement ||
     one.scale !== two.scale ||

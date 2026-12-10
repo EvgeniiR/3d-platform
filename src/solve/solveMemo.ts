@@ -25,6 +25,7 @@ import type { TaskKind, SolveInput } from './types';
 type Part = 'object' | 'value' | 'method' | 'route' | 'scale';
 const PARTS: { [Field in keyof SolveInput]-?: Part } = {
   method: 'method',
+  solidMeasure: 'object',
   chapter: 'value',
   curriculum: 'value',
   route: 'route',

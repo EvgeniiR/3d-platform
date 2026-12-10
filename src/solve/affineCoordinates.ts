@@ -473,6 +473,7 @@ export function prepareAffineCoordinates(
     };
     const vector = (from: Pt, to: Pt): V3 => vSub(position(to), position(from));
     const plane = (given: GivenPlane): AffinePlane => {
+      if (given.form === 'perpendicular-line') throw new OutsideAffineDemand();
       const [p, q, r] = given.through;
       let pairs: [Pt, Pt][];
       if (given.form === 'points')

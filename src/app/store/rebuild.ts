@@ -154,7 +154,10 @@ export function rebuild(state: AppState, options: { keepWork: boolean; refit?: b
     const nodes = state.statement.nodes.filter((node) => node.kind === 'text');
     return { ...next, statement: { ...state.statement, nodes: nodes.length ? nodes : [statementTextNode('')] } };
   }
-  return { ...next, statement: createSceneStatement(next) };
+  return {
+    ...next,
+    statement: createSceneStatement(next, next.taskKind, { parts: null, commonGivens: options.keepWork ? undefined : null }),
+  };
 }
 
 /**

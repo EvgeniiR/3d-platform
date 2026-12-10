@@ -1,0 +1,59 @@
+.statement-parts {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0 10px;
+}
+
+.statement-parts > summary {
+  min-height: 40px;
+  padding-block: 10px;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+
+.statement-parts__list {
+  display: grid;
+  gap: 10px;
+  list-style: none;
+  padding: 0;
+  margin: 0 0 10px;
+}
+
+.statement-parts__list > li,
+.statement-parts__draft {
+  display: grid;
+  gap: 6px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.statement-parts__list > li > h4,
+.statement-parts__list > li > p {
+  margin: 0;
+}
+
+.statement-parts__actions,
+.statement-parts__operand {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.statement-parts__actions {
+  margin-bottom: 10px;
+}
+
+.statement-parts__operand {
+  min-inline-size: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.statement-parts textarea.statement--editor {
+  min-height: 72px;
+  width: 100%;
+}
+
+.statement-parts__draft {
+  padding-bottom: 10px;
+}

@@ -774,6 +774,7 @@ function ScopedApp({
   }, [
     state.scene,
     state.taskKind,
+    state.solidMeasure,
     state.slots,
     state.statement,
     state.walkthrough,
@@ -786,7 +787,7 @@ function ScopedApp({
       solutionProgressCompatibility(state.solutionProgress, state, solutionSource) === 'ready'
         ? state.solutionProgress
         : null,
-    [state.solutionProgress, state.taskKind, state.slots, state.scale, state.statement, solutionSource],
+    [state.solutionProgress, state.taskKind, state.solidMeasure, state.slots, state.scale, state.statement, solutionSource],
   );
   const ordinaryRecoveryNeeded =
     compatibleProgress?.walkthrough?.selection.kind === 'argument' ||

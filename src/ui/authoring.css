@@ -259,6 +259,23 @@
 .task-panel .statement-editor__surface--reading .statement-token.is-invalid {
   background: var(--token-invalid);
 }
+.statement-givens:not([hidden]),
+.statement-givens__form {
+  display: grid;
+  gap: 8px;
+}
+.statement-givens > .btn {
+  justify-self: start;
+}
+.statement-givens__form textarea {
+  resize: vertical;
+  font-size: var(--fs-body);
+}
+.statement-givens__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 .statement-text-options {
   margin-block: 8px;
 }

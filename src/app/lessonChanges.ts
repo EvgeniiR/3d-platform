@@ -50,6 +50,7 @@ export function sameLessonDocument(a: DraftSnapshot, b: DraftSnapshot): boolean 
     a.figureEdited === b.figureEdited &&
     same(a.scale, b.scale) &&
     same(a.slots, b.slots) &&
+    same(a.solidMeasure, b.solidMeasure) &&
     same(statementOf(a), statementOf(b)) &&
     (a.scene === b.scene || same(sceneBody(a.scene), sceneBody(b.scene)))
   );
@@ -202,7 +203,8 @@ export function describeLessonChanges(start: DraftSnapshot, now: DraftSnapshot):
   if (!same(was.sketch, is.sketch)) result.changed.push(tr('набросок'));
   if (!same(was.teacherSolution, is.teacherSolution)) result.changed.push(tr('решение учителя'));
 
-  if (start.taskKind !== now.taskKind || !same(start.slots, now.slots)) result.problem.push(tr('данные задачи'));
+  if (start.taskKind !== now.taskKind || !same(start.slots, now.slots) || !same(start.solidMeasure, now.solidMeasure))
+    result.problem.push(tr('данные задачи'));
   if (!same(statementOf(start), statementOf(now))) result.problem.push(tr('условие'));
   if (!same(start.scale, now.scale)) result.problem.push(tr('единица длины'));
 

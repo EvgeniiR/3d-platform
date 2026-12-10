@@ -1,16 +1,25 @@
 /** Exact circular solids defined by the school dimensions actually supplied. */
 import { tr } from '../i18n/messages';
+import { exactCubeRoot } from '../math/cubeRoot';
 import { v3 } from '../math/vec3';
 import { radToPlain } from '../math/format';
 import { cosDeg, sinDeg } from '../math/parse';
-import { RAD_ONE, type Rad, radAdd, radEq, radFromInt, radMul, radMulRat, radSign, radSqrt, radSub } from '../math/rad';
+import { RAD_ONE, type Rad, radAdd, radEq, radFromInt, radMul, radMulRat, radSign, radSqrt, radSquare, radSub } from '../math/rad';
 import { rat } from '../math/rational';
 import type { BuildContext, ParamDef, TemplateDef } from './templateParams';
 import { divideOrRefuse, requirePositive, sqrtPositive, zero, roundFigure } from './templateGeometry';
 
 const INCLINATIONS = ['15', '30', '45', '60', '75'];
 
-function radiusParams(sphere = false): ParamDef[] {
+const CONE_RADIUS_HEIGHT_MODES = ['height', 'slant', 'inclination'];
+
+export function coneRadiusFromSlant(mode: string | undefined): boolean {
+  return mode === 'slant-angle' || mode === 'height-slant';
+}
+
+function radiusParams(kind: 'cylinder' | 'cone' | 'sphere'): ParamDef[] {
+  const sphere = kind === 'sphere';
+  const height: Record<string, readonly string[]> = kind === 'cone' ? { heightMode: CONE_RADIUS_HEIGHT_MODES } : {};
   return [
     {
       key: 'radiusMode',
@@ -18,9 +27,11 @@ function radiusParams(sphere = false): ParamDef[] {
       kind: 'choice',
       role: 'givens',
       default: 'radius',
+      when: height,
       options: [
         { value: 'radius', label: tr('радиусом') },
         { value: 'diameter', label: tr('диаметром') },
+        ...(sphere ? [{ value: 'volume', label: tr('объёмом') }] : []),
       ],
     },
     {
@@ -28,27 +39,56 @@ function radiusParams(sphere = false): ParamDef[] {
       label: sphere ? tr('Радиус') : tr('Радиус основания'),
       kind: 'expr',
       default: sphere ? '3' : '2',
-      when: { radiusMode: ['radius'] },
+      when: { ...height, radiusMode: ['radius'] },
     },
     {
       key: 'diameter',
       label: sphere ? tr('Диаметр') : tr('Диаметр основания'),
       kind: 'expr',
       default: sphere ? '6' : '4',
-      when: { radiusMode: ['diameter'] },
+      when: { ...height, radiusMode: ['diameter'] },
     },
+    ...(sphere
+      ? [
+          {
+            key: 'volumeFactor',
+            label: tr('Коэффициент при π в объёме'),
+            kind: 'expr' as const,
+            dimensionPower: 3 as const,
+            default: '36',
+            when: { radiusMode: ['volume'] },
+          },
+        ]
+      : []),
   ];
 }
 
 function radius(ctx: BuildContext): Rad {
-  return ctx.choice('radiusMode') === 'diameter'
-    ? radMulRat(requirePositive(ctx.value('diameter'), tr('Диаметр')), rat(1n, 2n))
-    : requirePositive(ctx.value('r'), tr('Радиус'));
+  const mode = ctx.choice('radiusMode');
+  if (mode === 'diameter') return radMulRat(requirePositive(ctx.value('diameter'), tr('Диаметр')), rat(1n, 2n));
+  if (mode === 'volume') {
+    const factor = requirePositive(ctx.value('volumeFactor'), tr('Коэффициент при π в объёме'));
+    const root = exactCubeRoot(radMulRat(factor, rat(3n, 4n)));
+    if (root === null) throw Error(tr('По этому объёму радиус шара нельзя выразить в поддерживаемом точном виде.'));
+    return root;
+  }
+  return requirePositive(ctx.value('r'), tr('Радиус'));
 }
 
 function roundDimensions(ctx: BuildContext, cone: boolean): Record<string, Rad> {
-  const r = radius(ctx),
-    mode = ctx.choice('heightMode');
+  const mode = ctx.choice('heightMode');
+  if (mode === 'slant-angle') {
+    const l = requirePositive(ctx.value('slantHeight'), tr('Образующая'));
+    const angle = rat(BigInt(ctx.choice('slantInclination')));
+    return { r: radMul(l, cosDeg(angle)), h: radMul(l, sinDeg(angle)), l };
+  }
+  if (mode === 'height-slant') {
+    const h = requirePositive(ctx.value('h'), tr('Высота'));
+    const l = requirePositive(ctx.value('slantHeight'), tr('Образующая'));
+    const ratio = divideOrRefuse(l, h, tr('Радиус основания'));
+    return { r: radMul(h, sqrtPositive(radSub(radSquare(ratio), RAD_ONE), tr('Радиус основания'))), h, l };
+  }
+  const r = radius(ctx);
   if (mode === 'height') return { r, h: requirePositive(ctx.value('h'), tr('Высота')) };
   if (mode === 'inclination') {
     const angle = rat(BigInt(ctx.choice('slantInclination')));
@@ -62,7 +102,8 @@ function roundDimensions(ctx: BuildContext, cone: boolean): Record<string, Rad> 
 }
 
 function roundInput(key: string, ctx: BuildContext, cone: boolean): Rad | null {
-  const { r, h } = roundDimensions(ctx, cone);
+  const { r, h, l } = roundDimensions(ctx, cone);
+  if (key === 'slantHeight' && l !== undefined) return l;
   if (key === 'r') return r;
   if (key === 'diameter') return radMulRat(r, rat(2n));
   if (key === 'h') return h;
@@ -91,7 +132,7 @@ export const ROUND_TEMPLATES: TemplateDef[] = [
     note: tr('Основания с центрами O и O₁, радиус r'),
     noteFor: (name) => tr('Основания с центрами {{0}} и {{1}}, радиус r', [name('O'), name('O1')]),
     params: [
-      ...radiusParams(),
+      ...radiusParams('cylinder'),
       {
         key: 'heightMode',
         label: tr('Высота определяется'),
@@ -131,7 +172,7 @@ export const ROUND_TEMPLATES: TemplateDef[] = [
     note: tr('Основание с центром O, вершина S, радиус r'),
     noteFor: (name) => tr('Основание с центром {{0}}, вершина {{1}}, радиус r', [name('O'), name('S')]),
     params: [
-      ...radiusParams(),
+      ...radiusParams('cone'),
       {
         key: 'heightMode',
         label: tr('Высота определяется'),
@@ -142,17 +183,25 @@ export const ROUND_TEMPLATES: TemplateDef[] = [
           { value: 'height', label: tr('заданной высотой') },
           { value: 'slant', label: tr('образующей') },
           { value: 'inclination', label: tr('наклоном образующей') },
+          { value: 'slant-angle', label: tr('образующей и её наклоном') },
+          { value: 'height-slant', label: tr('высотой и образующей') },
         ],
       },
-      { key: 'h', label: tr('Высота'), kind: 'expr', default: '5', when: { heightMode: ['height'] } },
-      { key: 'slantHeight', label: tr('Образующая'), kind: 'expr', default: 'sqrt(29)', when: { heightMode: ['slant'] } },
+      { key: 'h', label: tr('Высота'), kind: 'expr', default: '5', when: { heightMode: ['height', 'height-slant'] } },
+      {
+        key: 'slantHeight',
+        label: tr('Образующая'),
+        kind: 'expr',
+        default: 'sqrt(29)',
+        when: { heightMode: ['slant', 'slant-angle', 'height-slant'] },
+      },
       {
         key: 'slantInclination',
         label: tr('Угол образующей с основанием'),
         kind: 'choice',
         default: '45',
         given: 'equals',
-        when: { heightMode: ['inclination'] },
+        when: { heightMode: ['inclination', 'slant-angle'] },
         options: INCLINATIONS.map((value) => ({ value, label: `${value}°` })),
       },
     ],
@@ -211,9 +260,15 @@ export const ROUND_TEMPLATES: TemplateDef[] = [
     group: tr('Круглые тела'),
     note: tr('Центр O, радиус R'),
     noteFor: (name) => tr('Центр {{0}}, радиус R', [name('O')]),
-    params: radiusParams(true),
+    params: radiusParams('sphere'),
     resolveDimensions: (ctx) => ({ r: radius(ctx) }),
-    deriveInput: (key, ctx) => (key === 'r' ? radius(ctx) : key === 'diameter' ? radMulRat(radius(ctx), rat(2n)) : null),
+    deriveInput: (key, ctx) => {
+      const r = radius(ctx);
+      if (key === 'r') return r;
+      if (key === 'diameter') return radMulRat(r, rat(2n));
+      if (key === 'volumeFactor') return radMulRat(radMul(radSquare(r), r), rat(4n, 3n));
+      return null;
+    },
     build: (ctx) => {
       const r = radius(ctx);
       return roundFigure(['O'], [v3(zero(), zero(), zero())], {

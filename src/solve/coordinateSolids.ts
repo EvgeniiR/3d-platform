@@ -6,7 +6,7 @@ import { givenConeSlant, roundDimensionEvidence } from './roundDimensions';
 import { bodyGenitiveName } from '../tasks/bodyStatement';
 import { pointOnRim, pointOnSphereAngle } from '../model/bodySurface';
 import { RAD_ZERO } from '../math/rad';
-import { radToTex, rootValue, piAnswer, piValue, piValueTex, rootSumValue, type RootValue } from '../math/format';
+import { radToTex, rootValue, piValue, piValueTex, rootSumValue, type RootValue } from '../math/format';
 import { rat } from '../math/rational';
 import { productSubstitutionTex, signedSumTex, substitutedTerm } from './helpers';
 import {
@@ -20,6 +20,7 @@ import {
   type SolveOutcome,
 } from './types';
 import { coordinateSteps } from './constructedPoints';
+import { roundMeasureResult } from './roundMeasureResult';
 import { solveFrustumMeasure } from './frustumMeasure';
 import { solvePolyhedronMeasure } from './polyhedronMeasureSteps';
 import { namedPolyhedronKind, polyhedronPoints } from './polyhedronKind';
@@ -51,7 +52,9 @@ export function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surf
   const body = input.bodies?.find((candidate) => candidate.id === target);
   if (!body) return { ok: false, error: tr('Выбранное тело больше не существует или не вычисляется') };
   if (body.geometry.kind === 'frustum') return solveFrustumMeasure(input, { ...body, geometry: body.geometry }, requested);
-  const measures = measuresOfSolid(body.geometry);
+  const options = input.solidMeasure;
+  const lateral = options?.surface === 'lateral';
+  const measures = measuresOfSolid(body.geometry, options?.surface);
   const radius = rootValue(measures.radiusSq);
   const definition = input.scene?.bodies.find((candidate) => candidate.id === body.id);
   const kind = body.geometry.kind;
@@ -164,7 +167,9 @@ export function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surf
    * formula already has several equivalent forms before the numerical calculation.
    */
   const sum = (first: RootValue, second: RootValue) => `${first.tex}+${second.tex}`;
-  const symbol = requested === 'volume' ? 'V' : kind === 'cone' ? 'S_{\\mathrm{tot}}' : 'S';
+  const symbol = requested === 'volume' ? 'V' : lateral ? 'S_{\\mathrm{lat}}' : kind === 'cone' ? 'S_{\\mathrm{tot}}' : 'S';
+  const targetName = input.scene && definition ? bodyGenitiveName(input.scene, definition) : body.label;
+  const result = roundMeasureResult(requested, targetName, symbol, value, options);
   const [rule, substituted] =
     requested === 'volume'
       ? kind === 'cylinder'
@@ -172,32 +177,42 @@ export function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surf
         : kind === 'cone'
           ? ['\\dfrac{1}{3}\\pi r^2h', productSubstitutionTex(['\\dfrac{1}{3}', '\\pi', measures.radiusSq, height!])]
           : ['\\dfrac{4}{3}\\pi r^3', productSubstitutionTex(['\\dfrac{4}{3}', '\\pi', measures.radiusSq, radius])]
-      : kind === 'cylinder'
-        ? ['2\\pi r^2+2\\pi rh=2\\pi r(r+h)', productSubstitutionTex(['2', '\\pi', radius, sum(radius, height!)])]
-        : kind === 'cone'
-          ? ['\\pi r^2+\\pi rl=\\pi r(r+l)', productSubstitutionTex(['\\pi', radius, sum(radius, slant!)])]
-          : ['4\\pi r^2', productSubstitutionTex(['4', '\\pi', measures.radiusSq])];
+      : lateral
+        ? kind === 'cylinder'
+          ? ['2\\pi rh', productSubstitutionTex(['2', '\\pi', radius, height!])]
+          : ['\\pi rl', productSubstitutionTex(['\\pi', radius, slant!])]
+        : kind === 'cylinder'
+          ? ['2\\pi r^2+2\\pi rh=2\\pi r(r+h)', productSubstitutionTex(['2', '\\pi', radius, sum(radius, height!)])]
+          : kind === 'cone'
+            ? ['\\pi r^2+\\pi rl=\\pi r(r+l)', productSubstitutionTex(['\\pi', radius, sum(radius, slant!)])]
+            : ['4\\pi r^2', productSubstitutionTex(['4', '\\pi', measures.radiusSq])];
   const calculation: SolutionStep = {
     id: 'solid-' + requested + '-' + kind,
-    title: requested === 'volume' ? tr('Объём') : kind === 'sphere' ? tr('Площадь сферы') : tr('Площадь полной поверхности'),
-    lines: [`${symbol}=${rule}`, `${symbol}=${substituted}=${piValueTex(value)}`],
+    title: requested === 'surface' && kind === 'sphere' ? tr('Площадь сферы') : result.title,
+    lines: [`${symbol}=${rule}`, `${symbol}=${substituted}=${piValueTex(value)}`, ...result.quotientLines],
     // Each note gives the reason the formula holds, then names the quantities substituted.
-    note:
-      requested === 'surface'
-        ? kind === 'sphere'
-          ? tr('Площадь сферы — четыре площади её большого круга. Подставляем радиус шара; π остаётся в ответе.')
-          : kind === 'cone'
-            ? tr(
-                'Площадь полной поверхности конуса складывается из площади основания πr² и площади боковой поверхности πrl. Подставляем радиус и образующую.',
-              )
-            : tr(
-                'Площадь полной поверхности цилиндра — сумма площадей двух оснований 2πr² и площади боковой поверхности 2πrh. Подставляем радиус и высоту; π остаётся в ответе.',
-              )
-        : kind === 'sphere'
-          ? tr('Подставляем радиус шара; π остаётся в ответе.')
-          : kind === 'cone'
-            ? tr('Объём конуса — треть произведения площади основания на высоту. Подставляем радиус и высоту; π остаётся в ответе.')
-            : tr('Объём цилиндра — площадь основания, умноженная на высоту. Подставляем радиус и высоту; π остаётся в ответе.'),
+    note: [
+      lateral
+        ? kind === 'cylinder'
+          ? tr('Боковая поверхность цилиндра разворачивается в прямоугольник со сторонами 2πr и h.')
+          : tr('Площадь боковой поверхности конуса равна произведению π, радиуса основания и образующей.')
+        : requested === 'surface'
+          ? kind === 'sphere'
+            ? tr('Площадь сферы — четыре площади её большого круга.')
+            : kind === 'cone'
+              ? tr(
+                  'Площадь полной поверхности конуса складывается из площади основания πr² и площади боковой поверхности πrl. Подставляем радиус и образующую.',
+                )
+              : tr(
+                  'Площадь полной поверхности цилиндра — сумма площадей двух оснований 2πr² и площади боковой поверхности 2πrh. Подставляем радиус и высоту.',
+                )
+          : kind === 'sphere'
+            ? tr('Подставляем радиус шара.')
+            : kind === 'cone'
+              ? tr('Объём конуса — треть произведения площади основания на высоту. Подставляем радиус и высоту.')
+              : tr('Объём цилиндра — площадь основания, умноженная на высоту. Подставляем радиус и высоту.'),
+      ...(options?.divideByPi ? [tr('Делим найденную величину на π.')] : []),
+    ].join(' '),
     cues: resultCues,
   };
 
@@ -206,11 +221,9 @@ export function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surf
     solution: {
       // The body is named, not described: its own sizes are the statement's business and
       // stand in it already, and a heading that repeats them is read before every step.
-      question: tr(requested === 'volume' ? 'Объём {{0}}' : 'Площадь полной поверхности {{0}}', [
-        input.scene && definition ? bodyGenitiveName(input.scene, definition) : body.label,
-      ]),
+      question: result.question,
       steps: [...(evidence?.steps ?? []), ...(dimensionLines.length > 0 ? [dimensions] : []), calculation],
-      answerTex: `${symbol} = ${piAnswer(value)}`,
+      answerTex: result.answerTex,
       cues: resultCues,
       warnings: evidence?.warnings ?? [],
     },

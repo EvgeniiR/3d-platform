@@ -1,3 +1,4 @@
+import type { SolidMeasureOptions } from '../solve/solidMeasureOptions';
 import type { MeasureScale } from '../math/dimension';
 import { getTemplate } from '../model/templates';
 import type { Scene } from '../model/types';
@@ -10,6 +11,7 @@ import type { AppState } from './store/types';
 export interface DraftSnapshot {
   scene: Scene;
   taskKind: TaskKind;
+  solidMeasure?: SolidMeasureOptions;
   slots: Record<string, SlotValue>;
   statement: StatementState;
   scale: MeasureScale;
@@ -55,6 +57,7 @@ export function draftSnapshot(state: AppState): DraftSnapshot {
   return {
     scene: state.scene,
     taskKind: state.taskKind,
+    ...(state.solidMeasure ? { solidMeasure: state.solidMeasure } : {}),
     slots: state.slots,
     statement: state.statement,
     scale: state.scale,
@@ -111,6 +114,8 @@ export function editKey(action: Action, state: AppState): string | null {
       return 'statement:plain';
     case 'set-scene-statement':
       return 'statement:scene';
+    case 'set-statement-parts':
+      return action.typingPart === undefined ? null : `statement:part:${action.typingPart}`;
     case 'rename-sketch-point':
       return `sketch-name:${action.id}`;
     case 'edit-sketch-label':

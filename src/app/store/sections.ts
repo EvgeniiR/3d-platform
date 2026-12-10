@@ -3,15 +3,7 @@ import { tr } from '../../i18n/messages';
 import { describeRemovalOf, dropMissingFromSlots, removalOf } from '../removal';
 
 import { capitalize } from '../../math/format';
-import {
-  EQUATION_PLANE_TASK,
-  FRAME_PLANE_TASK,
-  PERPENDICULAR_PLANE_TASK,
-  TANGENT_PLANE_TASK,
-  coordinatePlaneOf,
-  isSolverBlindForm,
-  type PointPlaneRef,
-} from '../../model/planeRef';
+import { FRAME_PLANE_TASK, coordinatePlaneOf, type PointPlaneRef } from '../../model/planeRef';
 import { computeFigure } from '../../model/figure';
 import { coordinatePlaneLabel } from '../../model/coordinateFrame';
 import { coordinatePlaneForm } from '../../model/planeRef';
@@ -21,7 +13,7 @@ import { sectionId, sectionPlaneRef, updateSection, validSectionPlaneRef, withSe
 import { describeSection } from '../../model/sceneWording';
 import { SPACE_TARGET, type Scene, type SceneSection } from '../../model/types';
 import type { SegmentColor } from '../../scene/palette';
-import { getTaskSpec, sameSlotValue, isSectionTask, slotPlaneRef, slotTakes, threePointPlaneOnly } from '../../solve/types';
+import { getTaskSpec, sameSlotValue, isSectionTask, planeFieldFormRefusal, slotPlaneRef, slotTakes } from '../../solve/types';
 import { createSceneStatement } from '../../tasks/statement';
 import { liveSelections, type SceneObjectSelections } from '../selection';
 import {
@@ -369,6 +361,9 @@ export const sectionHandlers: Handlers<SectionAction> = {
     const section = state.scene.sections.find((candidate) => candidate.id === action.id);
     const plane = section ? sectionSlotValue(section) : null;
     if (!section || section.target === SPACE_TARGET || plane === null) return state;
+    const field = getTaskSpec('section').slots.find(({ plane }) => plane)!;
+    const refusal = planeFieldFormRefusal(field, section.form);
+    if (refusal) return { ...state, message: note(refusal) };
     // The task holds the plane's construction, and a moved plane does not pass through its
     // points: filling the fields from it would ask about a different section from the one
     // on the drawing.
@@ -376,6 +371,7 @@ export const sectionHandlers: Handlers<SectionAction> = {
     const next: AppState = {
       ...state,
       taskKind: 'section',
+      solidMeasure: undefined,
       // The «Рассекаемое тело» field repeats what the object cuts: empty means a polyhedron —
       // exactly the same as the absence of `target` on the section itself.
       slots: {
@@ -388,7 +384,7 @@ export const sectionHandlers: Handlers<SectionAction> = {
       activeStepId: null,
       message: null,
     };
-    return replacingTask(state, { ...next, statement: createSceneStatement(next, 'section') });
+    return replacingTask(state, { ...next, statement: createSceneStatement(next, 'section', { parts: null }) });
   },
 
   /** «Налить до уровня»: a horizontal section and the part below it as water, one history step. */
@@ -602,13 +598,8 @@ export const sectionHandlers: Handlers<SectionAction> = {
       return { ...state, message: captureRefusal(key, tr('Здесь нужно указывать точки: {{0}}', [spec.label.toLowerCase()])) };
     }
     if (sectionShifted(section)) return { ...state, message: captureRefusal(key, shiftedSectionReason(state.scene, section)) };
-    if (section.form === 'perpendicular-line') return { ...state, message: captureRefusal(key, PERPENDICULAR_PLANE_TASK) };
-    if (isSolverBlindForm(section.form)) {
-      const reason =
-        section.form === 'equation' ? EQUATION_PLANE_TASK : section.form === 'tangent-generator' ? TANGENT_PLANE_TASK : FRAME_PLANE_TASK;
-      return { ...state, message: captureRefusal(key, reason) };
-    }
-    if (section.form !== undefined && !spec.planeDefinitions) return { ...state, message: captureRefusal(key, threePointPlaneOnly(spec)) };
+    const refusal = planeFieldFormRefusal(spec, section.form);
+    if (refusal) return { ...state, message: captureRefusal(key, refusal) };
     const value = sectionSlotValue(section);
     if (value === null) return { ...state, message: captureRefusal(key, FRAME_PLANE_TASK) };
     const slots = { ...state.slots, [key]: value };

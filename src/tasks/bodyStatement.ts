@@ -1,11 +1,13 @@
 import { tr } from '../i18n/messages';
 import { coordinateList } from '../i18n/numbers';
-import { displayName } from '../math/format';
-import type { MeasureScale } from '../math/dimension';
+import { displayName, exactValue, piValue, piValuePlain } from '../math/format';
+import { dimensionalPlain, type MeasureScale } from '../math/dimension';
+import { parseExact } from '../math/parse';
 import { statedQuantity } from './statementProse';
 import type { Scene, SceneBody } from '../model/types';
 import { describeRadius, describeRelatedBody } from '../model/sceneWording';
 import { givenRoundBodyHeight, roundBodyGivens, roundTemplateGivens } from '../model/roundBodyGivens';
+import { coneRadiusFromSlant } from '../model/templatesRound';
 export { givenRoundBodyHeight, roundBodyGivens } from '../model/roundBodyGivens';
 
 /**
@@ -60,6 +62,18 @@ export function statementBodyText(scene: Scene, body: SceneBody, scale: MeasureS
     return tr('{{0}}, в прямоугольной системе координат заданы точки {{1}}', [dimensions, coordinates]);
   }
   const verified = roundTemplateGivens(scene, body);
+  if (body.kind === 'sphere' && verified?.radiusMatches && verified.params.radiusMode === 'volume') {
+    const volume = piValuePlain(piValue(exactValue(parseExact(verified.params.volumeFactor))));
+    return tr('шар с центром {{0}}. Объём шара равен {{1}}', [at(body.center), dimensionalPlain(volume, 3, scale)]);
+  }
+  if (body.kind === 'cone' && verified?.heightMatches && coneRadiusFromSlant(verified.params.heightMode)) {
+    const { params } = verified;
+    const name = tr('конус с вершиной {{0}} и центром основания {{1}}', [at(body.apex), at(body.base)]);
+    const slant = statedQuantity(params.slantHeight, 1, scale);
+    return params.heightMode === 'slant-angle'
+      ? tr('{{0}}. Образующая равна {{1}} и наклонена к плоскости основания под углом {{2}}°', [name, slant, params.slantInclination])
+      : tr('{{0}}. Высота равна {{1}}, образующая равна {{2}}', [name, statedQuantity(params.h, 1, scale), slant]);
+  }
   const axialDiagonalGiven = verified?.heightMatches && verified.params.heightMode === 'axial-diagonal';
   const diameter =
     verified?.radiusMatches && verified.params.radiusMode === 'diameter' ? statedQuantity(verified.params.diameter, 1, scale) : null;

@@ -1,4 +1,5 @@
 /** Undo and redo, the walkthrough's return to its start, and the local history record beside the draft. */
+import { sameSolidMeasure } from '../../solve/solidMeasureOptions';
 import { tr } from '../../i18n/messages';
 
 import { questionScene } from '../questionScene';
@@ -61,6 +62,7 @@ export function returnToWalkthroughStart(source: AppState): AppState {
     templateParams: scene.template?.params ?? {},
     templateError: null,
     taskKind: start.taskKind,
+    solidMeasure: start.solidMeasure,
     slots: start.slots,
     activeSlot: null,
     statement: start.statement,
@@ -92,6 +94,7 @@ function onlyVertexCoordinatesDiffer(earlier: DraftSnapshot, later: DraftSnapsho
         ),
       },
       snapshot.taskKind,
+      snapshot.solidMeasure,
       snapshot.slots,
       snapshot.statement.mode === 'scene' && snapshot.statement.generator?.kind === 'scene'
         ? storedStatement(snapshot.statement)
@@ -157,6 +160,7 @@ export function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
   const keepsAnswer =
     ((entry.scene === state.scene || questionScene(questionSceneOf(state, entry)) === questionScene(questionSceneOf(state, state))) &&
       entry.taskKind === state.taskKind &&
+      sameSolidMeasure(entry.solidMeasure, state.solidMeasure) &&
       sameTaskSlots(entry.slots, state.slots)) ||
     followsAnswer(state, state, entry);
 
@@ -171,6 +175,7 @@ export function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
     templateParams: entry.scene.template?.params ?? {},
     templateError: null,
     taskKind: entry.taskKind,
+    solidMeasure: entry.solidMeasure,
     slots: entry.slots,
     // History restores authored data, never a question-capture session (D-042).
     activeSlot: null,
@@ -251,6 +256,7 @@ export function restoreDraftHistory(document: DocumentState, raw: DraftHistoryRe
       ...document,
       scene: entry.scene,
       taskKind: entry.taskKind,
+      solidMeasure: entry.solidMeasure,
       slots: entry.slots,
       statement: entry.statement,
       scale: entry.scale,
@@ -261,6 +267,7 @@ export function restoreDraftHistory(document: DocumentState, raw: DraftHistoryRe
       ? {
           scene: checked.scene,
           taskKind: checked.taskKind,
+          ...(checked.solidMeasure ? { solidMeasure: checked.solidMeasure } : {}),
           slots: checked.slots,
           statement: applyDocumentState(createInitialState(), checked).statement,
           scale: checked.scale,

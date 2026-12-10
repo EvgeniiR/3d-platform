@@ -1,4 +1,5 @@
 import { variantArgumentProgress } from '../app/classVariantDocument';
+import { sceneCommonGivens } from '../app/document';
 import {
   captureArgument,
   prepareArgumentSeries,
@@ -154,7 +155,10 @@ import { statementParts, statementText, type StatementPart } from './statement';
 import { solveTaskWith, taskSolveInput } from './taskSolveInput';
 
 /** The part of a document that decides the question; the board's `AppState` has all of it. */
-export type ClassVariantsTask = Pick<AppState, 'scene' | 'scale' | 'taskKind' | 'slots' | 'solutionMethod' | 'solutionRoute'> & {
+export type ClassVariantsTask = Pick<
+  AppState,
+  'scene' | 'scale' | 'taskKind' | 'solidMeasure' | 'slots' | 'solutionMethod' | 'solutionRoute'
+> & {
   statement: StatementState;
   /** Live document ownership only; never persisted as mathematical intent. */
   documentToken?: string;
@@ -180,6 +184,7 @@ export type ClassVariantsRefusal =
   | 'no-length'
   /** The statement is plain text: its numbers are not tied to the figure. */
   | 'plain-statement'
+  | 'authored-givens'
   /** A linked statement still names an unavailable object or withdrawn given. */
   | 'statement-incomplete'
   /** Points or bodies are set by numbers that do not follow the template's lengths. */
@@ -414,6 +419,7 @@ function planOf(task: ClassVariantsTask): PlanOutcome {
   const lengths = parameters.filter((param) => param.kind === 'expr');
   if (lengths.length === 0) return { ok: false, code: 'no-length' };
   if (task.statement.mode === 'plain') return { ok: false, code: 'plain-statement' };
+  if (sceneCommonGivens(task.statement) !== undefined) return { ok: false, code: 'authored-givens' };
   if (!followsTemplate(task.scene)) return { ok: false, code: 'literal-points' };
   if (statementParts(task, statementFaces(task)).some((part) => part.kind === 'reference' && part.broken))
     return { ok: false, code: 'statement-incomplete' };
@@ -434,7 +440,12 @@ function planOf(task: ClassVariantsTask): PlanOutcome {
   });
   for (const entry of profile) entry.group = groups.findIndex((group) => group.keys.includes(entry.key));
 
-  const manualNumbers = task.statement.nodes.some((node) => node.kind === 'text' && /[0-9]/.test(node.text));
+  const manualNumbers =
+    task.statement.nodes.some((node) => node.kind === 'text' && /[0-9]/.test(node.text)) ||
+    (task.statement.parts?.some(
+      (part) => (part.kind === 'prompt' && /[0-9]/.test(part.text)) || (part.kind === 'solve' && /[0-9]/.test(part.given ?? '')),
+    ) ??
+      false);
   const presented = presentTemplate(template, task.scene).params;
   const labels = Object.fromEntries(presented.map((param) => [param.key, param.label]));
   const sentenceLabels = Object.fromEntries(presented.map((param) => [param.key, parameterSentenceLabel(param)]));
@@ -1028,6 +1039,7 @@ export function createClassVariantCommand(task: ClassVariantsTask, signal?: Abor
     scene: task.scene,
     scale: task.scale,
     taskKind: task.taskKind,
+    ...(task.solidMeasure ? { solidMeasure: task.solidMeasure } : {}),
     slots: task.slots,
     solutionMethod: task.solutionMethod,
     solutionRoute: task.solutionRoute,
@@ -1996,6 +2008,7 @@ export function classVariantsBasis(task: ClassVariantsTask): string {
   const source = {
     template: state ? { id: state.id, fixed } : null,
     kind: task.taskKind,
+    ...(task.solidMeasure ? { solidMeasure: task.solidMeasure } : {}),
     method: task.solutionMethod,
     route: task.solutionRoute ?? null,
     slots: byName(task.slots, names),
@@ -2013,6 +2026,7 @@ export function classVariantsBasis(task: ClassVariantsTask): string {
       statement.mode === 'scene'
         ? {
             mode: 'scene',
+            ...(statement.parts ? { parts: byName(statement.parts, names) } : {}),
             nodes: statement.nodes.map((node) =>
               node.kind === 'text'
                 ? { text: node.text }
@@ -2101,6 +2115,8 @@ export function classVariantsRefusalText(code: ClassVariantsRefusal | 'aborted')
       return tr('Вершины фигуры заданы координатами, а не размерами (длиной ребра, высотой, радиусом), поэтому менять в ней нечего.');
     case 'no-length':
       return tr('У этой фигуры нет размеров, которые можно изменить.');
+    case 'authored-givens':
+      return tr('Для вариантов нужны исходные данные, связанные с размерами фигуры. Сейчас исходные данные написаны вручную.');
     case 'plain-statement':
       return tr('Условие набрано текстом: числа в нём не связаны с чертежом, и заменить их на другие нельзя.');
     case 'statement-incomplete':

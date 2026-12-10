@@ -40,6 +40,7 @@ import { SolutionStatus, type SolutionStatusProps } from './SolutionStatus';
 import { stepProgress } from './stepProgress';
 import { useQuestionInput } from './useQuestionInput';
 import { QuestionFields } from './QuestionFields';
+import { SolidMeasureControls } from './SolidMeasureControls';
 import './authoring.css';
 
 export interface TaskPanelProps extends SolutionStatusProps {
@@ -289,7 +290,7 @@ export function TaskPanel({
                     .filter((candidate) => candidate.group === group.id)
                     .map((candidate) => (
                       <option key={candidate.kind} value={candidate.kind}>
-                        {candidate.title}
+                        {candidate.kind === 'solid-surface-area' ? tr('Площадь поверхности') : candidate.title}
                       </option>
                     ))}
                 </optgroup>
@@ -351,6 +352,7 @@ export function TaskPanel({
               onFocus={onStatementReferenceFocus}
               dispatch={dispatch}
             />
+            {editingQuestion ? <SolidMeasureControls state={state} dispatch={dispatch} /> : null}
             {/*
               The plane is named; the cut itself can be on the drawing before the task is
               solved. The section is an object of the scene (D-092), and the task's target

@@ -134,6 +134,35 @@ export function templateCoordinateSteps(
       derivedIds: new Set(nativeIds),
     };
   }
+  if (state.id === 'general-tetrahedron' && raw('baseMode') === 'orthogonal-edges') {
+    const [a, b, c, d] = vertices;
+    if (purpose === 'right-pyramid-volume') {
+      return {
+        ...empty(),
+        rightPyramidMeasure: {
+          base: [d, a, b],
+          apex: c,
+          legs: [dimensions.apexEdgeA, dimensions.apexEdgeB],
+          height: dimensions.apexEdgeC,
+        },
+      };
+    }
+    const edges = [a, b, c].map((point) => displayName(d.name) + displayName(point.name));
+    frame.cues = frameCues(vertices);
+    frame.lines.push(
+      `${name(3)}=(0;0;0)`,
+      `Ox\\uparrow\\uparrow ${name(3)}${name(0)},\\quad Oy\\uparrow\\uparrow ${name(3)}${name(1)},\\quad Oz\\uparrow\\uparrow ${name(3)}${name(2)}`,
+    );
+    frame.note = tr('Начало координат — вершина {{0}}. Оси Ox, Oy и Oz направляем вдоль перпендикулярных рёбер {{1}}, {{2}} и {{3}}.', [
+      displayName(d.name),
+      ...edges,
+    ]);
+    const used = vertices.filter((vertex) => points.some((point) => point.id === vertex.id));
+    return {
+      steps: [frame, ...coordinateListSteps(used, input.scale)],
+      derivedIds: new Set(used.map((point) => point.id)),
+    };
+  }
   if (state.id === 'cube' || state.id === 'box') {
     frame.cues = frameCues([vertices[0], vertices[1], vertices[3], vertices[4]]);
     frame.lines.push(
@@ -444,7 +473,7 @@ export function templateCoordinateSteps(
     const parallelogram = state.id === 'parallelepiped' || state.id === 'parallelogram-pyramid';
     const sixEdges = state.id === 'general-tetrahedron' && raw('baseMode') === 'six-edges';
     const sss = sixEdges || (!parallelogram && raw('baseMode') === 'sss');
-    const diagonal = parallelogram && raw('baseMode') === 'diagonal';
+    const diagonal = parallelogram && ['diagonal', 'rhombus-diagonals'].includes(raw('baseMode'));
     const diagonalName = name(0) + name(2);
     const n = parallelogram ? 4 : 3;
     const base = vertices.slice(0, n),

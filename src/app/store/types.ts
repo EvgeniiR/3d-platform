@@ -1,4 +1,5 @@
 /** The shape of the board's state and the types every module of the store shares. */
+import type { SolidMeasureOptions } from '../../solve/solidMeasureOptions';
 import type { FitRequest } from './framing';
 import type { SketchObjectRef } from '../../model/sketch';
 import type { Scene, SketchLine } from '../../model/types';
@@ -165,6 +166,7 @@ export interface AppState {
   /** Sticky type for every subsequently constructed sketch line; workspace-only. */
   sketchDrawKind: NonNullable<SketchLine['kind']>;
   taskKind: TaskKind;
+  solidMeasure?: SolidMeasureOptions;
   solutionMethod: SolutionMethod;
   /**
    * The method is the default of a task nobody has chosen one for, not a teacher's choice. Only then a

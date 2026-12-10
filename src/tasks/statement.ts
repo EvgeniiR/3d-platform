@@ -1,6 +1,8 @@
+import { solidMeasureQuestionChunks } from './solidMeasureStatement';
 import { appLocale } from '../i18n/locale';
 import { tr } from '../i18n/messages';
 import {
+  sceneCommonGivens,
   statementReferenceNode,
   statementTextNode,
   type StatementFieldWording,
@@ -9,6 +11,8 @@ import {
   type StatementState,
 } from '../app/document';
 import type { AppState } from '../app/store';
+import type { StatementQuestionPart, StatementQuestionParts } from '../app/statementQuestionParts';
+import { proofQuestionChunks, proofQuestionReferences, statementQuestionLabel } from './statementQuestions';
 import { bodyGenitiveName, roundBodyGivens, statementBodyText } from './bodyStatement';
 import { displayName, radToPlain, valueInContextPlain } from '../math/format';
 import { dimensionalPlain } from '../math/dimension';
@@ -66,7 +70,7 @@ import {
  * board's state satisfies it, and so does a task that was never loaded onto the board (a
  * class variant); without the solution's progress no object wears an accent.
  */
-export type StatementSource = Pick<AppState, 'scene' | 'scale' | 'taskKind' | 'slots' | 'statement'> &
+export type StatementSource = Pick<AppState, 'scene' | 'scale' | 'taskKind' | 'solidMeasure' | 'slots' | 'statement'> &
   Partial<Pick<AppState, 'solved' | 'revealed' | 'walkthrough'>>;
 
 export interface ResolvedStatementReference {
@@ -226,6 +230,20 @@ function resolvedDefinitionFaces(scene: Scene): readonly (readonly string[])[] {
   return faces;
 }
 
+function givenConeGeneratrix(state: StatementSource): { body: Extract<SceneBody, { kind: 'cone' }>; rim: string } | null {
+  if (state.taskKind !== 'segment-length') return null;
+  const ends = slotIds(state.slots.segment);
+  if (ends.length !== 2) return null;
+  for (const rim of ends) {
+    const definition = state.scene.points.find((point) => point.id === rim)?.def;
+    if (definition?.kind !== 'rim-angle' || definition.cap !== 'base') continue;
+    const body = state.scene.bodies.find(({ id }) => id === definition.bodyId);
+    if (body?.kind === 'cone' && ends.includes(body.apex) && resolvedDefinitions(state.scene).byId.get(rim)?.position)
+      return { body, rim };
+  }
+  return null;
+}
+
 /** Full defining relations only: an inspector's abbreviated surface label is not a premise. */
 function pointDefinitionText(state: StatementSource, point: ScenePoint, validFaces?: readonly (readonly string[])[]): string | null {
   const { scene } = state;
@@ -278,6 +296,9 @@ function pointDefinitionText(state: StatementSource, point: ScenePoint, validFac
         ? tr('точка пересечения диагоналей параллелограмма {{0}}', [face])
         : tr('центр правильного многоугольника {{0}}', [face]);
   }
+  const generatrix = def.kind === 'rim-angle' ? givenConeGeneratrix(state) : null;
+  if (generatrix?.rim === point.id)
+    return tr('точка окружности основания {{0}}', [bodyGenitiveName(scene, generatrix.body)]);
   // Section certificates state only the incidence or placement needed for this plane.
   if (
     state.taskKind === 'section' &&
@@ -766,7 +787,7 @@ export function resolveStatementReference(
 
 type TemplateChunk = string | StatementReference;
 
-type TaskClause = (state: AppState) => TemplateChunk[];
+type TaskClause = (state: StatementSource) => TemplateChunk[];
 
 /** A three-point plane still needs only its designation in the link. */
 function planeOperand(state: StatementSource, key: string, wording: PlaneWording): TemplateChunk[] {
@@ -847,7 +868,11 @@ const TASK_CLAUSES: Record<TaskKind, TaskClause> = {
     { kind: 'taskField', key: 'l2' },
     '.',
   ],
-  'segment-length': () => [tr(' найдите длину отрезка '), { kind: 'taskField', key: 'segment' }, '.'],
+  'segment-length': (state) => [
+    givenConeGeneratrix(state) ? tr(' найдите длину образующей ') : tr(' найдите длину отрезка '),
+    { kind: 'taskField', key: 'segment' },
+    '.',
+  ],
   'segment-ratio': () => [
     tr(' найдите отношение длин отрезков '),
     { kind: 'taskField', key: 's1' },
@@ -946,12 +971,13 @@ const TASK_CLAUSES: Record<TaskKind, TaskClause> = {
   'tetrahedron-volume': () => [tr(' найдите объём тетраэдра '), { kind: 'taskField', key: 'tetra' }, '.'],
   /*
    * These two are the wording of last resort, for a scene with nothing to name at all
-   * («Пустая сцена»). Everywhere else `measuredSolidNodes` builds the sentence, because
+   * («Пустая сцена»). Everywhere else `taskQuestionChunks` builds the sentence, because
    * the object being measured is a live choice: fixed words would go on saying «объём
    * многогранника» after the teacher switched the field to a cone standing in the same
    * scene, and that is not a stale hint but a false statement.
    */
-  'solid-volume': () => [tr(' найдите объём тела.')],
+  'solid-volume': (state) =>
+    state.solidMeasure ? solidMeasureQuestionChunks('solid-volume', state.solidMeasure) : [tr(' найдите объём тела.')],
   'volume-ratio': () => [
     tr(' найдите отношение объёма '),
     { kind: 'taskField', key: 'numerator', wording: 'solid-name' },
@@ -959,7 +985,10 @@ const TASK_CLAUSES: Record<TaskKind, TaskClause> = {
     { kind: 'taskField', key: 'denominator', wording: 'solid-name' },
     '.',
   ],
-  'solid-surface-area': () => [tr(' найдите площадь полной поверхности тела.')],
+  'solid-surface-area': (state) =>
+    state.solidMeasure
+      ? solidMeasureQuestionChunks('solid-surface-area', state.solidMeasure)
+      : [tr(' найдите площадь полной поверхности тела.')],
   'polyhedron-kind': () => [tr(' определите вид многогранника '), { kind: 'taskField', key: 'body' }, '.'],
   section: (state) => [tr(' постройте сечение '), ...planeOperand(state, 'plane', 'plane-instrumental'), tr('. Найдите его площадь.')],
   'section-kind': (state) => [
@@ -1006,7 +1035,7 @@ function statementSceneBody(scene: Scene): SceneBody | null {
 }
 
 /** The premises needed by the task, in dependency order; unrelated constructions stay out. */
-function taskDefinitionChunks(state: AppState, kind: TaskKind): TemplateChunk[] {
+function taskDefinitionChunks(state: StatementSource, kind: TaskKind, parts: StatementQuestionParts | null): TemplateChunk[] {
   const scene = state.scene;
   const template = scene.template ? getTemplate(scene.template.id) : undefined;
   const slots = template ? templateNativeSlots(template, scene) : null;
@@ -1068,6 +1097,7 @@ function taskDefinitionChunks(state: AppState, kind: TaskKind): TemplateChunk[] 
     }
   };
   for (const slot of getTaskSpec(kind).slots) slotIds(state.slots[slot.key]).forEach(visit);
+  for (const part of parts ?? []) if (part.kind === 'proof') part.operands.forEach((operand) => operand.forEach(visit));
   return groupedPremises(references, {
     scene,
     kind,
@@ -1077,7 +1107,7 @@ function taskDefinitionChunks(state: AppState, kind: TaskKind): TemplateChunk[] 
   });
 }
 
-function standaloneClause(state: AppState, kind: TaskKind): TemplateChunk[] {
+function standaloneClause(state: StatementSource, kind: TaskKind): TemplateChunk[] {
   const clause = TASK_CLAUSES[kind](state);
   if (typeof clause[0] === 'string') {
     const first = clause[0].trimStart();
@@ -1091,63 +1121,84 @@ type BodyQuestionKind = 'solid-volume' | 'solid-surface-area' | 'polyhedron-kind
 const isBodyQuestion = (kind: TaskKind): kind is BodyQuestionKind =>
   kind === 'solid-volume' || kind === 'solid-surface-area' || kind === 'polyhedron-kind';
 
-function measuredSolidNodes(state: AppState, kind: BodyQuestionKind): StatementNode[] {
-  const target = taskTarget(kind, state.slots);
-  const round = state.scene.bodies.some(({ id }) => id === target);
-  const field = { kind: 'taskField' as const, key: 'body' };
-  const namedField = { ...field, wording: 'solid-name' as const };
-  const kindIsQuestion = kind === 'polyhedron-kind';
-  const usePronoun = round && !kindIsQuestion;
-  const question = kindIsQuestion
-    ? tr('Определите вид ')
-    : kind === 'solid-volume'
-      ? tr('Найдите объём ')
-      : tr('Найдите площадь полной поверхности ');
-  return nodesFromChunks([
-    ...givenFigureHeading(state.scene, kindIsQuestion && target === FIGURE_TARGET),
-    ...templateGivenSentences(state.scene),
-    ...taskDefinitionChunks(state, kind),
-    ...(usePronoun
-      ? [
-          ...statementSentence('Рассмотрим {{0}}. ', [field]),
-          kind === 'solid-volume' ? tr('Найдите его объём.') : tr('Найдите площадь его полной поверхности.'),
-        ]
-      : [question, namedField, '.']),
-  ]);
+function measuredRoundBody(state: StatementSource, kind: TaskKind): boolean {
+  return (
+    (kind === 'solid-volume' || kind === 'solid-surface-area') && state.scene.bodies.some(({ id }) => id === taskTarget(kind, state.slots))
+  );
 }
 
-/** An editable statement begins with its givens and then names the live task fields. */
-function createTaskStatementNodes(state: AppState, kind: TaskKind = state.taskKind): StatementNode[] {
+const SECTION_TARGET: StatementReference = { kind: 'taskField', key: 'target', wording: 'solid-name' };
+
+function sectionConstructionChunks(state: StatementSource, nameTarget: boolean): TemplateChunk[] {
+  const plane = planeOperand(state, 'plane', 'plane-instrumental');
+  return nameTarget
+    ? statementSentence('Постройте сечение {{0}} {{1}}.', [SECTION_TARGET, plane])
+    : [tr('Постройте сечение '), ...plane, '.'];
+}
+
+function taskQuestionChunks(
+  state: StatementSource,
+  kind: TaskKind,
+  { inParts = false, nameTarget = sceneCommonGivens(state.statement) !== undefined } = {},
+): TemplateChunk[] {
+  const hasVertices = state.scene.points.some((point) => point.role === 'vertex');
+  if (
+    !nameTarget &&
+    (kind === 'solid-volume' || kind === 'solid-surface-area') &&
+    (measuredRoundBody(state, kind) || statementSceneBody(state.scene))
+  ) {
+    return solidMeasureQuestionChunks(kind, state.solidMeasure);
+  }
+  if ((hasVertices || nameTarget || state.solidMeasure) && isBodyQuestion(kind)) {
+    const namedField = { kind: 'taskField', key: 'body', wording: 'solid-name' } as const;
+    return kind === 'polyhedron-kind'
+      ? [tr('Определите вид '), namedField, '.']
+      : solidMeasureQuestionChunks(kind, state.solidMeasure, namedField);
+  }
+  if (kind === 'section') {
+    if (inParts) {
+      const construction = state.statement.parts?.findIndex((part) => part.kind === 'section-construction') ?? -1;
+      const solved = state.statement.parts?.findIndex((part) => part.kind === 'solve') ?? 0;
+      if (construction !== -1 && construction < solved) return [tr('Найдите площадь этого сечения.')];
+      const plane = planeOperand(state, 'plane', 'plane-instrumental');
+      return nameTarget
+        ? statementSentence('Найдите площадь сечения {{0}} {{1}}.', [SECTION_TARGET, plane])
+        : [tr('Найдите площадь сечения '), ...plane, '.'];
+    }
+    if (nameTarget) return [...sectionConstructionChunks(state, true), ' ' + tr('Найдите его площадь.')];
+  }
+  return standaloneClause(state, kind);
+}
+
+function taskGivenChunks(
+  state: StatementSource,
+  kind: TaskKind,
+  parts: StatementQuestionParts | null,
+  commonGivens: string | null,
+): TemplateChunk[] {
+  if (commonGivens !== null) return commonGivens.trim() ? [commonGivens, /\s$/u.test(commonGivens) ? '' : ' '] : [];
   const hasVertices = state.scene.points.some((point) => point.role === 'vertex');
   const solid = statementSceneBody(state.scene);
-  const definitions = taskDefinitionChunks(state, kind);
-  // A standalone round body is the live subject. Its token already includes its dimensions.
-  if (solid && (kind === 'solid-volume' || kind === 'solid-surface-area')) {
-    return nodesFromChunks([
+  const definitions = taskDefinitionChunks(state, kind, parts);
+  if (solid && (kind === 'solid-volume' || kind === 'solid-surface-area' || kind === 'section')) {
+    return [
       tr('Дан ', [], undefined, 'sentence'),
-      { kind: 'taskField', key: 'body' },
+      { kind: 'taskField', key: kind === 'section' ? 'target' : 'body' },
       '. ',
       ...definitions,
-      kind === 'solid-volume' ? tr('Найдите его объём.') : tr('Найдите площадь его полной поверхности.'),
-    ]);
+    ];
   }
-  if (solid && kind === 'section') {
-    return nodesFromChunks([
-      tr('Дан ', [], undefined, 'sentence'),
-      { kind: 'taskField', key: 'target' },
-      '. ',
-      ...definitions,
-      ...standaloneClause(state, kind),
-    ]);
-  }
-  if (hasVertices && isBodyQuestion(kind)) return measuredSolidNodes(state, kind);
-  const chunks: TemplateChunk[] = hasVertices
-    ? [...givenFigureHeading(state.scene, false), ...templateGivenSentences(state.scene)]
+  const kindIsQuestion = kind === 'polyhedron-kind' && taskTarget(kind, state.slots) === FIGURE_TARGET;
+  const given = hasVertices
+    ? [...givenFigureHeading(state.scene, kindIsQuestion), ...templateGivenSentences(state.scene)]
     : solid
-      ? [tr('Дан ', [], undefined, 'sentence'), { kind: 'body', bodyId: solid.id }, '. ']
+      ? [tr('Дан ', [], undefined, 'sentence'), { kind: 'body' as const, bodyId: solid.id }, '. ']
       : [];
-  chunks.push(...definitions, ...standaloneClause(state, kind));
-  return nodesFromChunks(chunks);
+  return [
+    ...given,
+    ...definitions,
+    ...(hasVertices && measuredRoundBody(state, kind) ? statementSentence('Рассмотрим {{0}}. ', [{ kind: 'taskField', key: 'body' }]) : []),
+  ];
 }
 
 /**
@@ -1161,17 +1212,66 @@ export function statementWithTaskFieldMention(nodes: readonly StatementNode[], k
   return [...nodes, statementTextNode(` ${label}: `), statementReferenceNode({ kind: 'taskField', key }), statementTextNode('.')];
 }
 
-export function createSceneStatement(state: AppState, kind: TaskKind = state.taskKind): StatementState {
-  return { mode: 'scene', nodes: createTaskStatementNodes(state, kind), edited: false, generator: { kind: 'scene' } };
+export function createSceneStatement(
+  state: AppState,
+  kind: TaskKind = state.taskKind,
+  {
+    parts = state.statement.parts ?? null,
+    commonGivens = sceneCommonGivens(state.statement) ?? null,
+  }: { parts?: StatementQuestionParts | null; commonGivens?: string | null } = {},
+): StatementState {
+  const given = taskGivenChunks(state, kind, parts, commonGivens);
+  const chunks = parts ? given : [...given, ...taskQuestionChunks(state, kind, { nameTarget: commonGivens !== null })];
+  return {
+    mode: 'scene',
+    nodes: nodesFromChunks(chunks.length ? chunks : ['']),
+    edited: false,
+    generator: { kind: 'scene', ...(commonGivens === null ? {} : { commonGivens }) },
+    ...(parts ? { parts } : {}),
+  };
 }
 
-export function statementParts(state: StatementSource, validFaces?: readonly (readonly string[])[]): StatementPart[] {
-  if (state.statement.mode === 'plain') {
-    return [{ id: 'plain-text', kind: 'text', text: state.statement.text }];
-  }
+export function statementStemParts(state: StatementSource, validFaces?: readonly (readonly string[])[]): StatementPart[] {
+  if (state.statement.mode === 'plain') return [{ id: 'plain-text', kind: 'text', text: state.statement.text }];
   return state.statement.nodes.map((node) =>
     node.kind === 'text' ? node : { ...node, ...resolveStatementReference(state, node.reference, validFaces) },
   );
+}
+
+function questionPartChunks(state: StatementSource, part: StatementQuestionPart): TemplateChunk[] {
+  switch (part.kind) {
+    case 'solve':
+      return [...(part.given ? [part.given, ' '] : []), ...taskQuestionChunks(state, state.taskKind, { inParts: true })];
+    case 'prompt':
+      return [part.text];
+    case 'section-construction':
+      return sectionConstructionChunks(state, sceneCommonGivens(state.statement) !== undefined);
+    case 'proof':
+      return proofQuestionChunks(part);
+  }
+}
+
+export function statementParts(state: StatementSource, validFaces?: readonly (readonly string[])[]): StatementPart[] {
+  const stem = statementStemParts(state, validFaces);
+  if (!state.statement.parts) return stem;
+  const ids = new Set(stem.map(({ id }) => id));
+  return [
+    ...stem,
+    ...state.statement.parts.flatMap((part, index) =>
+      [
+        index === 0 && stem.every(({ text }) => !text) ? '' : '\n',
+        statementQuestionLabel(index),
+        ' ',
+        ...questionPartChunks(state, part),
+      ].map((chunk, offset): StatementPart => {
+        let id = `statement-question-${index}-${offset}`;
+        while (ids.has(id)) id += '_';
+        return typeof chunk === 'string'
+          ? { id, kind: 'text', text: chunk }
+          : { id, kind: 'reference', reference: chunk, ...resolveStatementReference(state, chunk, validFaces) };
+      }),
+    ),
+  ];
 }
 
 export function statementText(state: StatementSource): string {
@@ -1181,7 +1281,27 @@ export function statementText(state: StatementSource): string {
 }
 
 export function statementReferences(statement: StatementState): StatementReference[] {
-  return statement.mode === 'scene' ? statement.nodes.flatMap((node) => (node.kind === 'reference' ? [node.reference] : [])) : [];
+  const stem = statement.mode === 'scene' ? statement.nodes.flatMap((node) => (node.kind === 'reference' ? [node.reference] : [])) : [];
+  return [...stem, ...proofQuestionReferences(statement.parts)];
+}
+
+export function statementQuestionReferences(state: StatementSource): StatementReference[] {
+  return state.statement.parts?.flatMap((part) => questionPartChunks(state, part).filter((chunk) => typeof chunk !== 'string')) ?? [];
+}
+
+export function statementWithQuestionRestored(state: AppState): StatementState {
+  const { parts, ...stem } = state.statement;
+  const primary = parts?.find((part) => part.kind === 'solve');
+  const question = [...(primary?.given ? [primary.given, ' '] : []), ...taskQuestionChunks(state, state.taskKind)];
+  if (stem.mode === 'scene') return { ...stem, edited: true, nodes: [...stem.nodes, ...nodesFromChunks([' ', ...question])] };
+  return {
+    ...stem,
+    edited: true,
+    text: [
+      stem.text,
+      question.map((chunk) => (typeof chunk === 'string' ? chunk : resolveStatementReference(state, chunk).text)).join(''),
+    ].join(' '),
+  };
 }
 
 /**
@@ -1269,6 +1389,7 @@ export function generatedStatementWarning(state: AppState): string | null {
   ) {
     return tr('Автоматическое условие не может точно описать эту точку. Замените ссылку полным математическим определением в условии.');
   }
+  if (sceneCommonGivens(state.statement) !== undefined) return null;
   // Only a round body has declared givens to check. The polyhedron — the default of the
   // same field — is measured from its own vertices, and there is nothing to ask for.
   const target = taskTarget(state.taskKind, state.slots);

@@ -55,6 +55,7 @@ export function useSolution(
     [
       state.slots,
       state.taskKind,
+      state.solidMeasure,
       state.scene,
       state.statement,
       state.scale,
@@ -75,6 +76,7 @@ export function useSolution(
       JSON.stringify([
         state.taskKind,
         solveInput.chapter,
+        solveInput.solidMeasure,
         state.slots,
         questionScene(solveInput.scene!),
         solveInput.planeNames?.map((source) => source.map((point) => point.id)),
@@ -221,7 +223,17 @@ export function useSolution(
     if (state.dragging) return lastChanges.current;
     return describeLessonChanges(checkpoint.document, draftSnapshot(state));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the fields of `state` that the description reads
-  }, [state.lessonCheckpoint, state.scene, state.taskKind, state.slots, state.statement, state.scale, state.figureEdited, state.dragging]);
+  }, [
+    state.lessonCheckpoint,
+    state.scene,
+    state.taskKind,
+    state.solidMeasure,
+    state.slots,
+    state.statement,
+    state.scale,
+    state.figureEdited,
+    state.dragging,
+  ]);
   lastChanges.current = changes;
   const exitOffer = state.walkthrough === null ? changes : null;
 

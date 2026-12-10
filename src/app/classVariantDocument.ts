@@ -49,6 +49,7 @@ export function createVariantDocument(task: ClassVariantsTask, publication?: Arg
     revision: 1,
     scene: task.scene,
     taskKind: task.taskKind,
+    ...(task.solidMeasure ? { solidMeasure: task.solidMeasure } : {}),
     slots: task.slots,
     scale: task.scale,
     solutionMethod: task.solutionMethod,

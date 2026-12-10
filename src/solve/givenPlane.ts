@@ -7,7 +7,6 @@ import {
   NOT_SKEW_PAIR,
   EQUATION_PLANE_TASK,
   FRAME_PLANE_TASK,
-  PERPENDICULAR_PLANE_TASK,
   formatPlane,
   readPlaneRef,
   resolvePlaneDef,
@@ -65,7 +64,6 @@ export function givenPlane(
 ): GivenPlane | string {
   const def = readPlaneRef(ref, { exactlyThree: ref.form === undefined && !face });
   if (typeof def === 'string') return def;
-  if (def.form === 'perpendicular-line') return PERPENDICULAR_PLANE_TASK;
   // The solver's own planes are those of the figure; a plane of the coordinate frame is refused at this boundary.
   if (def.form === 'coordinate' || def.form === 'axis-perpendicular') return FRAME_PLANE_TASK;
   if (def.form === 'tangent-generator') return TANGENT_PLANE_TASK;
@@ -79,15 +77,18 @@ export function givenPlane(
     (id) => displayName(at(id).name),
   );
   if (!resolved.ok) return resolved.reason;
-  return {
-    form: def.form,
-    ...rolesOf(def, at),
+  const geometry = {
     plane: resolved.plane,
     name: {
       display: formatPlane(def, namesOf(byId, displayName), 'field'),
       tex: formatPlane(def, namesOf(byId, escapeName), 'field', '\\parallel '),
     },
   };
+  if (def.form === 'perpendicular-line') {
+    const [a, b] = def.line;
+    return { ...geometry, form: def.form, through: [at(def.point)], lines: [], parallelTo: null, perpendicularTo: [at(a), at(b)] };
+  }
+  return { ...geometry, form: def.form, ...rolesOf(def, at) };
 }
 
 /**
@@ -107,8 +108,8 @@ export function planeOfSlot(input: SolveInput, key: string): GivenPlane | string
   return { form: 'points', through: [...points], lines: [], parallelTo: null, plane, name: { display, tex } };
 }
 
-/** The field holds a plane given by parallelism — resolved or not. */
-export function parallelPlaneSlot(input: SolveInput, key: string): boolean {
+/** The field holds a plane given by its construction, whether that construction resolves or fails. */
+export function constructedPlaneSlot(input: SolveInput, key: string): boolean {
   const given = input.planes?.[key];
   return given !== undefined && (typeof given === 'string' || given.form !== 'points');
 }
@@ -146,5 +147,7 @@ export function planeRecordOf(given: GivenPlane): { refs: string[]; form?: Plane
       return { refs: [given.through[0].id, ...ids(given.lines[0]), ...ids(given.lines[1])], form: 'parallel-lines' };
     case 'parallel-plane':
       return { refs: [given.through[0].id, ...ids(given.parallelTo ?? [])], form: 'parallel-plane' };
+    case 'perpendicular-line':
+      return { refs: [given.through[0].id, ...ids(given.perpendicularTo)], form: given.form };
   }
 }

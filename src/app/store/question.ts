@@ -1,4 +1,5 @@
 /** Comparing the mathematical question before and after an action: which value edits preserve answer following and which invalidate a solution. */
+import { sameSolidMeasure } from '../../solve/solidMeasureOptions';
 import { questionScene, questionShape } from '../questionScene';
 import { questionView } from '../lessonAdditions';
 import { solutionProgressCompatibility, solutionSourceScene } from '../solutionProgress';
@@ -23,7 +24,7 @@ export function sameTaskSlots(one: Record<string, SlotValue>, two: Record<string
  * for one reason: a token naming a drawn object makes it part of a retained original
  * question (`excludedLessonAdditions`), inside a walkthrough or a saved selected argument.
  */
-type QuestionParts = Pick<AppState, 'scene' | 'taskKind' | 'slots' | 'statement'>;
+type QuestionParts = Pick<AppState, 'scene' | 'taskKind' | 'solidMeasure' | 'slots' | 'statement'>;
 
 /**
  * The scene the question is read from for these parts, in the walkthrough that `state` is in:
@@ -50,7 +51,13 @@ export function questionSceneOf(state: AppState, parts: QuestionParts): Scene {
  * question and ends answer following.
  */
 export function followsAnswer(state: AppState, from: QuestionParts, to: QuestionParts): boolean {
-  if (!state.followAnswer || from.taskKind !== to.taskKind || !sameTaskSlots(from.slots, to.slots)) return false;
+  if (
+    !state.followAnswer ||
+    from.taskKind !== to.taskKind ||
+    !sameSolidMeasure(from.solidMeasure, to.solidMeasure) ||
+    !sameTaskSlots(from.slots, to.slots)
+  )
+    return false;
   const before = questionSceneOf(state, from);
   const after = questionSceneOf(state, to);
   return before === after || questionShape(before) === questionShape(after);

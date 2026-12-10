@@ -180,6 +180,8 @@ function validRoles(given: GivenPlane): boolean {
         given.parallelTo.length >= 3 &&
         given.parallelTo.length <= 40
       );
+    case 'perpendicular-line':
+      return false;
   }
 }
 const supplied = (given: GivenPlane) => [...given.through, ...given.lines.flat(), ...(given.parallelTo ?? [])];

@@ -25,7 +25,7 @@ export interface SolidMeasures {
   radiusGapSq?: Rad | null;
   /** The exact factor before pi in the volume. */
   volumeFactor: RadicalMeasureTerm[];
-  /** The exact factor before pi in the total surface area. */
+  /** The exact factor before pi in the requested surface area (total by default). */
   surfaceFactor: RadicalMeasureTerm[];
 }
 
@@ -36,7 +36,7 @@ const term = (coefficient: Rat, radicand: Rad): RadicalMeasureTerm => ({ coeffic
  * `Rad`. Every school formula needed here is a sum of positive rational multiples of
  * square roots of exact `Rad` values, so retaining the radicands loses no information.
  */
-export function measuresOfSolid(body: BodyGeometry): SolidMeasures {
+export function measuresOfSolid(body: BodyGeometry, surface?: 'lateral'): SolidMeasures {
   const radiusSq = body.radiusSq;
   const radiusFourth = radMul(radiusSq, radiusSq);
 
@@ -78,8 +78,7 @@ export function measuresOfSolid(body: BodyGeometry): SolidMeasures {
         slantSq === null
           ? []
           : [
-              term(rat(1n), radiusFourth),
-              term(rat(1n), radMul(topSq, topSq)),
+              ...(surface === 'lateral' ? [] : [term(rat(1n), radiusFourth), term(rat(1n), radMul(topSq, topSq))]),
               term(rat(1n), radMul(radiusSq, slantSq)),
               term(rat(1n), radMul(topSq, slantSq)),
             ],
@@ -93,7 +92,7 @@ export function measuresOfSolid(body: BodyGeometry): SolidMeasures {
       slantSq: null,
       // V = pi*r^2*h; S = 2*pi*r^2 + 2*pi*r*h.
       volumeFactor: [term(rat(1n), volumeRadicand)],
-      surfaceFactor: [term(rat(2n), radiusFourth), term(rat(2n), radMul(radiusSq, heightSq))],
+      surfaceFactor: [...(surface === 'lateral' ? [] : [term(rat(2n), radiusFourth)]), term(rat(2n), radMul(radiusSq, heightSq))],
     };
   }
 
@@ -104,6 +103,6 @@ export function measuresOfSolid(body: BodyGeometry): SolidMeasures {
     slantSq,
     // V = 1/3*pi*r^2*h; S = pi*r^2 + pi*r*l.
     volumeFactor: [term(rat(1n, 3n), volumeRadicand)],
-    surfaceFactor: [term(rat(1n), radiusFourth), term(rat(1n), radMul(radiusSq, slantSq))],
+    surfaceFactor: [...(surface === 'lateral' ? [] : [term(rat(1n), radiusFourth)]), term(rat(1n), radMul(radiusSq, slantSq))],
   };
 }

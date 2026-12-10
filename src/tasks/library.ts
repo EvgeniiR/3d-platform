@@ -22,13 +22,13 @@ import type { PointDef, Scene } from '../model/types';
 import {
   getTaskSpec,
   isPolyhedronId,
+  planeFieldFormRefusal,
   targetTakes,
-  threePointPlaneOnly,
   type SlotValue,
   type SolutionMethod,
   type TaskKind,
 } from '../solve/types';
-import { PERPENDICULAR_PLANE_TASK, formatPlane, readPlaneRef, type PlaneForm, type PlaneNames } from '../model/planeRef';
+import { formatPlane, readPlaneRef, type PlaneForm, type PlaneNames } from '../model/planeRef';
 import type { StatementNode } from '../app/document';
 import { compileStatementTemplate } from '../app/statementSource';
 import type { RouteCode } from '../solve/routes';
@@ -366,11 +366,11 @@ export function loadLibraryTask(task: LibraryTask): LoadOutcome {
       slots[key] = ids;
       continue;
     }
-    // A plane given by parallelism: the same checks the document parser makes, so a record
-    // that no saved lesson could hold never reaches the board.
+    // A constructed plane goes through the same form check as a saved lesson.
     const spec = specs.find((candidate) => candidate.key === key);
-    if (!spec?.planeDefinitions) return { ok: false, error: spec ? threePointPlaneOnly(spec) : tr('В задаче нет поля {{0}}', [key]) };
-    if (value.form === 'perpendicular-line') return { ok: false, error: tr('Поле {{0}}: {{1}}', [key, PERPENDICULAR_PLANE_TASK]) };
+    if (!spec) return { ok: false, error: tr('В задаче нет поля {{0}}', [key]) };
+    const refusal = planeFieldFormRefusal(spec, value.form);
+    if (refusal) return { ok: false, error: refusal };
     const read = readPlaneRef({ refs: ids, form: value.form });
     if (typeof read === 'string') return { ok: false, error: tr('Поле {{0}}: {{1}}', [key, read]) };
     slots[key] = { refs: ids, form: value.form };

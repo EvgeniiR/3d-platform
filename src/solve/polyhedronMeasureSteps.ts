@@ -19,7 +19,7 @@ import { tr } from '../i18n/messages';
 
 import { classifyPolyhedron } from '../geometry/polyhedronKind';
 import { footOnPlane, polygonAreaVector } from '../geometry/section';
-import { measuresOfPolyhedron } from '../model/polyhedronMeasures';
+import { measuresOfPolyhedron, polyhedronSurfaceTerms } from '../model/polyhedronMeasures';
 import { figureFollowsTemplate } from '../model/sceneTemplate';
 import { faceRefsForDisplay } from '../model/sceneNames';
 import { radAbs, radEq, radIsZero, radMul, radMulRat, radNeg, radSqrtRat, radSquare } from '../math/rad';
@@ -59,6 +59,8 @@ import { coordinateSteps } from './constructedPoints';
 import { templateCoordinateSteps } from './templateCoordinates';
 import { polyhedronVertices } from './polyhedronKind';
 import { namedPlane } from './planeNames';
+import { designatedMeasureBases, lateralMeasureRefusal } from './solidMeasureOptions';
+import { FIGURE_TARGET } from './types';
 import { coordinateSymbols } from './dimensions';
 import { squareFrustumMeasureSteps } from './squareFrustumMeasure';
 import { coordinateFaceArea } from './coordinateFaceArea';
@@ -132,6 +134,18 @@ export function solvePolyhedronMeasure(
   }
 
   const { positions, points, labelAt } = order;
+  const lateral = requested === 'surface' && input.solidMeasure?.surface === 'lateral';
+  const baseFaces: readonly (readonly V3[] | undefined)[] = lateral
+    ? designatedMeasureBases(input.scene, input.targets?.['solid-surface-area'] ?? FIGURE_TARGET).map((base) => {
+        const corners = base.map((id) => input.allPoints?.find((point) => point.id === id)?.position);
+        return faces.find((face) => face.length === base.length && face.every((at) => corners.some((corner) => corner && vEq(corner, at))));
+      })
+    : [];
+  if (lateral && (!baseFaces.length || baseFaces.some((base) => !base))) return { ok: false, error: lateralMeasureRefusal() };
+  const measuredFaces = lateral ? measures.faces.filter((face) => !baseFaces.includes(face.polygon)) : measures.faces;
+  const measuredArea = lateral ? rootSumValue(polyhedronSurfaceTerms(measuredFaces)) : measures.surface;
+  const surfaceSymbol = lateral ? 'S_{\\mathrm{lat}}' : 'S';
+  const surfaceTitle = lateral ? tr('Площадь боковой поверхности') : tr('Площадь полной поверхности');
   /*
    * A face is named the way the rest of the platform names it — the canonical traversal
    * `faceRefsForDisplay` chooses — so the face the inspector calls ABCD is not called
@@ -274,7 +288,7 @@ export function solvePolyhedronMeasure(
       ],
     };
   };
-  const surfaceCues: Cue[] = faces.map((face) => ({
+  const surfaceCues: Cue[] = measuredFaces.map(({ polygon: face }) => ({
     kind: 'polygon',
     points: [...face],
     color: 'result',
@@ -295,9 +309,11 @@ export function solvePolyhedronMeasure(
         requested === 'surface'
           ? {
               coordinateOperations: operations.evidence(),
-              question: tr('Площадь полной поверхности многогранника{{0}}', [figureName ? ` ${figureName}` : '']),
+              question: tr(lateral ? 'Площадь боковой поверхности многогранника{{0}}' : 'Площадь полной поверхности многогранника{{0}}', [
+                figureName ? ` ${figureName}` : '',
+              ]),
               steps,
-              answerTex: `S = ${lengthAnswer(measures.surface)}`,
+              answerTex: `${surfaceSymbol} = ${lengthAnswer(measuredArea)}`,
               cues: surfaceCues,
               warnings: [],
             }
@@ -695,7 +711,7 @@ export function solvePolyhedronMeasure(
 
   /** 2·S_base + P·H: a right prism's lateral faces are rectangles of height H over the sides of the base. */
   const rightPrismSurface = (): SolutionStep[] | null => {
-    if (!solid || !rightPrism) return null;
+    if (!solid || !rightPrism || (lateral && !baseFaces.includes(baseFace))) return null;
     const { cycle, first, far, farPoint, ring } = solid;
     const sides = cycle.map((corner, index) => {
       const next = cycle[(index + 1) % cycle.length];
@@ -717,7 +733,7 @@ export function solvePolyhedronMeasure(
         radicand: scale === null ? group.sides[0].square : radMul(group.sides[0].square, scale),
       }));
     const perimeter = rootSumValue(termsOf(null));
-    const lateral = rootSumValue(termsOf(heightLength.lengthSquared));
+    const lateralArea = rootSumValue(termsOf(heightLength.lengthSquared));
     const sideLines = groups.flatMap((group) => {
       const own = lengthDerivation(`\\overrightarrow{${group.sides[0].name}}`, group.sides[0].vector);
       const value = rootValue(group.sides[0].square);
@@ -730,9 +746,9 @@ export function solvePolyhedronMeasure(
       return [...own.lines, ...chain];
     });
     // The total is checked against the exact core before it is written down.
-    const total = 2 * area.approx + lateral.approx;
-    if (Math.abs(total - measures.surface.approx) > 1e-9 * (1 + Math.abs(total))) return null;
-    const { steps: areaSteps } = baseAreaStep();
+    const total = 2 * area.approx + lateralArea.approx;
+    if (lateral ? lateralArea.tex !== measuredArea.tex : Math.abs(total - measures.surface.approx) > 1e-9 * (1 + Math.abs(total)))
+      return null;
     const lateralStep: SolutionStep = {
       id: 'polyhedron-lateral-surface',
       title: tr('Площадь боковой поверхности'),
@@ -744,13 +760,13 @@ export function solvePolyhedronMeasure(
           perimeter.tex,
         ),
         ...heightLength.lines,
-        `P\\cdot H=${valueInContextTex(perimeter, 'factor')}\\cdot ${valueInContextTex(heightLength.value, 'factor')}=${lateral.tex}`,
+        `${lateral ? `${surfaceSymbol}=` : ''}P\\cdot H=${valueInContextTex(perimeter, 'factor')}\\cdot ${valueInContextTex(heightLength.value, 'factor')}=${lateralArea.tex}`,
       ],
       note: tr(
         'Боковые рёбра перпендикулярны основанию, поэтому боковые грани — прямоугольники высоты H, равной боковому ребру. Их площади в сумме дают периметр основания P, умноженный на H.',
       ),
       cues: [
-        ...baseCue('aux'),
+        ...(lateral ? surfaceCues : baseCue('aux')),
         ...sides.map((side): Cue => ({ kind: 'segment', from: side.from, to: side.to, color: 'a' })),
         { kind: 'segment', from: first, to: far, color: 'b', label: 'H' },
       ],
@@ -758,7 +774,7 @@ export function solvePolyhedronMeasure(
     const totalStep: SolutionStep = {
       id: 'polyhedron-surface',
       title: tr('Площадь полной поверхности'),
-      lines: [`S=2S_{${baseName}}+P\\cdot H`, ...sumOfPieces('S', [area, area, lateral], measures.surface.tex)],
+      lines: [`S=2S_{${baseName}}+P\\cdot H`, ...sumOfPieces('S', [area, area, lateralArea], measures.surface.tex)],
       note: tr('Площадь полной поверхности призмы равна удвоенной площади основания плюс площадь боковой поверхности.'),
       cues: surfaceCues,
     };
@@ -768,9 +784,7 @@ export function solvePolyhedronMeasure(
         ? []
         : coordinateSteps(input, [...ring, ...(translation?.vertices ?? [farPoint])])),
       ...(translation?.steps ?? []),
-      ...areaSteps,
-      lateralStep,
-      totalStep,
+      ...(lateral ? [lateralStep] : [...baseAreaStep().steps, lateralStep, totalStep]),
     ];
   };
 
@@ -809,7 +823,7 @@ export function solvePolyhedronMeasure(
   /** Every face once, with the faces known to be equal to it; the sum collects them into multiples. */
   const facesSurface = (): SolutionStep[] => {
     const groups: { faces: (typeof measures.faces)[number][]; reason: string | null }[] = [];
-    for (const face of [...measures.faces].sort((one, other) => byFigureOrder(one.polygon, other.polygon))) {
+    for (const face of [...measuredFaces].sort((one, other) => byFigureOrder(one.polygon, other.polygon))) {
       let placed = false;
       for (const group of groups) {
         const reason = sameArea(group.faces[0].polygon, face.polygon);
@@ -878,27 +892,30 @@ export function solvePolyhedronMeasure(
     });
     steps.push({
       id: 'polyhedron-surface',
-      title: tr('Площадь полной поверхности'),
+      title: surfaceTitle,
       lines: [
         ...(directHull && faces.length <= 8
           ? sumLines(
-              'S',
+              surfaceSymbol,
               groups.flatMap((group) => group.faces.map((face) => `S_{${faceName(face.polygon)}}`)),
               null,
             )
           : []),
         ...sumOfPieces(
-          'S',
-          measures.faces.map((face) => face.area),
-          measures.surface.tex,
+          surfaceSymbol,
+          measuredFaces.map((face) => face.area),
+          measuredArea.tex,
         ),
       ],
-      note: tr('Площадь полной поверхности многогранника равна сумме площадей его граней. Приводим подобные слагаемые.'),
+      note: lateral
+        ? tr('Площадь боковой поверхности равна сумме площадей боковых граней.')
+        : tr('Площадь полной поверхности многогранника равна сумме площадей его граней. Приводим подобные слагаемые.'),
       cues: surfaceCues,
     });
     return steps;
   };
 
+  if (lateral) return answer(rightPrismSurface() ?? facesSurface());
   const frustum = squareFrustumMeasureSteps(input, requested, faces, positions, measures, faceName);
   if (frustum) return answer(frustum);
   if (requested === 'surface') {

@@ -1,4 +1,11 @@
 /** Handlers for the task: its kind and fields, the way it is solved, and the statement. */
+import {
+  isSolidMeasureOptions,
+  sameSolidMeasure,
+  solidMeasureRefusal,
+  solidMeasureSupport,
+  type SolidMeasureOptions,
+} from '../../solve/solidMeasureOptions';
 import { computeFigure } from '../../model/figure';
 import { resolveScene } from '../../model/resolveScene';
 import {
@@ -8,12 +15,19 @@ import {
   slotIds,
   targetObjectOf,
   targetTakes,
+  taskTarget,
   type SolutionMethod,
   type TaskKind,
 } from '../../solve/types';
-import { statementTextNode, type StatementReference, type StatementState, type StatementNode } from '../document';
+import { sceneCommonGivens, statementTextNode, type StatementReference, type StatementState, type StatementNode } from '../document';
 import { isWellFormedStatementNodes, isWellFormedStatementReference } from '../persist';
-import { createSceneStatement, statementText, statementWithTaskFieldMention } from '../../tasks/statement';
+import {
+  createSceneStatement,
+  statementStemParts,
+  statementWithQuestionRestored,
+  statementWithTaskFieldMention,
+} from '../../tasks/statement';
+import { areStatementQuestionPartsWellFormed, type StatementQuestionParts } from '../statementQuestionParts';
 import { liveSelections, pairTask, type SceneObjectSelections } from '../selection';
 import { routeKey, type RouteCode } from '../../solve/routes';
 import { defaultMethodFor, KIND_METHODS } from '../../solve/methodSupport';
@@ -25,6 +39,7 @@ export type TaskAction =
   /** Ask the kind, volume or surface of a polyhedron on points: the task kind and its body field, from the object. */
   | { type: 'set-task-from-polyhedron'; id: string; kind: PolyhedronTaskKind }
   | { type: 'set-task-kind'; kind: TaskKind }
+  | { type: 'set-solid-measure'; options: SolidMeasureOptions | null }
   /** `fallback` is the replacement of a default method that cannot answer: it keeps the method a default. */
   | { type: 'set-solution-method'; method: SolutionMethod; fallback?: true }
   /** `null` returns to the default route. */
@@ -41,6 +56,8 @@ export type TaskAction =
   | { type: 'set-statement-mode'; mode: StatementState['mode'] }
   | { type: 'set-plain-statement'; text: string }
   | { type: 'set-scene-statement'; nodes: StatementNode[] }
+  | { type: 'set-statement-givens'; text: string | null }
+  | { type: 'set-statement-parts'; parts: StatementQuestionParts | null; typingPart?: number }
   | { type: 'replace-statement-reference'; id: string; reference: StatementReference }
   /** Put back into the statement text the placeholder of a task field that the statement no longer names. */
   | { type: 'mention-task-field'; key: string };
@@ -57,6 +74,7 @@ export const taskHandlers: Handlers<TaskAction> = {
     const next: AppState = {
       ...state,
       taskKind: action.kind,
+      solidMeasure: undefined,
       slots: { body: [polyhedron.id] },
       activeSlot: null,
       solved: false,
@@ -64,7 +82,7 @@ export const taskHandlers: Handlers<TaskAction> = {
       activeStepId: null,
       message: null,
     };
-    return replacingTask(state, { ...next, statement: createSceneStatement(next, action.kind) });
+    return replacingTask(state, { ...next, statement: createSceneStatement(next, action.kind, { parts: null }) });
   },
 
   'set-solution-method': (state, action) => {
@@ -102,6 +120,7 @@ export const taskHandlers: Handlers<TaskAction> = {
     const changed: AppState = {
       ...state,
       taskKind: action.kind,
+      solidMeasure: undefined,
       // Choosing a different question selects an argument that can answer its kind.
       // Restoring a saved document keeps its explicit method in document.ts.
       solutionMethod:
@@ -117,7 +136,19 @@ export const taskHandlers: Handlers<TaskAction> = {
       activeStepId: null,
     };
     const next = armSlot(changed, nextIncompleteQuestionField(changed));
-    return replacingTask(state, { ...next, statement: createSceneStatement(next, action.kind) });
+    return replacingTask(state, { ...next, statement: createSceneStatement(next, action.kind, { parts: null }) });
+  },
+
+  'set-solid-measure': (state, { options }) => {
+    if (options) {
+      if (!isSolidMeasureOptions(state.taskKind, options)) return state;
+      const addsOption = (options.surface && !state.solidMeasure?.surface) || (options.divideByPi && !state.solidMeasure?.divideByPi);
+      const support = solidMeasureSupport(state.scene, taskTarget(state.taskKind, state.slots));
+      if (addsOption && solidMeasureRefusal(state.taskKind, options, support)) return state;
+    }
+    const solidMeasure = options ?? undefined;
+    if (sameSolidMeasure(state.solidMeasure, solidMeasure)) return state;
+    return { ...state, solidMeasure, hideAnswer: true };
   },
 
   'set-task-from-selection': (state, action) => {
@@ -129,6 +160,7 @@ export const taskHandlers: Handlers<TaskAction> = {
     const next: AppState = {
       ...state,
       taskKind: task.kind,
+      solidMeasure: undefined,
       slots: task.slots,
       activeSlot: null,
       solved: false,
@@ -136,7 +168,7 @@ export const taskHandlers: Handlers<TaskAction> = {
       activeStepId: null,
       message: null,
     };
-    return replacingTask(state, { ...next, statement: createSceneStatement(next, task.kind) });
+    return replacingTask(state, { ...next, statement: createSceneStatement(next, task.kind, { parts: null }) });
   },
 
   'set-active-slot': (state, action) => {
@@ -259,22 +291,48 @@ export const taskHandlers: Handlers<TaskAction> = {
 
   'set-statement-mode': (state, action) => {
     if (action.mode === state.statement.mode) return state;
+    const statement = state.statement;
+    const parts = statement.parts ? { parts: statement.parts } : {};
     if (action.mode === 'plain') {
-      return { ...state, statement: { mode: 'plain', text: statementText(state), edited: true } };
+      const text = statementStemParts(state)
+        .map((part) => part.text)
+        .join('');
+      return { ...state, statement: { mode: 'plain', text, edited: true, ...parts } };
     }
     return {
       ...state,
       statement: {
         mode: 'scene',
-        nodes: [statementTextNode(state.statement.mode === 'plain' ? state.statement.text : '')],
+        nodes: [statementTextNode(statement.mode === 'plain' ? statement.text : '')],
         edited: true,
+        ...parts,
       },
     };
+  },
+
+  'set-statement-parts': (state, action) => {
+    const { statement } = state;
+    const { parts } = action;
+    if (JSON.stringify(statement.parts ?? null) === JSON.stringify(parts)) return state;
+    if (parts && !areStatementQuestionPartsWellFormed(parts, state.taskKind)) return state;
+    const generated = statement.mode === 'scene' && !statement.edited && statement.generator?.kind === 'scene';
+    if (!parts && statement.parts?.some((part) => part.kind === 'solve' && part.given)) {
+      return { ...state, statement: statementWithQuestionRestored(state) };
+    }
+    if (generated) return { ...state, statement: createSceneStatement(state, state.taskKind, { parts }) };
+    if (!parts) return { ...state, statement: statementWithQuestionRestored(state) };
+    return { ...state, statement: { ...statement, parts, edited: true } };
   },
 
   'set-plain-statement': (state, action) => {
     if (state.statement.mode !== 'plain' || state.statement.text === action.text) return state;
     return { ...state, statement: { ...state.statement, text: action.text, edited: true } };
+  },
+
+  'set-statement-givens': (state, action) => {
+    if (state.statement.mode !== 'scene' || state.statement.edited || state.statement.generator?.kind !== 'scene') return state;
+    if (sceneCommonGivens(state.statement) === (action.text ?? undefined)) return state;
+    return { ...state, statement: createSceneStatement(state, state.taskKind, { commonGivens: action.text }) };
   },
 
   'set-scene-statement': (state, action) => {

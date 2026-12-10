@@ -171,6 +171,34 @@ describe('statement references inside a pending line transaction', () => {
     expect(toDocumentState(started).scene).toEqual(base.scene);
   });
 
+  it('makes proof operands durable without accepting the private first endpoint', () => {
+    const { started, pointId } = provisionalExact();
+    const part = (end: string): Action => ({
+      type: 'set-statement-parts',
+      parts: [
+        {
+          kind: 'proof',
+          claim: 'perpendicular-lines',
+          operands: [
+            ['A', end],
+            ['C', 'D'],
+          ],
+        },
+        { kind: 'solve' },
+      ],
+    });
+    expect(reducer(started, part(pointId))).toBe(started);
+
+    const edited = reducer(started, part('B'));
+    expect(edited.pendingSegmentPointIds).toEqual([pointId]);
+    const document = toDocumentState(edited);
+    expect(document.statement.parts).toEqual(edited.statement.parts);
+    expectNoOrphanExactPoint(edited, pointId);
+    const cancelled = reducer(edited, { type: 'cancel-segment' });
+    expect(cancelled.statement.parts).toEqual(document.statement.parts);
+    expect(reducer(cancelled, { type: 'undo' }).statement.parts).toBeUndefined();
+  });
+
   it('coalesces sketch-line statement typing and keeps the completed line as a separate Undo step', () => {
     const now = vi.spyOn(Date, 'now').mockReturnValue(20_000);
     try {

@@ -8,6 +8,7 @@ The primary scenario is a teacher at a PC; the second is an interactive whiteboa
 actions need neither keyboard nor hover and targets are large. The interface speaks domain terms; an
 internal model distinction becomes a user-facing action only where a correct geometric operation stands
 behind it. The "Problem" tab leads with the statement, with canonical data behind an explicit edit action (open automatically for incomplete questions) and compact operand rows that expand without clearing their values; the walkthrough explains the current task in the Solution tab beside the live drawing (D-099).
+The givens editor lets the teacher supply common givens or restore the automatic ones as undoable edits, with questions linked to the drawing.
 The same walkthrough compares complete arguments and restores a saved selection, keeping unavailable results
 hidden and preserving the teacher's drawing when automatic choice resumes.
 

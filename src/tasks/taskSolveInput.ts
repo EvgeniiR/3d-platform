@@ -2,6 +2,7 @@
  * The one assembly of the solver's input (`assembleSolveInput`) and the solutions of a task
  * that is not on the board.
  */
+import type { SolidMeasureOptions } from '../solve/solidMeasureOptions';
 import type { StatementState } from '../app/document';
 import { PLAIN_SCALE, type MeasureScale } from '../math/dimension';
 import { resolveBodies, type ResolvedBody } from '../model/bodies';
@@ -39,6 +40,7 @@ export type SolvableTask = StatementSource;
 export interface SolveSource {
   scene: Scene;
   taskKind?: TaskKind;
+  solidMeasure?: SolidMeasureOptions;
   slots: Record<string, SlotValue>;
   statement?: StatementState;
   scale?: MeasureScale;
@@ -144,6 +146,7 @@ export function assembleSolveInput(source: SolveSource, options: { parts?: Solve
   return {
     slots,
     chapter: taskChapter(statement),
+    ...(source.solidMeasure ? { solidMeasure: source.solidMeasure } : {}),
     planes,
     targets,
     targetSlots,

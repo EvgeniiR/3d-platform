@@ -24,14 +24,16 @@ export function baseReducer(state: AppState, action: BaseAction): AppState {
   const statement = next.statement;
   if (
     next === state ||
-    (next.scene === state.scene && next.slots === state.slots) ||
+    (next.scene === state.scene && next.slots === state.slots && next.solidMeasure === state.solidMeasure) ||
     statement !== state.statement ||
     statement.mode !== 'scene' ||
     statement.edited
   )
     return next;
   if (statement.generator?.kind === 'library') {
-    return libraryPremisesChanged(statement.generator.taskId, state, next) ? { ...next, statement: createSceneStatement(next) } : next;
+    return next.solidMeasure !== state.solidMeasure || libraryPremisesChanged(statement.generator.taskId, state, next)
+      ? { ...next, statement: createSceneStatement(next) }
+      : next;
   }
   if (statement.generator?.kind !== 'scene') return next;
   const refreshed = createSceneStatement(next);

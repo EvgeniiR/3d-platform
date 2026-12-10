@@ -188,13 +188,18 @@ export function settledTransientState(state: AppState): AppState {
 }
 
 export function editsStatementReference(action: Action): boolean {
-  return action.type === 'set-scene-statement' || action.type === 'replace-statement-reference';
+  return action.type === 'set-scene-statement' || action.type === 'replace-statement-reference' || action.type === 'set-statement-parts';
 }
 
 /** A private exact endpoint cannot become a durable statement dependency before its line exists. */
 export function statementEditReferencesAnyPoint(action: Action, blockedIds: readonly string[]): boolean {
   if (blockedIds.length === 0) return false;
   const blocked = new Set(blockedIds);
+  if (action.type === 'set-statement-parts') {
+    return (action.parts ?? []).some(
+      (part) => part.kind === 'proof' && part.operands.some((points) => points.some((id) => blocked.has(id))),
+    );
+  }
   const references: StatementReference[] =
     action.type === 'set-scene-statement'
       ? action.nodes.flatMap((node) => (node.kind === 'reference' ? [node.reference] : []))

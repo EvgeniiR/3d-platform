@@ -1,3 +1,4 @@
+import { sceneCommonGivens } from './document';
 import { tr } from '../i18n/messages';
 import type { TaskKind } from '../solve/types';
 import { getTaskSpec, slotHasValue } from '../solve/types';
@@ -11,7 +12,13 @@ export interface TaskReplacementConfirmation {
 }
 
 export function hasMeaningfulTaskWork(state: AppState): boolean {
-  return state.statement.edited || Object.values(state.slots).some(slotHasValue);
+  return (
+    state.statement.edited ||
+    state.statement.parts !== undefined ||
+    sceneCommonGivens(state.statement) !== undefined ||
+    !!state.solidMeasure ||
+    Object.values(state.slots).some(slotHasValue)
+  );
 }
 
 /**

@@ -109,6 +109,7 @@ export function toDocumentState(state: AppState): DocumentState {
     revision: settled.revision,
     scene: settled.scene,
     taskKind: settled.taskKind,
+    ...(settled.solidMeasure ? { solidMeasure: settled.solidMeasure } : {}),
     solutionMethod: settled.solutionMethod,
     ...(settled.solutionRoute ? { solutionRoute: settled.solutionRoute } : {}),
     ...(settled.classVariants ? { classVariants: settled.classVariants } : {}),
@@ -140,6 +141,7 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     templateParams: document.scene.template?.params ?? {},
     templateError: null,
     taskKind: kind,
+    solidMeasure: document.solidMeasure,
     solutionMethod: document.solutionMethod,
     methodDefaulted: false,
     solutionRoute: document.solutionRoute,
@@ -155,7 +157,10 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
      * data is the state of a task begun, and the user must be the one to begin it.
      */
     activeSlot: null,
-    statement: document.statement.mode === 'generated' ? { mode: 'plain', text: '', edited: false } : document.statement,
+    statement:
+      document.statement.mode === 'generated'
+        ? { mode: 'plain', text: '', edited: false, ...(document.statement.parts ? { parts: document.statement.parts } : {}) }
+        : document.statement,
     scale: document.scale,
     provenance: document.provenance,
     libraryTaskId: document.provenance.libraryTaskId,
@@ -196,7 +201,7 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
   };
   if (document.statement.mode !== 'generated') return next;
   const generator = document.statement.generator;
-  if (generator.kind === 'scene') return { ...next, statement: createSceneStatement(next) };
+  if (generator.kind === 'scene') return { ...next, statement: createSceneStatement(next, kind, { commonGivens: generator.commonGivens }) };
   const task = findLibraryTask(generator.taskId);
   if (!task) throw new Error(tr('Источник автоматического условия не поддерживается.'));
   const loaded = loadLibraryTask(task);
@@ -232,6 +237,7 @@ export const documentHandlers: Handlers<DocumentAction> = {
       templateParams: template ? { ...defaultParams(template), ...action.task.template.params } : { ...action.task.template.params },
       templateError: null,
       taskKind: action.task.kind,
+      solidMeasure: undefined,
       solutionMethod: loaded.loaded.method,
       methodDefaulted: true,
       // A task of the book may pin the route its textbook argument takes.
@@ -273,6 +279,7 @@ export const documentHandlers: Handlers<DocumentAction> = {
       documentId: createDocumentId(),
       revision: 1,
       scene,
+      solidMeasure: undefined,
       solutionMethod: defaultMethodFor(state.taskKind),
       methodDefaulted: true,
       solutionRoute: undefined,
