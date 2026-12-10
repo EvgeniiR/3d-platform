@@ -63,7 +63,7 @@ async function captureReferences() {
   await page.goto(baseURL);
   await page.waitForSelector('.viewport canvas');
   await expect(page.locator('.viewport-labels .scene-label__name')).toHaveCount(8);
-  const dismiss = page.getByRole('button', { name: t('Пропустить'), exact: true });
+  const dismiss = page.getByRole('button', { name: t('Сразу к работе'), exact: true });
   if (await dismiss.isVisible()) await dismiss.click();
   await page.getByRole('button', { name: t('Изменить'), exact: true }).click();
   await page.getByLabel(t('Длина ребра'), { exact: true }).fill('4');
@@ -204,7 +204,7 @@ try {
     await page.goto(baseURL);
     await page.waitForSelector('.viewport canvas');
     await expect(page.locator('.viewport-labels .scene-label__name')).toHaveCount(8);
-    const dismiss = page.getByRole('button', { name: t('Пропустить'), exact: true });
+    const dismiss = page.getByRole('button', { name: t('Сразу к работе'), exact: true });
     if (await dismiss.isVisible()) await dismiss.click();
     await page.getByRole('button', { name: t('Изменить'), exact: true }).click();
     // Capture just the picker and edge field, excluding the contextual help link above.

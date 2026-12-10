@@ -223,7 +223,7 @@ for (const width of [1280, 1920]) {
     await drawDiagonal(page);
     const chosen = await finishPractice(page);
     expect(height).toBeLessThan(width <= 1400 ? 180 : 1100);
-    await click(page, 'Продолжить работу с этой задачей');
+    await click(page, 'Открыть задачу в рабочей области');
     await expect(page.getByRole('button', { name: 'Сохранить', exact: true })).toBeVisible();
     await waitForStoredWork(page);
     await page.reload();
@@ -257,7 +257,9 @@ test('ordinary work and history survive restricted practice, help, resume, resta
   await page.keyboard.press('Control+z');
   await page.keyboard.press('Escape');
   await expect(guide(page)).toHaveAttribute('data-phase', '2');
-  await click(page, 'Вернуться к работе');
+  await click(page, 'Справка');
+  const help = page.getByRole('dialog', { name: 'Как работать с площадкой' });
+  await help.getByRole('button', { name: 'Выйти из обучения', exact: true }).click();
   await expect(page.getByLabel('Название задачи')).toHaveValue('Retained teacher lesson');
   await expect(page.getByRole('button', { name: 'Отменить', exact: true })).toBeEnabled();
   await click(page, 'Справка');
@@ -266,6 +268,12 @@ test('ordinary work and history survive restricted practice, help, resume, resta
   await guide(page).getByRole('button', { name: 'Начать заново' }).click();
   const confirm = page.getByRole('dialog');
   await expect(confirm).not.toContainText('вернёт всё обратно');
+  await confirm.getByRole('button', { name: 'Выйти из обучения', exact: true }).click();
+  await expect(page.getByLabel('Название задачи')).toHaveValue('Retained teacher lesson');
+  await click(page, 'Справка');
+  await click(page, 'Продолжить знакомство');
+  await expect(guide(page)).toHaveAttribute('data-phase', '2');
+  await guide(page).getByRole('button', { name: 'Начать заново' }).click();
   await confirm.getByRole('button', { name: 'Начать заново' }).click();
   await expect(guide(page)).toHaveAttribute('data-phase', '0');
   expect(await page.locator('.viewport canvas').count()).toBe(1);
@@ -311,7 +319,7 @@ for (const { width, height, coarse } of [
 ])
   test.describe(`practice header ${width}×${height}, coarse=${coarse}`, () => {
     test.use({ hasTouch: coarse });
-    test('the library button stays above the progress and instructions', async ({ page }) => {
+    test('the header identifies training and offers a direct exit above the instructions', async ({ page }) => {
       if (coarse) await useCoarsePointer(page);
       await page.setViewportSize({ width, height });
       await page.goto('/');
@@ -320,6 +328,15 @@ for (const { width, height, coarse } of [
       await expect(guide(page)).toBeVisible();
       await expectLibraryInHeader(page, coarse);
       await expectCardFits(page);
+      const header = page.locator('.practice-topbar');
+      await expect(header).toContainText('Режим обучения');
+      const exit = header.getByRole('button', { name: 'Выйти из обучения', exact: true });
+      await expect(exit).toBeInViewport({ ratio: 1 });
+      expect((await exit.boundingBox())!.height).toBeGreaterThanOrEqual(coarse ? 48 : 40);
+      if (coarse) await exit.tap();
+      else await exit.click();
+      await expect(guide(page)).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Сохранить', exact: true })).toBeVisible();
     });
   });
 test('a step offering a list marks the one option it accepts and clears the mark afterwards', async ({ page }) => {
@@ -385,12 +402,19 @@ test('the taskbook chapter opens ready exercises and keeps its detours closed', 
     '.tasks-tabs > button[aria-selected="false"]',
     '.tasks-source button[aria-pressed="false"]',
     '.tasks-footer button',
-    '.modal__header-actions button',
   ]) {
     const closed = library(page).locator(away);
     expect(await closed.count()).toBeGreaterThan(0);
     for (const control of await closed.all()) await expect(control).toHaveAttribute('inert', '');
   }
+  const exit = library(page).getByRole('button', { name: 'Выйти из обучения', exact: true });
+  await exit.click();
+  await expect(guide(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Сохранить', exact: true })).toBeVisible();
+  await click(page, 'Справка');
+  await click(page, 'Продолжить знакомство');
+  await expect(library(page)).toBeVisible();
+  await expect(exit).toBeFocused();
   // Closing the collection without a choice returns the chapter to its own opening action.
   await library(page).getByRole('button', { name: 'К чертежу', exact: true }).click();
   await expect(page.locator('.practice-callout')).toHaveAttribute('data-subaction', '18:library:');
@@ -403,7 +427,7 @@ test('the taskbook chapter opens ready exercises and keeps its detours closed', 
   await expect(page.locator('.column--right')).toHaveCount(1);
   await solveTask(page);
   await expect(page.locator('.column--right')).toHaveCount(1);
-  await click(page, 'Продолжить работу с этой задачей');
+  await click(page, 'Открыть задачу в рабочей области');
   await expect(page.getByLabel('Название задачи')).toHaveAttribute('placeholder', chosen.title);
   await openTaskFields(page);
   await expect(page.getByLabel('Что найти').locator('option:checked')).toHaveText(chosen.kind);
@@ -446,7 +470,7 @@ test('completion action keeps every word inside its compact button', async ({ pa
   await start(page);
   await drawDiagonal(page);
   await finishPractice(page);
-  const action = page.getByRole('button', { name: 'Продолжить работу с этой задачей', exact: true });
+  const action = page.getByRole('button', { name: 'Открыть задачу в рабочей области', exact: true });
   for (const width of [768, 900, 1024, 1280, 1399, 1920]) {
     await page.setViewportSize({ width, height: width <= 1024 ? 768 : 1080 });
     await nextFrames(page, 2);
@@ -481,7 +505,7 @@ test('blocked draft storage keeps ordinary work distinct', async ({ page }) => {
   await start(page);
   await drawDiagonal(page);
   await expect(page.locator('.practice-storage')).toContainText('Перезагрузка может удалить изменения');
-  await click(page, 'Вернуться к работе');
+  await click(page, 'Выйти из обучения');
   await expect(page.locator('.column--left')).toContainText('Пока ничего не построено');
 });
 test('undismissed meaningful restored work and incoming copies suppress automatic welcome', async ({ page, browser }) => {
@@ -791,7 +815,7 @@ test('a delayed named save acknowledges only ordinary work while its detached re
   await page.evaluate(() => (window as unknown as { releaseSave: () => void }).releaseSave());
   await nextFrames(page, 3);
   await expect(page.locator('.practice-callout')).toContainText('Диагональ AB₁ проведена');
-  await page.getByRole('button', { name: 'Вернуться к работе', exact: true }).click();
+  await page.getByRole('button', { name: 'Выйти из обучения', exact: true }).click();
   await expect(page.getByLabel('Название задачи')).toHaveValue('Named lesson acknowledged later');
   await expect(page.locator('.viewport-labels')).not.toContainText('M');
   await expect(page.getByRole('button', { name: 'Отменить', exact: true })).toBeEnabled();
@@ -807,7 +831,7 @@ test('completion reference routes keep the finished example ready for ordinary w
   await drawDiagonal(page);
   await finishPractice(page);
   await expect(page.locator('.display-settings')).toHaveCount(0);
-  await expect(guide(page)).toContainText('нажмите «Продолжить работу с этой задачей», затем «Сохранить»');
+  await expect(guide(page)).toContainText('В рабочей области задачу можно сохранить кнопкой «Сохранить»');
   for (const [link, topic] of [
     ['Как задать свою задачу →', 'Задать и решить задачу'],
     ['Что ещё строится на фигуре →', 'Построить и изменить'],
@@ -820,7 +844,7 @@ test('completion reference routes keep the finished example ready for ordinary w
     await help.getByRole('button', { name: 'Закрыть', exact: true }).click();
     await expect(guide(page)).toHaveAttribute('data-phase', 'complete');
   }
-  await click(page, 'Продолжить работу с этой задачей');
+  await click(page, 'Открыть задачу в рабочей области');
   await expect(page.locator('.practice-target,.practice-unavailable')).toHaveCount(0);
   await expect(page.getByRole('tab', { name: 'Задача', exact: true })).toBeEnabled();
 });
@@ -847,7 +871,7 @@ test('the lesson ends inside the solution walkthrough, which stays open with its
   await expect(page.getByTestId('walkthrough-answer').locator('.answer__value')).toBeVisible();
   const strip = guide(page);
   await expect(strip).toContainText('Знакомство завершено');
-  await expect(strip.getByRole('button', { name: 'Продолжить работу с этой задачей' })).toBeVisible();
+  await expect(strip.getByRole('button', { name: 'Открыть задачу в рабочей области' })).toBeVisible();
   await expect(strip.getByRole('button', { name: 'Что дальше?' })).toBeVisible();
   await expect(strip.getByRole('button', { name: 'Начать заново' })).toBeVisible();
   // The solution is still free to be read, left and entered again.

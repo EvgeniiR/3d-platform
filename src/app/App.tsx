@@ -20,6 +20,7 @@ import {
   PRACTICE_TASKBOOK,
 } from './practice';
 import { PracticeGuide, type PracticeControls } from '../ui/help/PracticeGuide';
+import { PracticeExitButton } from '../ui/help/PracticeExitButton';
 import { guidanceMiss } from '../ui/help/practiceGuidance';
 import { PracticeWindowNote } from '../ui/help/ContextualGuidance';
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
@@ -80,7 +81,7 @@ import { useWorkspaceKeys } from './useWorkspaceKeys';
 import { isAuthoringField, isQuestionOperandAction } from './workspaceIntent';
 import { useShellLayout, type WorkPanelTab } from './useShellLayout';
 import { useStatementPick } from './useStatementPick';
-import { usePracticeTelemetry, useUsageTelemetry } from './useUsageTelemetry';
+import { usePracticeReturnTelemetry, usePracticeTelemetry, useUsageTelemetry } from './useUsageTelemetry';
 import { reportTelemetry } from './telemetry';
 import { useDocumentSession, type AdoptedDocument, type PersistenceModal } from './useDocumentSession';
 import { rememberTaskbookReturn, consumeTaskbookReturn } from './taskbookNavigation';
@@ -212,6 +213,7 @@ function WorkspaceSessions({
     ordinaryHost.className = practiceHost.className = 'workspace-session';
     mount.current?.replaceChildren(active ? practiceHost : ordinaryHost);
   }, [active, ordinaryHost, practiceHost]);
+  usePracticeReturnTelemetry(active, generation);
   useEffect(() => {
     const returnForLink = () => setActive(false);
     window.addEventListener('hashchange', returnForLink);
@@ -234,6 +236,7 @@ function WorkspaceSessions({
           onUnavailable={setUnavailable}
           adopted={adopted}
           onStartPractice={(title, meaningful) => {
+            if (origin === null) setGeneration((value) => value + 1);
             setOrigin({ title, meaningful });
             setActive(true);
           }}
@@ -1517,14 +1520,14 @@ function ScopedApp({
               {tr('Библиотека')}
             </Button>
             <div className="practice-topbar__identity">
-              <strong>{tr('Учебный пример')}</strong>
-              <span>{tr('Хранится до перезагрузки страницы')}</span>
+              <strong>{tr('Режим обучения')}</strong>
+              <span>{tr('После выхода откроется полный интерфейс.')}</span>
             </div>
             <div className="practice-topbar__actions">
               <Button buttonRef={helpReturnRef} onClick={() => setHelpOpen(true)}>
                 {tr('Справка')}
               </Button>
-              <Button onClick={practice.onReturn}>{tr('Вернуться к работе')}</Button>
+              <PracticeExitButton onExit={practice.onReturn} />
             </div>
           </header>
         ) : (
@@ -2271,6 +2274,7 @@ function ScopedApp({
           deviceDraft={deviceDraft}
           deviceScenes={deviceScenes}
           onClose={() => setPersistenceModal(null)}
+          onExitPractice={practice?.onReturn}
           onOpen={(document, saved) => {
             setPersistenceModal(null);
             requestDocument(document, saved ?? null);
@@ -2315,7 +2319,7 @@ function ScopedApp({
         <HelpModal
           session={helpSession}
           onClose={() => setHelpOpen(false)}
-          practiceActive={Boolean(practice)}
+          onExitPractice={practice?.onReturn}
           hasPractice={hasPractice}
           onTry={practice ? () => setHelpOpen(false) : startPractice}
         />

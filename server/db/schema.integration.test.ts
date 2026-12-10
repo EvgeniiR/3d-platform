@@ -76,6 +76,7 @@ describe('migrations', () => {
       '0011_registration_tokens.sql',
       '0012_project_analytics.sql',
       '0013_language_analytics.sql',
+      '0014_guide_workspace_analytics.sql',
     ]);
     expect(await migrate(database.db)).toEqual([]);
   });

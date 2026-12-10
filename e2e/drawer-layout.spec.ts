@@ -33,7 +33,7 @@ for (const width of [390, 760, 899, 900, 1199, 1200, 1366])
           await expect(page.locator('.viewport-labels .scene-label__name')).toHaveCount(8);
           const welcome = page.getByRole('dialog', { name: locale === 'ru' ? 'Знакомство с площадкой' : 'Introduction to the platform' });
           if (await welcome.isVisible())
-            await welcome.getByRole('button', { name: locale === 'ru' ? 'Пропустить' : 'Skip', exact: true }).click();
+            await welcome.getByRole('button', { name: locale === 'ru' ? 'Сразу к работе' : 'Go to workspace', exact: true }).click();
           // Establish one layout before moving the camera; tab changes never reshape it.
           await openWorkPanel(page, 'construction');
           await dragScene(page, [0.75, 0.3], [0.85, 0.4]);

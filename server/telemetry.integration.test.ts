@@ -196,5 +196,10 @@ describe('anonymous telemetry', () => {
     expect(
       (await send(app, { event: 'playback-started', project: 'motion' }, undefined, undefined, '/api/telemetry/motion')).statusCode,
     ).toBe(400);
+    const guideReturn = { event: 'guide-workspace-opened', browserId: BROWSER_ID };
+    expect((await send(app, guideReturn, undefined, undefined, '/api/telemetry/stereometry')).statusCode).toBe(204);
+    expect((await send(app, guideReturn, undefined, undefined, '/api/telemetry/motion')).statusCode).toBe(400);
+    expect((await send(app, guideReturn)).statusCode).toBe(400);
+    expect(await totals()).toContainEqual({ event: guideReturn.event, count: 1 });
   });
 });

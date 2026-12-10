@@ -30,7 +30,7 @@ async function openEnglish(page: Page) {
   await page.goto('/');
   await expect(page.locator('.viewport canvas')).toBeVisible();
   const welcome = page.getByRole('dialog', { name: t('Знакомство с площадкой'), exact: true });
-  if (await welcome.isVisible()) await welcome.getByRole('button', { name: t('Пропустить'), exact: true }).click();
+  if (await welcome.isVisible()) await welcome.getByRole('button', { name: t('Сразу к работе'), exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await openWorkPanel(page, 'problem');
 }
@@ -152,7 +152,7 @@ for (const locale of ['ru', 'en'] as const) {
     await page.goto(`/?lang=${locale}`);
     await expect(page.locator('.viewport canvas')).toBeVisible();
     const welcome = page.getByRole('dialog', { name: label('Знакомство с площадкой'), exact: true });
-    if (await welcome.isVisible()) await welcome.getByRole('button', { name: label('Пропустить'), exact: true }).click();
+    if (await welcome.isVisible()) await welcome.getByRole('button', { name: label('Сразу к работе'), exact: true }).click();
     await page.getByRole('button', { name: label('Библиотека'), exact: true }).click();
     const library = page.locator('.tasks-workspace');
     await library.getByRole('tab', { name: label('Задачник'), exact: true }).click();
@@ -282,7 +282,7 @@ test('Russian anywhere in browser preferences selects Russian without a language
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
   await expect(page.getByLabel(/^(Language|Язык)$/)).toHaveValue('ru');
   await expect(page.getByRole('dialog')).toHaveAccessibleName('Знакомство с площадкой');
-  await page.getByRole('button', { name: 'Пропустить', exact: true }).click();
+  await page.getByRole('button', { name: 'Сразу к работе', exact: true }).click();
   await settled(page);
   await (await languageSelect(page)).selectOption('en');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');

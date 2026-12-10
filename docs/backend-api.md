@@ -114,6 +114,7 @@ are rejected.
 | `share-created` | A requested sharing link is successfully created | Both |
 | `guide-started` | A new practical introduction is opened, including a restart | Stereometry |
 | `guide-completed` | The teacher reveals the first solution step in that introduction | Stereometry |
+| `guide-workspace-opened` | The ordinary workspace opens for the first time after starting that introduction, including when adopting its exercise | Stereometry |
 | `playback-started` | An explicit playback command starts or changes the direction of playback | Motion |
 | `interface-language-changed` | A confirmed manual language change is about to reload the workspace | Stereometry |
 

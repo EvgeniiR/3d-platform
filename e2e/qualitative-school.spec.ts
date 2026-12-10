@@ -28,7 +28,7 @@ for (const board of [false, true]) {
       await page.goto('/');
       await waitForScene(page, false);
       const welcome = page.getByRole('dialog', { name: 'Знакомство с площадкой', exact: true });
-      if (await welcome.isVisible()) await activate(welcome.getByRole('button', { name: 'Пропустить', exact: true }));
+      if (await welcome.isVisible()) await activate(welcome.getByRole('button', { name: 'Сразу к работе', exact: true }));
       await activate(libraryButton(page));
       const library = libraryDialog(page);
       await activate(library.getByRole('tab', { name: 'Задачник', exact: true }));

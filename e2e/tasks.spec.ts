@@ -115,6 +115,9 @@ test('task previews and combined filters preserve the working board', async ({ p
   const ownTab = dialog.getByRole('tab', { name: 'Мои задачи', exact: true });
   await ownTab.focus();
   await ownTab.press('End');
+  const presentations = dialog.getByRole('tab', { name: 'Презентации', exact: true });
+  await expect(presentations).toBeFocused();
+  await presentations.press('ArrowLeft');
   await expect(dialog.getByRole('tab', { name: 'Мои публикации', exact: true })).toBeFocused();
   await dialog.getByRole('button', { name: 'К чертежу', exact: true }).click();
   await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue('Lesson already on the board');

@@ -1,6 +1,7 @@
 import { appLocale } from '../i18n/locale';
 import { trRich } from './trRich';
 import { tr } from '../i18n/messages';
+import { PracticeExitButton } from './help/PracticeExitButton';
 import { type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReadDocumentEnvelope as DocumentEnvelope, DocumentState, SceneSyncState } from '../app/document';
 import type { CatalogBackend, CatalogDetail, CatalogPublication, TaskbookTarget } from '../app/catalog';
@@ -96,6 +97,7 @@ export interface TasksModalProps {
   loadError?: string | null;
   onRetry?: () => void;
   onClose: () => void;
+  onExitPractice?: () => void;
   onOpen: (document: DocumentState, saved?: DocumentEnvelope) => void;
   onRestore?: (document: DocumentState) => void;
   onCopy: (document: DocumentState) => void;
@@ -1160,10 +1162,14 @@ export function TasksModal(props: TasksModalProps): ReactNode {
       onClose={props.onClose}
       closeText={tr('К чертежу')}
       headerActions={
-        <>
-          {props.onNew ? <Button onClick={props.onNew}>{tr('Новая задача')}</Button> : null}
-          <Button onClick={props.onImport}>{tr('Открыть файл')}</Button>
-        </>
+        props.onExitPractice ? (
+          <PracticeExitButton onExit={props.onExitPractice} />
+        ) : (
+          <>
+            {props.onNew ? <Button onClick={props.onNew}>{tr('Новая задача')}</Button> : null}
+            <Button onClick={props.onImport}>{tr('Открыть файл')}</Button>
+          </>
+        )
       }
       wide
     >

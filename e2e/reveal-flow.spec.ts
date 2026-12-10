@@ -205,7 +205,7 @@ test('“Reveal steps in two taps” opens the question, then the computation, a
   await expectOpenedTask(page, PRISM);
   await expect.poll(() => page.locator('.viewport-labels .scene-label__name').count()).toBe(7);
   const welcome = page.getByRole('dialog', { name: 'Знакомство с площадкой' });
-  if (await welcome.isVisible()) await welcome.getByRole('button', { name: 'Пропустить', exact: true }).click();
+  if (await welcome.isVisible()) await welcome.getByRole('button', { name: 'Сразу к работе', exact: true }).click();
   await expect(taskColumn(page).locator('.steps .step')).toHaveCount(0);
   await openWalkthrough(page);
   const restoredOption = await displaySwitch(page, 'Шаг в два касания');

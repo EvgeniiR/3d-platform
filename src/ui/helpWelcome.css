@@ -15,10 +15,8 @@
   padding: 0;
 }
 .modal--welcome .modal__close {
-  font-size: var(--fs-body);
   min-height: var(--target);
-  padding: 8px 12px;
-  border-radius: 8px;
+  min-width: var(--target);
 }
 .welcome-layout {
   display: grid;
@@ -96,11 +94,19 @@
   font-size: 13px;
   margin-bottom: 14px;
 }
-.welcome-copy .btn {
+.welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.welcome-actions .btn {
+  flex: 1 1 auto;
   min-height: 48px;
-  width: 100%;
   border-radius: 9px;
   font-size: 15px;
+  white-space: normal;
+}
+.welcome-actions .btn--primary {
   box-shadow: var(--shadow-sm);
 }
 .welcome-copy .welcome-later {
@@ -112,7 +118,7 @@
   .welcome-copy {
     font-size: 18px;
   }
-  .welcome-copy .btn {
+  .welcome-actions .btn {
     font-size: 16px;
   }
   .welcome-copy .welcome-meta,

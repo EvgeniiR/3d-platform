@@ -198,6 +198,8 @@ describe('private analytics report', () => {
     await recordTelemetry(database.db, 'guide-started', browser, 'stereometry');
     await recordTelemetry(database.db, 'guide-started', browser, 'stereometry');
     await recordTelemetry(database.db, 'guide-completed', browser, 'stereometry');
+    await recordTelemetry(database.db, 'guide-workspace-opened', browser, 'stereometry');
+    await database.db.query("update telemetry_project_started set day = current_date - 70 where project = 'stereometry'");
     await recordTelemetry(database.db, 'solution-prepared', browser, 'motion');
     await recordTelemetry(database.db, 'solution-prepared', null, 'motion');
     await recordTelemetry(database.db, 'solution-prepared', { ...browser, browserId: crypto.randomUUID() }, 'motion');
@@ -221,15 +223,20 @@ describe('private analytics report', () => {
     expect(month.headers['cache-control']).toBe('private, no-store');
     expect(month.body).not.toContain(BROWSER_ID);
     expect(month.body).not.toContain('browser_hash');
-    const [stereometry, motion] = month.json<AnalyticsReport>().projects;
+    const {
+      projects: [stereometry, motion],
+      range,
+    } = month.json<AnalyticsReport>();
     expect(stereometry.project).toBe('stereometry');
     expect(stereometry.actions).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ event: 'solution-prepared', count: 0, browsers: 0 }),
         expect.objectContaining({ event: 'guide-started', count: 2, browsers: 1 }),
         expect.objectContaining({ event: 'guide-completed', count: 1, browsers: 1 }),
+        { event: 'guide-workspace-opened', count: 1, browsers: 1, countsFrom: range.to, browsersFrom: range.to },
       ]),
     );
+    expect(stereometry.comparison.values.find(({ metric }) => metric === 'guide-workspace-opened')?.previous).toBeNull();
     expect(stereometry.historical).toEqual({ edits: 0, solutions: 1, shares: 0 });
     expect(motion.project).toBe('motion');
     expect(motion.actions.find(({ event }) => event === 'solution-prepared')).toMatchObject({ count: 4, browsers: 2 });

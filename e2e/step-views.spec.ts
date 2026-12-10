@@ -138,7 +138,7 @@ for (const parallel of [false, true]) {
     await page.reload();
     await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute('placeholder', CUBE);
     const welcome = page.getByRole('dialog', { name: 'Знакомство с площадкой' });
-    if (await welcome.isVisible()) await welcome.getByRole('button', { name: 'Пропустить', exact: true }).click();
+    if (await welcome.isVisible()) await welcome.getByRole('button', { name: 'Сразу к работе', exact: true }).click();
     await expect(page.getByTestId('projection')).toBeVisible();
     await expect(taskColumn(page).locator('.steps .step')).not.toHaveCount(0);
     await expect.poll(() => chosenBase(page)).toMatch(STEP_PLANE);

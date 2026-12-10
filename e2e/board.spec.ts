@@ -488,7 +488,10 @@ test('first welcome, skip, and reload leave the whole board neutral', async ({ p
   await expect(welcome).toBeVisible();
   // An invitation nobody asked for must not open with the refusal already highlighted.
   await expect(welcome).toBeFocused();
-  await welcome.getByRole('button', { name: 'Пропустить', exact: true }).tap();
+  const choices = welcome.locator('.welcome-actions');
+  await expect(choices.getByRole('button', { name: 'Начать знакомство', exact: true })).toBeInViewport({ ratio: 1 });
+  await choices.getByRole('button', { name: 'Сразу к работе', exact: true }).tap();
+  await expect(page.getByRole('button', { name: 'Сохранить', exact: true })).toBeVisible();
   await page.reload();
   await waitForScene(page, false);
   await expect(welcome).toHaveCount(0);
@@ -517,7 +520,7 @@ test('blocked preference storage still permits the first welcome to be skipped f
   });
   await page.goto('/');
   await waitForScene(page, false);
-  await page.getByRole('button', { name: 'Пропустить', exact: true }).tap();
+  await page.getByRole('button', { name: 'Сразу к работе', exact: true }).tap();
   await page.getByRole('button', { name: 'Справка', exact: true }).tap();
   await page.getByRole('button', { name: 'Закрыть', exact: true }).tap();
   await expect(page.getByRole('dialog')).toHaveCount(0);

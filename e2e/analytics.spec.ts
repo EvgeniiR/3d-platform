@@ -1,8 +1,21 @@
-import { ANALYTICS_PERIODS, ANALYTICS_PROJECTS, PROJECT_EVENTS, type AnalyticsDays, type AnalyticsReport } from '../src/analytics/contract';
+import {
+  ANALYTICS_PERIODS,
+  ANALYTICS_PROJECTS,
+  PROJECT_EVENTS,
+  type AnalyticsDays,
+  type AnalyticsReport,
+  type UsageEvent,
+} from '../src/analytics/contract';
 import { expect, test } from './fixtures';
 
 function exampleReport(days: AnalyticsDays): AnalyticsReport {
   const today = '2026-11-30';
+  const measurements: Partial<Record<UsageEvent, { count: number; browsers: number }>> = {
+    'application-opened': { count: 27, browsers: 10 },
+    'solution-prepared': { count: days === 7 ? 4 : 12, browsers: 2 },
+    'guide-completed': { count: 3, browsers: 1 },
+    'guide-workspace-opened': { count: 5, browsers: 4 },
+  };
   return {
     days,
     range: { from: days === 7 ? '2026-11-24' : '2026-11-01', to: today },
@@ -14,9 +27,7 @@ function exampleReport(days: AnalyticsDays): AnalyticsReport {
       rows: [{ day: today, event: 'solution-prepared', count: '2' }],
       actions: PROJECT_EVENTS[project].map((event) => ({
         event,
-        count:
-          event === 'solution-prepared' ? (days === 7 ? 4 : 12) : event === 'guide-completed' ? 3 : event === 'application-opened' ? 27 : 0,
-        browsers: event === 'solution-prepared' ? 2 : event === 'guide-completed' ? 1 : event === 'application-opened' ? 10 : 0,
+        ...(measurements[event] ?? { count: 0, browsers: 0 }),
         countsFrom: '2026-11-13',
         browsersFrom: '2026-11-13',
       })),
@@ -60,6 +71,7 @@ test('the operator switches projects and periods and sees both measures for each
       .getByRole('cell')
       .first(),
   ).toHaveText('3');
+  await expect(actions.getByRole('row', { name: /Переход из знакомства в рабочую область/ }).getByRole('cell')).toHaveText(['5', '4']);
   const languageSection = page.locator('summary').filter({ hasText: /^Язык интерфейса$/ });
   await languageSection.click();
   const languages = page.getByRole('table', { name: 'Язык при открытии' });
@@ -80,6 +92,7 @@ test('the operator switches projects and periods and sees both measures for each
   await expect(projects.getByRole('button', { name: /^Движение и работа/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(actions.getByRole('row', { name: /Запуск анимации/ })).toBeVisible();
   await expect(actions.getByRole('row', { name: /Первый шаг разбора в знакомстве/ })).toHaveCount(0);
+  await expect(actions.getByRole('row', { name: /Переход из знакомства в рабочую область/ })).toHaveCount(0);
   await expect(languageSection).toHaveCount(0);
   const solutions = actions.getByRole('row', { name: /Подготовка разборов/ }).getByRole('cell');
   await expect(solutions.first()).toHaveText('12');

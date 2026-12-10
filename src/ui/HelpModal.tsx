@@ -3,6 +3,7 @@ import { trRich } from './trRich';
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { Modal } from './Modals';
 import { IntroDrawing } from './help/IntroDrawing';
+import { PracticeExitButton } from './help/PracticeExitButton';
 import { ReferenceTopic } from './help/HelpReference';
 import { HelpSessionContext } from './help/HelpPrimitives';
 import { HELP_TOPICS, type HelpTopicId, type HelpSession, useHelpSession } from './help/useHelpSession';
@@ -15,17 +16,18 @@ export function HelpModal({
   onTry,
   initialTopic = 'start',
   session: suppliedSession,
-  practiceActive = false,
+  onExitPractice,
   hasPractice = false,
 }: {
   onClose: () => void;
   onTry?: () => void;
   initialTopic?: HelpTopicId;
   session?: HelpSession;
-  practiceActive?: boolean;
+  onExitPractice?: () => void;
   hasPractice?: boolean;
 }): ReactNode {
   const localSession = useHelpSession(initialTopic);
+  const practiceActive = onExitPractice !== undefined;
   const session = suppliedSession ?? localSession;
   const { topic, returnToStart } = session;
   const [topicsExpanded, setTopicsExpanded] = useState(false);
@@ -55,7 +57,22 @@ export function HelpModal({
   }, [scrollKey, session.scroll]);
 
   return (
-    <Modal title={tr('Как работать с площадкой')} className="modal--help" closeText={tr('Закрыть')} onClose={onClose}>
+    <Modal
+      title={tr('Как работать с площадкой')}
+      className="modal--help"
+      closeText={tr('Закрыть')}
+      onClose={onClose}
+      headerActions={
+        onExitPractice ? (
+          <PracticeExitButton
+            onExit={() => {
+              onClose();
+              onExitPractice();
+            }}
+          />
+        ) : undefined
+      }
+    >
       <HelpSessionContext.Provider value={session}>
         <div className="help-shell">
           <aside className={`help-navigation${topicsExpanded ? ' is-expanded' : ''}`}>

@@ -32,6 +32,7 @@ const EVENT_LABEL: Record<UsageEvent, string> = {
   'share-created': tr('Создание ссылок'),
   'guide-started': tr('Начало практического знакомства'),
   'guide-completed': tr('Первый шаг разбора в знакомстве'),
+  'guide-workspace-opened': tr('Переход из знакомства в рабочую область'),
   'playback-started': tr('Запуск анимации'),
 };
 

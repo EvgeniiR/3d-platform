@@ -74,3 +74,18 @@ export function usePracticeTelemetry(active: boolean, step: number): void {
     }
   }, [active, firstStepRevealed]);
 }
+
+/** Observe the attached workspace, including when adopting the example unmounts practice. */
+export function usePracticeReturnTelemetry(active: boolean, generation: number): void {
+  const attempt = useRef<{ generation: number; returned: boolean } | null>(null);
+  useEffect(() => {
+    if (active) {
+      if (attempt.current?.generation !== generation) attempt.current = { generation, returned: false };
+      return;
+    }
+    if (attempt.current && !attempt.current.returned) {
+      attempt.current.returned = true;
+      reportTelemetry('guide-workspace-opened');
+    }
+  }, [active, generation]);
+}

@@ -81,7 +81,7 @@ for (const profile of [
       await page.goto('/');
       await waitForScene(page, false);
       const welcome = page.getByRole('dialog', { name: 'Знакомство с площадкой' });
-      if (await welcome.isVisible()) await press(welcome.getByRole('button', { name: 'Пропустить', exact: true }), profile.touch);
+      if (await welcome.isVisible()) await press(welcome.getByRole('button', { name: 'Сразу к работе', exact: true }), profile.touch);
       for (const [id, title, method, checkpoint] of [
         ['midpoint', 'Куб: M — середина CC₁, угол между AM и BB₁', 'coordinate', 'Точка M'],
         ['section-coordinates', 'Куб: сечение через середины рёбер', 'coordinate', 'Пересечения с рёбрами'],
@@ -153,7 +153,7 @@ for (const profile of [
       await page.goto('/');
       await waitForScene(page, false);
       const welcome = page.getByRole('dialog', { name: 'Знакомство с площадкой' });
-      if (await welcome.isVisible()) await press(welcome.getByRole('button', { name: 'Пропустить', exact: true }), profile.touch);
+      if (await welcome.isVisible()) await press(welcome.getByRole('button', { name: 'Сразу к работе', exact: true }), profile.touch);
       for (const [id, title, method, checkpoint] of [
         [
           'trace-definition',

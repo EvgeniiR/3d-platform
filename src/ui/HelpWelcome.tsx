@@ -29,21 +29,12 @@ export function useHelpWelcome(): [boolean, () => void] {
   ];
 }
 /**
- * An invitation, not a briefing: the card says what the introduction is and offers to
- * start it. The route of steps, the isolation of the practice document and its lifetime
- * belong to the introduction itself and to the Help overview — the card is only shown on
- * an empty board, where there is no work to reassure anyone about. Focus stays on the
- * dialog so that the first thing the teacher sees highlighted is not “Skip”.
+ * On an empty board the invitation offers a choice between the introduction and the workspace.
+ * Focus starts on the dialog so the teacher can read both choices before using either.
  */
 export function HelpWelcome({ onOpen, onDismiss }: { onOpen: () => void; onDismiss: () => void }): ReactNode {
   return (
-    <Modal
-      title={tr('Знакомство с площадкой')}
-      className="modal--welcome"
-      onClose={onDismiss}
-      closeText={tr('Пропустить')}
-      initialFocus="dialog"
-    >
+    <Modal title={tr('Знакомство с площадкой')} className="modal--welcome" onClose={onDismiss} initialFocus="dialog">
       <div className="welcome-layout">
         <figure>
           <span className="welcome-visual-label">{tr('Вот что вы построите')}</span>
@@ -62,9 +53,12 @@ export function HelpWelcome({ onOpen, onDismiss }: { onOpen: () => void; onDismi
             )}
           </p>
           <p className="welcome-meta">{tr('Около 10 минут · Мышь или касание')}</p>
-          <Button variant="primary" onClick={onOpen}>
-            {tr('Начать знакомство')}
-          </Button>
+          <div className="welcome-actions">
+            <Button variant="primary" onClick={onOpen}>
+              {tr('Начать знакомство')}
+            </Button>
+            <Button onClick={onDismiss}>{tr('Сразу к работе')}</Button>
+          </div>
           <p className="welcome-later">{tr('Знакомство можно открыть позже через «Справка».')}</p>
         </div>
       </div>

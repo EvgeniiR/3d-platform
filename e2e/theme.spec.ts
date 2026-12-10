@@ -77,7 +77,7 @@ for (const theme of ['light', 'dark'] as const) {
     const welcome = page.getByRole('dialog', { name: 'Знакомство с площадкой' });
     await expect(welcome).toBeVisible();
     await legible(page, 'welcome', '.modal');
-    await welcome.getByRole('button', { name: 'Пропустить', exact: true }).click();
+    await welcome.getByRole('button', { name: 'Сразу к работе', exact: true }).click();
     await waitForScene(page, false);
     await legible(page, 'construction');
     await openWorkPanel(page, 'problem');

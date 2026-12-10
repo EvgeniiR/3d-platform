@@ -481,7 +481,7 @@ export async function waitForScene(page: Page, dismissWelcome = true, pointNames
     );
   if (dismissWelcome) {
     const welcome = page.getByRole('dialog', { name: /^(Знакомство с площадкой|Introduction to the platform)$/ });
-    if (await welcome.isVisible()) await welcome.getByRole('button', { name: /^(Пропустить|Skip)$/, exact: true }).click();
+    if (await welcome.isVisible()) await welcome.getByRole('button', { name: /^(Сразу к работе|Go to workspace)$/, exact: true }).click();
   }
 }
 

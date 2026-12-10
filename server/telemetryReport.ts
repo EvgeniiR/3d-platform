@@ -199,6 +199,14 @@ async function currentReport(
 ): Promise<ProjectReport> {
   const stereometry = project === 'stereometry';
   const started = coverage.currentClientFrom.get(project) ?? null;
+  // This action can start recording after the other events from the same client.
+  const guideWorkspaceFrom = stereometry
+    ? (
+        await db.query<{ day: string | null }>(
+          "select min(day)::text as day from telemetry_daily where project = 'stereometry' and event = 'guide-workspace-opened'",
+        )
+      ).rows[0].day
+    : null;
   const visitorsFrom = stereometry ? coverage.visitorsFrom : started;
   const { rows, visitorWindows, dailyVisitors, places, visitorComparison } = await readProject(db, project, calendar, days, visitorsFrom);
   const { rows: browserCounts } = await db.query<{ event: UsageEvent; browsers: number }>(
@@ -208,8 +216,9 @@ async function currentReport(
   );
   const actions = PROJECT_EVENTS[project].map((event): ActionTotal => {
     const original = stereometry && event === 'application-opened';
-    const countsFrom = original ? coverage.eventsFrom : started;
-    const browsersFrom = original ? coverage.browsersFrom : started;
+    const actionStarted = event === 'guide-workspace-opened' ? guideWorkspaceFrom : started;
+    const countsFrom = original ? coverage.eventsFrom : actionStarted;
+    const browsersFrom = original ? coverage.browsersFrom : actionStarted;
     return {
       event,
       count: sum(rows, event, calendar.range),

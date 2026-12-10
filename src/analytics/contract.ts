@@ -6,7 +6,7 @@ export type AnalyticsProject = (typeof ANALYTICS_PROJECTS)[number];
 const commonEvents = ['application-opened', 'scene-edited', 'solution-prepared', 'share-created'] as const;
 
 export const PROJECT_EVENTS = {
-  stereometry: [...commonEvents, 'guide-started', 'guide-completed'],
+  stereometry: [...commonEvents, 'guide-started', 'guide-completed', 'guide-workspace-opened'],
   motion: [...commonEvents, 'playback-started'],
 } as const;
 

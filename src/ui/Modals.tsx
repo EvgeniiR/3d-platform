@@ -102,11 +102,7 @@ export function Modal({
     requestAnimationFrame(() => {
       const dialog = dialogRef.current;
       if (!dialog?.isConnected || dialog.contains(document.activeElement)) return;
-      // The first control is normally the one to work with. An invitation is the
-      // exception: its first control is the refusal in the header, and a dialog that
-      // opens by itself must not greet the teacher with “Skip” highlighted. The
-      // dialog itself is then the focus target — announced as a whole, and Tab still
-      // walks the controls from the start.
+      // An invitation can announce the whole dialog first. Tab still starts at the first control.
       const target =
         initialFocus === 'dialog'
           ? dialog
@@ -160,6 +156,7 @@ export function ConfirmModal({
   confirmLabel,
   onConfirm,
   onClose,
+  headerActions,
 }: {
   title: string;
   lost?: string;
@@ -168,9 +165,10 @@ export function ConfirmModal({
   confirmLabel: string;
   onConfirm: () => void;
   onClose: () => void;
+  headerActions?: ReactNode;
 }): ReactNode {
   return (
-    <Modal title={title} onClose={onClose}>
+    <Modal title={title} onClose={onClose} headerActions={headerActions}>
       {consequence ? (
         <p className="confirm__lost">{consequence}</p>
       ) : (

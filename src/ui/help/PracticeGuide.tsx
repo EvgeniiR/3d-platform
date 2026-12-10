@@ -17,6 +17,7 @@ import { Button, Popover } from '../atoms';
 import { ConfirmModal } from '../Modals';
 import './practice.css';
 import { ContextualGuidance } from './ContextualGuidance';
+import { PracticeExitButton } from './PracticeExitButton';
 import type { HelpTopicId } from './useHelpSession';
 
 export interface PracticeControls {
@@ -194,7 +195,7 @@ export function PracticeGuide({
        * lit: it says where they are, and pressing it changes nothing.
        */
       const besideChapter = (el: HTMLElement) =>
-        Boolean(el.closest('.tasks-footer,.task-discussion,.modal__header-actions')) ||
+        Boolean(el.closest('.tasks-footer,.task-discussion')) ||
         el.matches('.school-task-preview > .btn') ||
         (Boolean(el.closest('.tasks-tabs,.tasks-source')) &&
           el.getAttribute('aria-selected') !== 'true' &&
@@ -297,9 +298,11 @@ export function PracticeGuide({
       const namedHandoff = namedSelectionStep.current === step && wait?.kind === 'action';
       if (namedHandoff) namedSelectionStep.current = null;
       if (stranded || namedHandoff) {
+        const dialog = root.current?.querySelector('[role="dialog"]');
         const button =
           next instanceof HTMLElement ? next : root.current?.querySelector<HTMLElement>('[data-practice-target="name-object"]');
-        button?.focus({ preventScroll: true });
+        const destination = dialog && !dialog.contains(button ?? null) ? dialog.querySelector<HTMLElement>('.practice-exit') : button;
+        destination?.focus({ preventScroll: true });
       }
     });
   }, [step, target, waitKey, active]);
@@ -335,10 +338,10 @@ export function PracticeGuide({
               </span>
               {tr('Знакомство завершено')}
             </h2>
-            <p>{tr('Ответ открыт. Разбор остаётся на экране — пройдите остальные шаги или вернитесь к задаче.')}</p>
+            <p>{tr('Ответ открыт. Можно продолжить разбор здесь или перейти в рабочую область со всеми инструментами.')}</p>
             <div className="practice-guide__actions">
               <Button variant="primary" onClick={() => (controls.originalMeaningful ? controls.onReturn() : controls.onAdopt(state))}>
-                {controls.originalMeaningful ? tr('Вернуться к своей работе') : tr('Продолжить работу с этой задачей')}
+                {controls.originalMeaningful ? tr('Вернуться к своей работе') : tr('Открыть задачу в рабочей области')}
               </Button>
               {/* The chapter taught how to take a ready exercise; a teacher who already had work
               of their own should not have to find the same card a second time. */}
@@ -375,7 +378,7 @@ export function PracticeGuide({
             <p className="practice-guide__save-note">
               {controls.originalMeaningful
                 ? tr('Ваша задача «{{0}}» осталась на месте. Прежде чем заменить её, площадка спросит.', [controls.originalTitle])
-                : tr('Чтобы сохранить задачу, сначала нажмите «Продолжить работу с этой задачей», затем «Сохранить».')}
+                : tr('В рабочей области задачу можно сохранить кнопкой «Сохранить».')}
             </p>
           </div>
         ) : inWindow ? null : (
@@ -420,6 +423,14 @@ export function PracticeGuide({
           confirmLabel={tr('Начать заново')}
           onConfirm={controls.onRestart}
           onClose={() => setRestart(false)}
+          headerActions={
+            <PracticeExitButton
+              onExit={() => {
+                setRestart(false);
+                controls.onReturn();
+              }}
+            />
+          }
         />
       ) : null}
     </>

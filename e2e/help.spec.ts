@@ -165,14 +165,15 @@ test('topics preserve their own disclosures and scroll across closing without le
 test('the data notice is a reference entry of saving and showing, not part of the invitation', async ({ page }) => {
   const dialog = help(page);
   await expect(dialog.getByRole('tabpanel')).toContainText('Первый чертёж для урока');
-  await expect(dialog.getByRole('tabpanel')).not.toContainText('уникальных посетителей');
+  await expect(dialog.getByRole('tabpanel')).not.toContainText('уникальные браузеры');
 
   await dialog.getByRole('tab', { name: 'Сохранить и разобрать', exact: true }).click();
   const entry = dialog.locator('details').filter({ has: page.locator('summary', { hasText: 'Какие данные собирает площадка' }) });
   await expect(entry).toHaveCount(1);
   await expect(entry).not.toHaveAttribute('open', '');
   await entry.locator('summary').click();
-  await expect(entry).toContainText('уникальных посетителей');
+  await expect(entry).toContainText('уникальные браузеры');
+  await expect(entry).toContainText('переход в рабочую область');
   await expect(entry).toContainText('Офлайн-версия ничего не отправляет.');
   // It follows the entry about files, links and the account, whose cloud it is about.
   const titles = await dialog.locator('details > summary').allTextContents();
