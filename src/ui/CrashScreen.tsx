@@ -1,15 +1,8 @@
+import { describeError, DEVELOPER_ADDRESS, developerMailto } from '../app/crashMessage';
 import { tr } from '../i18n/messages';
 import { trRich } from './trRich';
 import { Component, type ReactNode, useState } from 'react';
-import {
-  crashRepeats,
-  describeError,
-  DEVELOPER_ADDRESS,
-  developerMailto,
-  recordCrash,
-  requestCleanStart,
-  sessionStore,
-} from '../app/crashRecovery';
+import { crashRepeats, recordCrash, requestCleanStart, sessionStore } from '../app/crashRecovery';
 import { shownWork, type ShownWork } from '../app/lastGoodWork';
 import { downloadJson } from '../app/persist';
 import './crashScreen.css';

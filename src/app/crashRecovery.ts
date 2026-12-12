@@ -1,6 +1,5 @@
-import { tr } from '../i18n/messages';
 /**
- * What the crash screen carries across a reload, and the letter it offers to send.
+ * Storage used before the translation table or the crash screen is loaded.
  *
  * Both notes live in `sessionStorage`: they belong to this tab and to the minutes after a
  * crash, not to the device. A storage the browser blocks makes every function here quietly
@@ -20,11 +19,6 @@ const CLEAN_START_KEY = 'stereometry:clean-start';
  * while a failure after a stretch of ordinary work is a new one, answered by a new reload.
  */
 export const REPEAT_WINDOW_MS = 2 * 60_000;
-
-/** The contact address published in `public/legal/privacy.html`. */
-export const DEVELOPER_ADDRESS = 'evgromr1@gmail.com';
-
-const MESSAGE_LIMIT = 500;
 
 /** The tab's session storage, or `null` where the browser refuses it. */
 export function sessionStore(): SessionStore | null {
@@ -113,26 +107,4 @@ export function consumeCleanStart(storage: SessionStore | null): boolean {
   } catch {
     return false;
   }
-}
-
-/** The error in one line for the details and the letter: its kind and its message. */
-export function describeError(error: unknown): string {
-  try {
-    const text = error instanceof Error ? (error.message ? `${error.name}: ${error.message}` : error.name) : String(error);
-    return text.length > MESSAGE_LIMIT ? `${text.slice(0, MESSAGE_LIMIT)}…` : text;
-  } catch {
-    return tr('Неизвестная ошибка');
-  }
-}
-
-/**
- * A letter to the developer, filled in and left for the teacher to send.
- *
- * It carries the error line and the build and nothing else: no scene, no title, no names.
- * The teacher can add what happened in their own words before sending.
- */
-export function developerMailto(error: string, buildId: string): string {
-  const subject = tr('Ошибка на площадке «Стереометрия»');
-  const body = tr('Ошибка: {{0}}\r\nВерсия площадки: {{1}}\r\n', [error, buildId]);
-  return `mailto:${DEVELOPER_ADDRESS}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }

@@ -30,6 +30,7 @@ const CACHE_NAME = 'stereometry-app-v2';
 const CONTENT_TYPES: Record<string, string> = {
   '.js': 'text/javascript',
   '.css': 'text/css',
+  '.woff2': 'font/woff2',
   '.json': 'application/json',
   '.webp': 'image/webp',
   '.html': 'text/html',

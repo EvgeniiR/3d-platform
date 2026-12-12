@@ -50,7 +50,7 @@ test('opens directly in English, including help and built-in problems, and resum
     if (new URL(request.url()).pathname.startsWith('/api/')) api.push(request.url());
   });
   await openEnglish(page);
-  await expect(page).toHaveTitle('Solid geometry for teachers: drawings and step-by-step solutions');
+  await expect(page).toHaveTitle('Solid Geometry Drawing Tool – 3D Shapes and Cross Sections');
   await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /mathematics teachers/);
   await expect(page.locator('meta[name="description"]')).not.toHaveAttribute('content', /[А-Яа-яЁё]|\bEGE\b|Unified State Exam/i);
   await expect(page.getByLabel(/^(Language|Язык)$/)).toHaveValue('en');
@@ -195,11 +195,11 @@ for (const locale of ['ru', 'en'] as const) {
     await expect(details).toHaveAttribute('open', '');
     const description = details.locator(':scope > p').first();
     await expect(description).toHaveText(locale === 'en' ? /^Construct the section by traces/ : /^Сечение строим по следам/);
-    // The area comes from plane-geometry formulas, and only without them from the found vertices' coordinates.
+    // Both the construction by similarity and the two ways to compute the area must be visible.
     await expect(description).toContainText(
       locale === 'en'
-        ? /by plane-geometry formulas or, where none applies, from the coordinates of the vertices found/
-        : /по формулам планиметрии или, если их нет, по координатам найденных вершин/,
+        ? 'Use similarity to locate its vertices on the edges, then find its area using plane geometry or coordinates and vectors.'
+        : 'Положение вершин на рёбрах находим подобием, площадь — по формулам планиметрии или координатно-векторным методом.',
     );
     await description.scrollIntoViewIfNeeded();
     // The start of the explanation must be readable above the fixed Solve strip on a board,

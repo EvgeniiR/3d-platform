@@ -6,6 +6,16 @@
 
 {
 	email {$ACME_EMAIL}
+	# A failed upstream request may carry a private Motion copy URL.
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp "(?i)^/motion([/?].*)?$" "/motion/[redacted]"
+				request>headers>Referer regexp "(?i)^(https?://[^/]+)?/motion([/?].*)?$" "/motion/[redacted]"
+			}
+		}
+	}
 
 	# We do not announce HTTP/3. Compose publishes only TCP 443 (the short syntax `443:443`
 	# means TCP), so alt-svc was calling browsers to a UDP port where nothing arrives, and the
@@ -19,9 +29,37 @@
 {$PUBLIC_DOMAIN} {
 	encode zstd gzip
 
-	# The server answers `/api/*` and only it: `/api/health`, sign-in, synchronization,
-	# publications. Everything else is static files.
+	# Shared host. Keep the Motion proxy and global log filters in sync with its deployment.
+	# Motion shares account cookies with the existing /api/auth service.
+	handle /motion {
+		route {
+			uri path_regexp ^/motion$ /motion/
+			redir {uri} 308
+		}
+	}
+	@motionAPI path /motion/api /motion/api/* /motion/community/*
+	handle @motionAPI {
+		header Referrer-Policy "no-referrer"
+		reverse_proxy motion-api:3000
+	}
+	@motionWeb path /motion/*
+	handle @motionWeb {
+		header Referrer-Policy "no-referrer"
+		reverse_proxy motion-web:8080
+	}
+
+	@technical path /api/* /motion/api/* /privacy /privacy/en /terms /terms/en /stereometry/version.json /stereometry/precache.json /stereometry/sw.js /motion/sw.js /motion/precache.json
+	header @technical X-Robots-Tag "noindex"
+	@privateEntry {
+		path /motion/ /stereometry/
+		expression `{query}.matches('(^|&)(copy|task|lesson|auth|reset|token|code)=')`
+	}
+	header @privateEntry X-Robots-Tag "noindex"
+
 	handle /api/* {
+		reverse_proxy api:3000
+	}
+	handle /stereometry/community/* {
 		reverse_proxy api:3000
 	}
 
@@ -38,51 +76,29 @@
 	handle_path /stereometry/* {
 		root * /srv
 
-		# The hashed scripts, stylesheet and pictures: a year, never revalidated. An unknown
-		# file is a 404 and nothing else — the page fallback below would answer a script
-		# request from an older page with HTML, which the browser then refuses to run. `encode` above
-		# compresses them, as it does every script, stylesheet and JSON file. The lifetime goes
-		# only to a file that exists: a 404 carrying it would be kept for a year by a browser that
-		# asked for a new file in the moment of a deploy, before the volume received it.
+		# Only existing hashed files get an immutable lifetime.
 		handle /assets/* {
 			@present file
 			header @present Cache-Control "public, max-age=31536000, immutable"
-			file_server
+			file_server {
+				precompressed br
+			}
 		}
 
 		handle {
-			# Each interface language has an address of its own, so that a search engine
-			# indexes both: Googlebot renders the page from an English-speaking connection,
-			# and the bare address would be English for it whatever the page says. The build
-			# writes the three documents (`vite.config.ts`, `src/i18n/sitePage.ts`); the bare
-			# address and `?lang=ru` need no rule here — `index.html` is already the Russian
-			# page, and `?lang=ru` differs from it only in its canonical address, which is why
-			# it has a file of its own. `rewrite` and `try_files` are both rewrites and
-			# `rewrite` runs first, so the fallback below finds the file this one points at. A
-			# named matcher keeps the query out of the way of every other request.
-			@russian {
-				path / /index.html
-				query lang=ru
-			}
-			rewrite @russian /index.ru.html
+			# Serve only published documents. The deployment staging directory and
+			# legal files have no public address under this prefix.
+			@internal path /.* /legal/* /robots.txt /sitemap.xml
+			respond @internal 404
 			@english {
-				path / /index.html
+				path /
 				query lang=en
 			}
+			@aliases path /index.html /index.ru.html /index.en.html
+			header @aliases X-Robots-Tag "noindex"
 			rewrite @english /index.en.html
-			# Without an explicit lifetime a browser is free to invent one from the file's age,
-			# and a teacher keeps the build they first opened for hours after a deploy — the
-			# service worker does not save them, because its own network-first `fetch` reads
-			# through that same HTTP cache. `no-cache` means "store it, but ask every time":
-			# with the file server's ETag, an unchanged page answers 304 and costs a few hundred
-			# bytes, while the body travels only when it has actually changed. The same goes
-			# for `version.json`, `precache.json` and `sw.js`. Offline opening is unaffected:
-			# the copy for that is held by the worker (`public/sw.js`), not by the HTTP cache.
 			header Cache-Control "no-cache"
 			file_server
-			# The application is single-page and routed by hash, but a direct request for a
-			# nonexistent file must yield a page, not a bare 404 from Caddy.
-			try_files {path} /index.html
 		}
 	}
 
@@ -118,20 +134,23 @@
 	# redirect below would answer each of them with the application page, and a search
 	# engine would read the page as its robots file and its sitemap. The files live in
 	# `public/` and are built into the same volume as everything else.
-	@rootFiles path /robots.txt /sitemap.xml /favicon.ico /apple-touch-icon.png
+	@rootFiles path /robots.txt /sitemap.xml /favicon.svg /favicon.ico /apple-touch-icon.png
 	handle @rootFiles {
+		header Cache-Control "no-cache"
 		root * /srv
 		file_server
 	}
 
-	# There is no showcase of the application family yet, so the root and everything
-	# unrecognized lead to stereometry. When the showcase appears, this block is replaced by
-	# serving it, while `/stereometry/` stays in place: the links handed to classes keep
-	# working. The `*` matcher is mandatory: Caddy takes a token starting with a slash for a
-	# path matcher, and `redir /stereometry/ 308` silently turns into "a redirect only for
-	# /stereometry/".
+	# Only entry aliases redirect. Preserve the language and sign-in query.
+	@entry path / /stereometry
+	handle @entry {
+		route {
+			uri path_regexp ^/(stereometry)?$ /stereometry/
+			redir {uri} 308
+		}
+	}
 	handle {
-		redir * /stereometry/ 308
+		respond 404
 	}
 }
 

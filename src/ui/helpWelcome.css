@@ -109,6 +109,14 @@
 .welcome-actions .btn--primary {
   box-shadow: var(--shadow-sm);
 }
+.welcome-book {
+  gap: 0.4em;
+  min-height: var(--target);
+  display: inline-flex;
+  align-items: center;
+  color: var(--text);
+  margin-top: 6px;
+}
 .welcome-copy .welcome-later {
   font-size: 12px;
   color: var(--text-secondary);

@@ -263,3 +263,78 @@ it('requires same-origin writes and bounds repeated publication attempts by acco
   expect(limited.statusCode).toBe(429);
   expect(limited.headers['retry-after']).toBeDefined();
 });
+
+it('publishes crawlable originals and sitemaps only while discoverable, without recording views', async () => {
+  const owner = await createSignedInUser(database.db, 'Teacher <name>');
+  const app = await createTestApp(database.db);
+  const root = '/stereometry/community/';
+  const read = (page: string) => app.inject({ method: 'GET', url: root + page });
+  const body = submission({
+    title: 'Сечение </script><script>alert(1)</script>',
+    description: 'Описание & примеры',
+    payload: { ...document(), statement: { mode: 'plain', edited: true, text: 'Как провести плоскость через A, B и C?' } },
+  });
+  expect((await request(app, 'POST', '/api/catalog', owner.token, body)).statusCode).toBe(201);
+  expect((await read('sitemap.xml')).body).toContain(root + 'map-1.xml');
+  for (const page of ['', 'en/', 'map-1.xml']) {
+    const response = await read(page);
+    expect(response.statusCode, page).toBe(200);
+    expect(response.body).toContain(ID + '/');
+    expect(response.body).not.toContain('<script>alert(1)');
+  }
+  expect((await read('en/')).body).toContain('<html lang="en">');
+  const detail = await read(ID + '/');
+  expect(detail.statusCode).toBe(200);
+  expect(detail.headers['cache-control']).toBe('no-store');
+  expect(detail.body).toContain('Teacher &lt;name&gt;');
+  expect(detail.body).toContain('Описание &amp; примеры');
+  expect(detail.body).toContain('Как провести плоскость через A, B и C?');
+  expect(detail.body).toContain('?lang=ru#p=' + ID);
+  expect(detail.body).not.toMatch(/<script>alert|@example.test|ownerId|payload_hash/);
+  expect(JSON.parse(detail.body.match(/application\/ld\+json">(.+?)<\/script>/)![1])).toMatchObject({
+    name: body.title,
+    url: 'https://mathplatform.app' + root + ID + '/',
+  });
+  expect((await request(app, 'GET', '/api/catalog/' + ID)).json().views).toBe(0);
+  for (const page of ['map-0.xml', 'map-2.xml', 'page/1/', 'page/2/', 'en/page/02/', 'unknown/', OTHER_ID + '/'])
+    expect((await read(page)).statusCode, page).toBe(404);
+  await request(app, 'PUT', '/api/catalog/' + ID + '/listing', owner.token, { listed: false });
+  for (const page of ['', 'en/', 'map-1.xml']) expect((await read(page)).body).not.toContain(ID);
+  expect((await read(ID + '/')).statusCode).toBe(404);
+  expect((await read(ID + '/')).headers['x-robots-tag']).toBe('noindex');
+  expect((await request(app, 'GET', '/api/catalog/' + ID)).statusCode).toBe(200);
+  await request(app, 'PUT', '/api/catalog/' + ID + '/listing', owner.token, { listed: true });
+  expect((await read(ID + '/')).statusCode).toBe(200);
+  await database.db.query('delete from users where id=$1', [owner.id]);
+  expect((await read(ID + '/')).statusCode).toBe(404);
+});
+
+it('keeps translated page links and sitemap entries in step as the public list grows and shrinks', async () => {
+  const owner = await createSignedInUser(database.db, 'Teacher');
+  const app = await createTestApp(database.db);
+  const read = (path: string) => app.inject({ method: 'GET', url: '/stereometry/community/' + path });
+  expect((await request(app, 'POST', '/api/catalog', owner.token, submission())).statusCode).toBe(201);
+  await database.db.query(
+    `insert into catalog_publications (publication_id, owner_id, title, description, payload_hash, task_kind, template_id)
+     select lpad(n::text,16,'0'), owner_id, title, description, payload_hash, task_kind, template_id
+     from catalog_publications cross join generate_series(1,36) n where publication_id=$1`,
+    [ID],
+  );
+  const map = await read('map-1.xml');
+  expect(map.body.match(/<loc>/g)).toHaveLength(37 + 4);
+  for (const locale of ['', 'en/']) {
+    const path = 'community/' + locale;
+    const next = locale + 'page/2/';
+    expect((await read(locale)).body).toContain(path + 'page/2/');
+    expect(map.body).toContain(path + 'page/2/</loc>');
+    const second = await read(next);
+    expect(second.statusCode).toBe(200);
+    const current = new URL('https://mathplatform.app/stereometry/community/' + next);
+    const links = Array.from(second.body.matchAll(/<a href="([^"]+)"/g), ([, href]) => new URL(href, current).pathname);
+    expect(links).toContain('/stereometry/' + path);
+    expect(second.body).not.toContain('page/3/');
+  }
+  await request(app, 'PUT', '/api/catalog/' + ID + '/listing', owner.token, { listed: false });
+  expect((await read('map-1.xml')).body).not.toContain('page/2/');
+  expect((await read('en/page/2/')).statusCode).toBe(404);
+});

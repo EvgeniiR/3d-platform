@@ -1,4 +1,5 @@
 import { defineConfig, type Plugin } from 'vite';
+import { catalogBuild } from './scripts/catalogBuild';
 import react from '@vitejs/plugin-react';
 import { randomUUID } from 'node:crypto';
 import {
@@ -28,6 +29,13 @@ const buildId = randomUUID();
 function sitePages(): Plugin {
   return {
     name: 'site-pages',
+    configurePreviewServer(server) {
+      server.middlewares.use((request, _response, next) => {
+        const url = new URL(request.url ?? '/', 'http://localhost');
+        if (url.pathname === '/' && url.searchParams.get('lang') === 'en') request.url = '/index.en.html' + url.search;
+        next();
+      });
+    },
     enforce: 'post',
     transformIndexHtml: {
       order: 'post',
@@ -38,17 +46,26 @@ function sitePages(): Plugin {
         }
         // The theme script stays outside the fenced head block: the language variants swap
         // that block, and every variant needs the script.
+        const english =
+          !context.bundle && context.originalUrl && new URL(context.originalUrl, 'http://localhost').searchParams.get('lang') === 'en';
         return html
+          .replace(renderHtmlOpen('bare'), renderHtmlOpen(english ? 'en' : 'bare'))
           .replace(THEME_BOOT_PLACEHOLDER, () => renderThemeBoot())
-          .replace(HEAD_PLACEHOLDER, () => renderSiteHead('bare'))
-          .replace(INTRO_PLACEHOLDER, () => renderSiteIntro('ru'))
+          .replace(HEAD_PLACEHOLDER, () => renderSiteHead(english ? 'en' : 'bare'))
+          .replace(INTRO_PLACEHOLDER, () => renderSiteIntro(english ? 'en' : 'ru'))
           .replace(buildPlaceholder, context.bundle ? `<meta name="site-build" content="${buildId}" />` : '');
       },
     },
     generateBundle(_options, bundle) {
       const page = bundle['index.html'];
       if (!page || page.type !== 'asset') throw new Error('The built index.html is missing');
-      const source = String(page.source);
+      // Start fetching the board while the locale and authentication requests are pending.
+      // A presentation deliberately never downloads the workspace.
+      const board = Object.values(bundle).find((file) => file.type === 'chunk' && file.name === 'App');
+      if (!board) throw new Error('Missing workspace entry');
+      const preload = `<script>if(!location.hash.startsWith('#presentation=')){const link=document.createElement('link');link.rel='modulepreload';link.href='./${board.fileName}';document.head.append(link)}</script>`;
+      const source = String(page.source).replace('<head>', '<head>' + preload);
+      page.source = source;
       const swap = (text: string, from: string, to: string, what: string) => {
         if (text.split(from).length !== 2) throw new Error(`${what} must occur exactly once in the built page`);
         return text.replace(from, () => to);
@@ -110,6 +127,9 @@ function runtimeChunk(id: string): string | undefined {
   if (/\/src\/solve\/sections\/finiteProgramCompetition\.ts$/.test(id)) return 'solve';
   if (/\/src\/solve\/sections\//.test(id) || SECTION_SUPPORT.test(id)) return 'solve-sections';
   if (id.includes('/src/solve/')) return 'solve';
+  if (/\/src\/i18n\/(?:locale|sitePage|publicPage)\.ts$/.test(id)) return 'locale';
+  // The board and both independent worker builds can share one hashed dictionary.
+  if (id.endsWith('/src/i18n/en.json')) return 'english';
   if (id.includes('/src/i18n/')) return 'i18n';
 }
 
@@ -165,12 +185,13 @@ function isolatedPresentChunk(): Plugin {
  * primitives, shared presentation, the section engine, the solver adapters and the translation table. A chunk assigned by name
  * pulls in the dependencies nothing else claims, so the translation table must be named
  * too — otherwise it follows the solver
- * into a 2 MB chunk. The translations stay together with `locale.ts`, whose
- * `localeReady` the table awaits (`messages.ts`).
+ * into a 2 MB chunk. The small locale resolver runs independently of the translation table
+ * so that detection can start during download.
  */
 export default defineConfig({
   base: './',
-  worker: { format: 'es', rollupOptions: { output: { manualChunks: runtimeChunk } } },
+  appType: 'mpa',
+  worker: { format: 'es', rollupOptions: { output: { manualChunks: runtimeChunk, generatedCode: 'es2015' } } },
   define: { 'import.meta.env.VITE_BUILD_ID': JSON.stringify(buildId) },
   plugins: [
     react(),
@@ -184,12 +205,13 @@ export default defineConfig({
         // Everything under `assets/`, including the scripts reached only by a dynamic import and
         // the pictures a script refers to: the service worker cannot find those in the page.
         const assets = Object.keys(bundle)
-          .filter((name) => name.startsWith('assets/'))
+          .filter((name) => name.startsWith('assets/') && !name.endsWith('.br'))
           .sort();
         this.emitFile({ type: 'asset', fileName: 'precache.json', source: JSON.stringify({ assets }) });
       },
     },
     sitePages(),
+    catalogBuild(),
     boundedRuntimeAssets(),
     isolatedPresentChunk(),
   ],

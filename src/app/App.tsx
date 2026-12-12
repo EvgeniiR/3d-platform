@@ -1,7 +1,9 @@
 import { variantSetPayloadSize } from './classVariantDocument';
 import { argumentSelectionKey } from '../solve/argumentSelection/codec';
 import { LANGUAGE_CHANGE_EVENT } from '../analytics/contract';
-import { changeLocale, type AppLocale } from '../i18n/locale';
+import { appLocale, changeLocale, type AppLocale } from '../i18n/locale';
+import { pagePath } from '../i18n/publicPage';
+import { SITE_PAGE } from '../i18n/sitePage';
 import { tr } from '../i18n/messages';
 /** Assembly of the persistent drawing, work panel, shared state and autosave. */
 
@@ -84,6 +86,8 @@ import { useStatementPick } from './useStatementPick';
 import { usePracticeReturnTelemetry, usePracticeTelemetry, useUsageTelemetry } from './useUsageTelemetry';
 import { reportTelemetry } from './telemetry';
 import { useDocumentSession, type AdoptedDocument, type PersistenceModal } from './useDocumentSession';
+import { LIBRARY } from '../tasks/library';
+import { consumeShareHash } from './share';
 import { rememberTaskbookReturn, consumeTaskbookReturn } from './taskbookNavigation';
 import { TasksModal, initialTasksView, type TasksViewState } from '../ui/TasksModal';
 import { describeSaveState } from './saveState';
@@ -126,35 +130,16 @@ import { captureRequestOf, stripStatus } from './workspaceView/statusStrip';
 import { useExactDrag } from './useExactDrag';
 import { parseBaseKey, STEP_PLANE_KEY } from './workspaceView/projectionView';
 
-/*
- * What the platform calls itself.
- *
- * It used to be “Coordinate-vector method” (the coordinate-vector method): the method is the
- * core of the solver, but not all that is done here. Sections, the net and the offset drawing
- * live by their own geometry, and a lesson starts from the drawing long before coordinates. So
- * the name speaks of the work — drawing and solution — while the method remains what it was:
- * a way to get the answer.
- */
-const APP_NAME = tr('Стереометрия: чертёж и решение');
-/** Who the platform is for. Only the page's accessible `h1` carries it (see `AppBrand`). */
-const APP_TAGLINE = tr('профильная математика, 10–11 класс');
-
-/**
- * The platform's name in the overview of the left column.
- *
- * In the top bar the name was expensive: it took width from the task title and the
- * actions, while it needs reading once. The page heading (`h1`) stays in the header,
- * visually hidden — it is addressed to the outline and the screen reader, not the eye.
- * The visible name goes without the audience line: the teacher at the board already
- * knows which grades they teach, and on the first screen it was one more line to read
- * past before the figure.
- */
 function changeWorkspaceLanguage(locale: AppLocale): void {
   changeLocale(locale, () => reportTelemetry(LANGUAGE_CHANGE_EVENT));
 }
 
-function AppBrand(): ReactNode {
-  return <div className="app-brand">{APP_NAME}</div>;
+function ProblemBankLink(): ReactNode {
+  return (
+    <a className="app-brand" href={'./' + pagePath(appLocale(), 'library/')} target="_blank" rel="noopener">
+      {tr('Задачник по стереометрии')} <span aria-hidden="true">↗</span>
+    </a>
+  );
 }
 
 export function App(): ReactNode {
@@ -443,6 +428,20 @@ function ScopedApp({
         }
       : undefined,
   );
+  // Opening a catalogue page selects a preview. Only the Library can replace a lesson.
+  useEffect(() => {
+    if (practice || !hydrated) return;
+    function preview() {
+      const id = /^#problem=([\w-]+)$/.exec(location.hash)?.[1];
+      if (!id || !LIBRARY.some((task) => task.id === id)) return;
+      setTasksView({ ...initialTasksView(false), selectedTask: 'builtin:' + id });
+      setPersistenceModal({ kind: 'scenes' });
+      consumeShareHash();
+    }
+    preview();
+    window.addEventListener('hashchange', preview);
+    return () => window.removeEventListener('hashchange', preview);
+  }, [hydrated, Boolean(practice)]);
   useUsageTelemetry({ practice: Boolean(practice), hydrated, state, documentEpoch: solutionDocumentEpoch });
   usePracticeTelemetry(Boolean(practice) && active && hydrated, lessonStep);
   /*
@@ -1538,7 +1537,7 @@ function ScopedApp({
           </header>
         ) : (
           <Topbar
-            appTitle={`${APP_NAME} — ${APP_TAGLINE}`}
+            appTitle={SITE_PAGE[appLocale()].heading}
             title={state.scene.title}
             placeholder={documentDisplayTitle(state)}
             documentId={state.documentId}
@@ -1679,7 +1678,7 @@ function ScopedApp({
                     selections={sketchSelections}
                     onSelect={chooseSketchObject}
                     onSelectionsChange={setSketchSelections}
-                    brand={<AppBrand />}
+                    brand={<ProblemBankLink />}
                     onStartRelationPick={startSketchRelationPick}
                     onObjectPickerDone={focusSketchCanvas}
                     dispatch={(action) => {
@@ -1689,7 +1688,7 @@ function ScopedApp({
                   />
                 ) : (
                   <FigurePanel
-                    introduction={null}
+                    problemBankLink={practice ? null : <ProblemBankLink />}
                     taughtAction={lessonTarget}
                     taughtTemplate={taughtChoice?.control === 'template' ? taughtChoice.value : undefined}
                     state={state}

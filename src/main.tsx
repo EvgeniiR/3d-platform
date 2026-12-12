@@ -3,8 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { notePageStart, sessionStore } from './app/crashRecovery';
 import { startAuthCheck } from './auth/authRequest';
 import { localeReady } from './i18n/locale';
-// KaTeX fonts are inlined as data URIs, so formulas need no request of their own.
-import './vendor/katex-inlined.css';
+import './vendor/katex-fonts.css';
 import './styles.css';
 
 const container = document.getElementById('root');

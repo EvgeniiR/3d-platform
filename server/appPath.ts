@@ -4,10 +4,7 @@
  * The value is the same as in `infra/Caddyfile` and it does not change: links to publications
  * were issued under this path, and publications are irrevocable.
  *
- * It is kept here, rather than in two places, because of a non-obvious property of how the
- * root is served: Caddy answers the root with `redir * /stereometry/ 308`, that is with a
- * static address, and the query string is lost in such a redirect. So a server that sends a
- * person to `/?auth=failed` loses the outcome. The default return uses this path directly.
+ * Account flows return directly here so the outcome does not depend on a root redirect.
  */
 export const APP_PATH = '/stereometry/';
 

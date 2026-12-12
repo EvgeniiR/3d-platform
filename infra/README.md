@@ -1,8 +1,7 @@
 # Deployment
 
 One virtual machine in Yandex Cloud (`ru-central1-e`, 2 vCPU with a 100% share and 4 GB),
-Ubuntu 26.04 LTS, running under an unprivileged user. The application is served at the path
-`/stereometry/`; the root is left for a showcase.
+Ubuntu 26.04 LTS, running under an unprivileged user. The shared Caddy redirects the root to `/stereometry/` and routes `/motion/` to its private web and API services.
 
 The service worker keeps the stereometry page and its assets (D-089). The bare domain and
 stereometry entry addresses use the saved page when the network fails or hangs for three seconds.
@@ -26,9 +25,9 @@ live in `.env` on the machine itself and in the owner's working notes.
 | `bootstrap.sh` | Initial setup of the machine: `deploy`, `ufw`, `fail2ban`, automatic updates, journal retention, Docker, swap, `cr-login` |
 | `Dockerfile` | The image: the client and the server are built together and ship as one artifact |
 | `entrypoint.sh` | Starts the API |
-| `publish-static.mjs` | Publishes assets before HTML and retains retired asset URLs for 30 days |
+| `publish-static.mjs` | Verifies the catalogue against `pages.xml`, publishes assets before HTML, removes retired pages and retains retired hashed assets for 30 days |
 | `docker-compose.yml` | Caddy + api + PostgreSQL |
-| `Caddyfile` | TLS, static files at `/stereometry/` (the language pages by `?lang=`), crawler files at the domain root, proxying of `/api`, service worker scope |
+| `Caddyfile` | TLS, language entry documents, static catalogues, live community pages, API routes, root icons and crawler files, service worker scope |
 | `env.example` | A template of `.env`; the filled-in file lives only on the machine |
 | `backup.sh` | Dump -> encryption -> upload off the machine |
 | `restore.sh` | The drill and the real restore |
@@ -114,6 +113,22 @@ docker build -f infra/Dockerfile --build-arg GEOIP_MONTH=$(date -u +%Y-%m) -t <i
 A failed download prints a warning and still produces a working image; the server then
 counts visitors with an unknown place. The file adds about 130 MB to the image and to the
 server's memory.
+
+## Shared public routes
+
+The workflow ships the static publisher and Compose file. Merge the shared Caddyfile separately
+against the live version, preserving host-specific settings and Motion log redaction. Stage both
+web builds and their matching API services, including the private Motion Caddy configuration
+and publisher in Motion's `infra/shared-host/`. Back up the mounted file outside the web root,
+validate the merged configuration with the deployed Caddy image, write the validated contents
+into the existing mount and reload Caddy. Keep the old configuration and releases for rollback.
+
+Check both language entries with a plain GET, then follow the links from each library to a topic
+and an exercise. The root sitemap index points to each application's `pages.xml`.
+`robots.txt` also advertises the two live community sitemap indexes. Check that the icons return
+images, API and legal responses carry `X-Robots-Tag: noindex`, and unknown paths at the root
+and inside either application return 404. Check that a withdrawn item leaves the HTML library
+and its sitemap while the issued task link still opens.
 
 ## Monitoring and disk budget
 

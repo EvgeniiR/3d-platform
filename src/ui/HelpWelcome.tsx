@@ -1,3 +1,5 @@
+import { appLocale } from '../i18n/locale';
+import { pagePath } from '../i18n/publicPage';
 import { tr } from '../i18n/messages';
 import { type ReactNode, useState } from 'react';
 import { Button } from './atoms';
@@ -59,6 +61,9 @@ export function HelpWelcome({ onOpen, onDismiss }: { onOpen: () => void; onDismi
             </Button>
             <Button onClick={onDismiss}>{tr('Сразу к работе')}</Button>
           </div>
+          <a className="welcome-book" href={'./' + pagePath(appLocale(), 'library/')} target="_blank" rel="noopener">
+            {tr('Задачник по стереометрии')} <span aria-hidden="true">↗</span>
+          </a>
           <p className="welcome-later">{tr('Знакомство можно открыть позже через «Справка».')}</p>
         </div>
       </div>

@@ -1,15 +1,14 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from './fixtures';
-import { nextFrames, waitForScene } from './helpers';
+import { nextFrames, waitForScene, waitForSavedDraft } from './helpers';
 
 /**
  * What a search crawler, a link preview and a first-time visitor from a search result get.
  *
  * The crawler of a search engine that barely runs scripts reads the raw document, so these
  * checks fetch it without a browser page. The language addresses `?lang=ru|en` are routed
- * to their own files by the host (`infra/Caddyfile`), which the preview server does not
- * do; the English document is therefore read from the build directory instead.
+ * to their own files by the host (`infra/Caddyfile`) and the preview server.
  */
 
 const BUILD_DIR = resolve(process.env.E2E_BUILD_DIR || 'dist');
@@ -28,16 +27,16 @@ test.describe('the raw document', () => {
     const html = await response.text();
 
     expect(html).toContain('<html lang="ru">');
-    expect(html).toContain(`<link rel="canonical" href="${ORIGIN}/stereometry/" />`);
+    expect(html).toContain(`<link rel="canonical" href="${ORIGIN}/stereometry/?lang=ru" />`);
     expect(html).toContain(`<meta property="og:image" content="${ORIGIN}/stereometry/og-image.png" />`);
     expect(html).toContain(`<link rel="alternate" hreflang="ru" href="${ORIGIN}/stereometry/?lang=ru" />`);
     expect(html).toContain(`<link rel="alternate" hreflang="en" href="${ORIGIN}/stereometry/?lang=en" />`);
-    expect(html).toContain(`<link rel="alternate" hreflang="x-default" href="${ORIGIN}/stereometry/" />`);
-    expect(jsonLd(html)).toMatchObject({ '@type': 'WebApplication', inLanguage: 'ru', url: `${ORIGIN}/stereometry/` });
+    expect(html).toContain(`<link rel="alternate" hreflang="x-default" href="${ORIGIN}/stereometry/?lang=ru" />`);
+    expect(jsonLd(html)).toMatchObject({ '@type': 'WebApplication', inLanguage: 'ru', url: `${ORIGIN}/stereometry/?lang=ru` });
 
     const root = /<div id="root">([\s\S]*?)<\/div>/.exec(html);
     expect(root, '#root holds the introduction').not.toBeNull();
-    expect(root![1]).toContain('<h1>Стереометрия: чертёж и решение задач</h1>');
+    expect(root![1]).toContain('<h1>Стереометрия онлайн для 10–11 классов и ЕГЭ</h1>');
     expect(root![1]).toContain('Точные ответы: дроби, корни и π без округления.');
   });
 
@@ -48,8 +47,8 @@ test.describe('the raw document', () => {
 
     expect(html).toContain('<html lang="en">');
     expect(html).toContain(`<link rel="canonical" href="${ORIGIN}/stereometry/?lang=en" />`);
-    expect(html).toContain('<title>Solid geometry for teachers: drawings and step-by-step solutions</title>');
-    expect(html).toContain('<h1>Solid geometry: drawings and solutions</h1>');
+    expect(html).toContain('<title>Solid Geometry Drawing Tool – 3D Shapes and Cross Sections</title>');
+    expect(html).toContain('<h1>Draw 3D shapes and solve solid geometry problems</h1>');
     expect(html).not.toContain('<html lang="ru">');
     expect(html).not.toContain('<h1>Стереометрия');
     expect(jsonLd(html)).toMatchObject({ inLanguage: 'en', url: `${ORIGIN}/stereometry/?lang=en` });
@@ -94,6 +93,8 @@ test.describe('the files crawlers ask for', () => {
     ['/favicon.ico', /^image\/(x-icon|vnd\.microsoft\.icon)/],
     ['/apple-touch-icon.png', /^image\/png/],
     ['/og-image.png', /^image\/png/],
+    ['/og-image.en.png', /^image\/png/],
+    ['/pages.xml', /xml/],
   ];
   for (const [path, type] of files) {
     test(`${path} is served with its own content type, not the application page`, async ({ page }) => {
@@ -111,21 +112,42 @@ test.describe('the files crawlers ask for', () => {
 });
 
 test.describe('the introduction without an application', () => {
-  // A visitor with no JavaScript, or one whose bundle never arrives, is the person the
-  // introduction is for: it is hidden at first and revealed once the application has had its
-  // three seconds. Everybody else is gone from it before it appears.
-  test.use({ javaScriptEnabled: false });
+  test.use({ javaScriptEnabled: false, viewport: { width: 360, height: 800 } });
 
-  test('stays transparent at first and is shown after three seconds', async ({ page }) => {
-    await page.goto('/', { waitUntil: 'commit' });
+  test('shows a useful page and the complete path to an exercise before any scripts run', async ({ page }) => {
+    await page.goto('/');
     const intro = page.locator('.site-intro');
-    await expect(intro).toHaveCount(1);
-    await expect(intro).toHaveCSS('opacity', '0');
-    // Playwright retries until the animation has run its three-second delay.
-    await expect(intro).toHaveCSS('opacity', '1', { timeout: 15_000 });
-    await expect(intro.getByRole('heading', { level: 1 })).toHaveText('Стереометрия: чертёж и решение задач');
+    await expect(intro).toHaveCSS('opacity', '1');
+    await expect(intro.getByRole('heading', { level: 1 })).toHaveText('Стереометрия онлайн для 10–11 классов и ЕГЭ');
     await expect(intro.getByText('Загрузка площадки…')).toBeHidden();
+    await intro.getByRole('link', { name: 'Шаблоны фигур' }).click();
+    await expect(page.locator('.gallery svg').first()).toBeVisible();
+    await page.getByRole('link', { name: 'Задачник', exact: true }).click();
+    await page.getByRole('link', { name: /^Куб в 3D/ }).click();
+    await page.locator('a.action').click();
+    await expect(page.locator('.statement')).toContainText('В кубе');
+    await expect(page.getByRole('img')).toBeVisible();
+    await page.getByRole('link', { name: 'English' }).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(page.locator('.statement')).toContainText('In cube');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+    await page.goto('/?lang=en');
+    await expect(page.locator('h1')).toHaveText('Draw 3D shapes and solve solid geometry problems');
+    expect((await page.request.get('/problems/unknown-exercise/')).status()).toBe(404);
   });
+});
+
+test('a built-in exercise opens a preview without replacing the current draft', async ({ page }) => {
+  await page.goto('/?lang=ru#workspace');
+  await waitForScene(page);
+  const title = page.getByLabel('Название задачи', { exact: true });
+  await title.fill('Current lesson');
+  await waitForSavedDraft(page, 'Current lesson');
+  await page.goto('/problems/cube-diagonals-perpendicular/');
+  const statement = await page.locator('.statement').innerText();
+  await page.locator('a.action').click();
+  await expect(page.locator('.catalog-statement')).toHaveText(statement);
+  await expect(title).toHaveValue('Current lesson');
 });
 
 test.describe('startup recovery', () => {
@@ -212,6 +234,15 @@ test.describe('the page in a browser', () => {
     await waitForScene(page);
     await expect(page.locator('.site-intro')).toHaveCount(0);
     await expect(page.locator('.toolrail')).toBeVisible();
+    const link = page.getByRole('link', { name: 'Задачник по стереометрии' });
+    await expect(link).toBeVisible();
+    const opened = page.waitForEvent('popup');
+    await link.click();
+    const book = await opened;
+    await expect(book).toHaveURL(/\/library\/$/);
+    await expect(book.locator('h1')).toContainText('Задачи по стереометрии');
+    await book.close();
+    await expect(page.locator('.viewport canvas').first()).toBeVisible();
   });
 
   test('a visitor arriving by the language address gets the first-visit welcome', async ({ page }) => {
@@ -225,4 +256,53 @@ test.describe('the page in a browser', () => {
     await waitForScene(page, false);
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
+});
+
+test('the generated site links every canonical address in the sitemap, with matching metadata and translations', () => {
+  const root = BUILD_DIR;
+  const base = ORIGIN + '/stereometry/';
+  const xml = readFileSync(resolve(root, 'pages.xml'), 'utf8');
+  const urls = Array.from(xml.matchAll(/<loc>([^<]+)<\/loc>/g), (m) => m[1]);
+  const titles = new Set<string>();
+  const descriptions = new Set<string>();
+  const links = new Map<string, string[]>();
+  const start = base + '?lang=ru';
+  const pages = new Set(urls);
+  expect(pages.size).toEqual(urls.length);
+  expect(pages.has(start)).toBe(true);
+  for (const url of urls) {
+    const path = url.slice(base.length);
+    const file = path === '?lang=en' ? 'index.en.html' : path === '?lang=ru' ? 'index.html' : path + 'index.html';
+    const html = readFileSync(resolve(root, file), 'utf8');
+    const title = html.match(/<title>(.*?)<\/title>/)?.[1];
+    const description = html.match(/name="description" content="([^"]+)"/)?.[1];
+    if (!title || !description || titles.has(title) || descriptions.has(description))
+      throw new Error('Missing or repeated metadata on ' + url);
+    titles.add(title);
+    descriptions.add(description);
+    const data = JSON.parse(html.match(/application\/ld\+json">(.+?)<\/script>/)![1]);
+    const lang = path.startsWith('en/') || path === '?lang=en' ? 'en' : 'ru';
+    expect([data.url, data.inLanguage], url).toEqual([url, lang]);
+    expect(html.match(/<h1>/g), url).toHaveLength(1);
+    expect(html, url).toContain(`rel="canonical" href="${url}"`);
+    expect(html, url).toContain(`property="og:url" content="${url}"`);
+    for (const code of ['ru', 'en', 'x-default']) {
+      const to = path.startsWith('?') ? '?lang=' + (code === 'en' ? 'en' : 'ru') : (code === 'en' ? 'en/' : '') + path.replace(/^en\//, '');
+      expect(html, url).toContain(`hreflang="${code}" href="${base + to}"`);
+      expect(pages.has(base + to), url).toBe(true);
+    }
+    links.set(
+      url,
+      Array.from(html.matchAll(/<a [^>]*href="([^"]+)"/g), (m) => new URL(m[1].replace(/&amp;/g, '&'), url).href).filter(
+        (target) => target.startsWith(base) && !target.includes('community/') && !target.includes('#') && !target.includes('&lesson='),
+      ),
+    );
+  }
+  const reached = new Set([start]);
+  for (const from of reached) for (const to of links.get(from) ?? []) reached.add(to);
+  expect([...reached].sort()).toEqual([...pages].sort());
+  for (const image of ['og-image.png', 'og-image.en.png']) {
+    const png = readFileSync(resolve(root, image));
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
+  }
 });

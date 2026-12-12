@@ -1,11 +1,9 @@
+import { describeError, DEVELOPER_ADDRESS, developerMailto } from './crashMessage';
 import { describe, expect, it } from 'vitest';
 
 import {
   consumeCleanStart,
   crashRepeats,
-  describeError,
-  developerMailto,
-  DEVELOPER_ADDRESS,
   notePageStart,
   recordCrash,
   REPEAT_WINDOW_MS,

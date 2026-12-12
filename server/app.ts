@@ -18,6 +18,7 @@ import { discussionRoutes } from './routes/discussion';
 import { favoriteRoutes } from './routes/favorites';
 import { telemetryRoutes } from './telemetry';
 import { adminRoutes } from './admin';
+import { communityPages } from './community';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -117,6 +118,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     return { country: app.locate(request.ip)?.country ?? null };
   });
 
+  await app.register(communityPages, { prefix: '/stereometry/community', db: app.db });
   await app.register(authRoutes, { prefix: '/api/auth' });
   await app.register(sceneRoutes, { prefix: '/api/scenes' });
   await app.register(draftRoutes, { prefix: '/api/draft' });

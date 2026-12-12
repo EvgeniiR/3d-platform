@@ -1,4 +1,6 @@
 {
+  "Задача и публичное имя могут появиться в поисковых системах. После снятия публикации результаты поиска обновятся не сразу.": "Search engines may show the problem and your public name. Search results may take time to update after you unlist it.",
+  "Задачник по стереометрии": "Solid geometry problem bank",
   "Диагоналями ромба": "By the diagonals of a rhombus",
   "Тремя попарно перпендикулярными рёбрами": "By three pairwise perpendicular edges",
   "Отношение диагоналей": "Ratio of the diagonals",
@@ -687,8 +689,6 @@
   "Выберите {{0}} точку": "Select the {{0}} point",
   "Другой метод для этих данных недоступен.": "No other method is available for these data.",
   "Уже выбрано: {{0}}; укажите {{1}} точку из {{2}}": "Already selected: {{0}}; select the {{1}} of {{2}} points",
-  "Стереометрия: чертёж и решение": "Solid geometry: drawings and solutions",
-  "профильная математика, 10–11 класс": "Advanced mathematics, grades 10–11",
   "изометрия": "isometric",
   "Изометрия": "Isometric",
   "сверху": "top",

@@ -1,5 +1,8 @@
 User-agent: *
 Allow: /
 Disallow: /api/
+Disallow: /motion/api/
 
 Sitemap: https://mathplatform.app/sitemap.xml
+Sitemap: https://mathplatform.app/stereometry/community/sitemap.xml
+Sitemap: https://mathplatform.app/motion/community/sitemap.xml

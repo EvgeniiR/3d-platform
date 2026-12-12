@@ -6,6 +6,7 @@ dist/
 .DS_Store
 *.local
 src/vendor/katex-inlined.css
+src/vendor/katex-fonts.css
 
 # Temporary editor files
 .*.kate-swp

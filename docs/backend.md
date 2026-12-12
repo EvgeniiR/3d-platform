@@ -7,10 +7,12 @@ build flag, `VITE_CLOUD_ENABLED=true` (`src/cloud/config.ts`), not by the presen
 in the environment.
 
 When the flag is set, the board is served by a backend the project owns, on the same
-origin: Caddy serves static files and proxies `/api/*` to Fastify, which writes to
+origin. Caddy serves static files and proxies `/api/*` and `/stereometry/community/*` to Fastify, which writes to
 PostgreSQL. There are no cross-domain requests, so there is no CORS, no preflight, and no
 credentials in the browser: the session lives in an `HttpOnly` cookie, and the client never
 reads it.
+
+`server/community.ts` serves uncached lists, original statements and paged sitemaps under the same public listing predicate, so withdrawal removes discovery while known API links keep working.
 
 The full shape of requests, response codes, and the client's required reaction are in
 [the contract](backend-api.md). This document describes the design: what the system is made
@@ -21,7 +23,7 @@ of, why it is built this way, and where things live.
 | Layer | What |
 |---|---|
 | Host | one VPS in the EU, Docker Compose |
-| TLS and static files | Caddy: `dist/` with compression and revalidation, `/api/*` to Fastify, a request body limit |
+| TLS and static files | Caddy serves `dist/` with compression and revalidation, proxies the API and live publication pages and limits request bodies |
 | API | Node 22 + Fastify + TypeScript, a single build file (`tsup`) |
 | Database | PostgreSQL 17, migrations applied on server start |
 | Sign-in | password by email address, Google, or Yandex ID — one account per address |

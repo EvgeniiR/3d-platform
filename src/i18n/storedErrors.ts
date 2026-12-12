@@ -2,17 +2,22 @@ import english from './en.json' with { type: 'json' };
 import { appLocale, type AppLocale } from './locale';
 import { tr } from './messages';
 
-const reverse = new Map(
-  Object.entries(english)
-    .filter(([source]) => !source.includes('::'))
-    .map(([source, translation]) => [translation, source]),
-);
+// Most sessions never need to translate a cloud refusal from an earlier language.
+let reverse: Map<string, string> | undefined;
+function russianSource(reason: string) {
+  reverse ??= new Map(
+    Object.entries(english)
+      .filter(([source]) => !source.includes('::'))
+      .map(([source, translation]) => [translation, source]),
+  );
+  return reverse.get(reason);
+}
 
 /** Only product-owned cloud errors enter this boundary; authored content never does. */
 export function storedErrorMessage(error: { reason: string; code?: string; locale?: AppLocale }): string {
   const originalLocale = error.locale ?? (/[А-Яа-яЁё]/.test(error.reason) ? 'ru' : 'en');
   if (originalLocale === appLocale()) return error.reason;
-  const source = originalLocale === 'ru' ? error.reason : reverse.get(error.reason);
+  const source = originalLocale === 'ru' ? error.reason : russianSource(error.reason);
   if (source && source in english) return tr(source);
   // Parameterized server refusals retain their actionable meaning through their code.
   switch (error.code) {

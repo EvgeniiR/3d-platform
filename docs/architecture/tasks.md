@@ -136,7 +136,7 @@ separates saved problems, recent replacements, unreadable files and device origi
 sentinel (local collections from memory, server collections by cursor, re-armed only after the request
 finishes). Built-in and community sources are two states of one control; a preview or discussion leaves
 the board untouched, only the explicit open action goes through replacement and recovery, and expected
-fixture answers never enter previews. Search and filters are transient `TasksViewState`; results fill the Library until selection opens a preview beside them at wide widths or with a state-preserving return to results.
+fixture answers never enter previews. Public exercise pages enter this preview through a validated `#problem=<id>` after draft hydration. Search and filters are transient `TasksViewState`; results fill the Library until selection opens a preview beside them at wide widths or with a state-preserving return to results.
 
 A built-in task (`src/tasks/library.ts`) defines extra points with any point definition of the model by names that the loader turns into ids (circle-based definitions excepted: the task book authors no
 circles). A face-based centre must name exactly the vertices of one hull face and is recognised as the

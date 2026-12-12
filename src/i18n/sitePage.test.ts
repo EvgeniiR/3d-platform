@@ -40,13 +40,13 @@ describe('the texts a crawler reads', () => {
 
 describe('the head of each served variant', () => {
   const expectedUrl: Record<SiteVariant, string> = {
-    bare: `${ORIGIN}/stereometry/`,
+    bare: `${ORIGIN}/stereometry/?lang=ru`,
     ru: `${ORIGIN}/stereometry/?lang=ru`,
     en: `${ORIGIN}/stereometry/?lang=en`,
   };
 
   for (const variant of SITE_VARIANTS) {
-    it(`names the ${variant} address as canonical and lists the same three alternates`, () => {
+    it(`names the ${variant} language canonical and lists the same three alternates`, () => {
       const head = renderSiteHead(variant);
       expect(siteVariantUrl(variant)).toBe(expectedUrl[variant]);
       expect(head).toContain(`<link rel="canonical" href="${expectedUrl[variant]}" />`);
@@ -65,7 +65,7 @@ describe('the head of each served variant', () => {
       expect(metaContent(head, 'name', 'description')).toEqual([text.description]);
       expect(metaContent(head, 'property', 'og:title')).toEqual([text.title]);
       expect(metaContent(head, 'property', 'og:description')).toEqual([text.description]);
-      expect(metaContent(head, 'property', 'og:image')).toEqual([`${ORIGIN}/stereometry/og-image.png`]);
+      expect(metaContent(head, 'property', 'og:image')).toEqual([`${ORIGIN}/stereometry/og-image${locale === 'en' ? '.en' : ''}.png`]);
       expect(metaContent(head, 'property', 'og:image:width')).toEqual(['1200']);
       expect(metaContent(head, 'property', 'og:image:height')).toEqual(['630']);
       expect(metaContent(head, 'property', 'og:image:alt')).toEqual([text.imageAlt]);
@@ -91,11 +91,11 @@ describe('the head of each served variant', () => {
       });
     });
 
-    it(`links the icons relatively in the ${variant} head, so that any host path serves them`, () => {
+    it(`links the domain icons in the ${variant} head`, () => {
       const head = renderSiteHead(variant);
-      expect(head).toContain('href="favicon.svg"');
-      expect(head).toContain('href="favicon.ico"');
-      expect(head).toContain('href="apple-touch-icon.png"');
+      expect(head).toContain('href="/favicon.svg"');
+      expect(head).toContain('href="/favicon.ico"');
+      expect(head).toContain('href="/apple-touch-icon.png"');
     });
   }
 });
@@ -115,14 +115,12 @@ describe('the crawlable introduction', () => {
     });
   }
 
-  it('is transparent at first and revealed after three seconds, never removed from the page', () => {
-    // A visitor whose application starts never sees it; one whose application has failed does.
+  it('makes the introduction and catalogue immediately accessible without JavaScript', () => {
     const css = /<style>([\s\S]*?)<\/style>/.exec(renderSiteHead('bare'))![1];
     const rule = /\.site-intro \{([^}]*)\}/.exec(css)![1];
-    expect(rule).toMatch(/opacity:\s*0;/);
-    expect(rule).toMatch(/animation:\s*site-intro-reveal 0s 3s forwards/);
-    expect(css).toMatch(/@keyframes site-intro-reveal \{ to \{ opacity: 1; \} \}/);
-    expect(rule).not.toMatch(/display:\s*none|visibility:\s*hidden/i);
+    expect(rule).not.toMatch(/display:\s*none|visibility:\s*hidden|opacity:\s*0/i);
+    expect(renderSiteIntro('en')).toContain('href="./en/library/"');
+    expect(renderSiteIntro('ru')).toContain('href="./library/"');
   });
 });
 

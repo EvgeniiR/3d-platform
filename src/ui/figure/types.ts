@@ -94,8 +94,8 @@ export interface FigurePanelProps {
   taughtTemplate?: string;
   /** The guided lesson opens the mathematical group containing its current action. */
   taughtAction?: string | null;
-  /** Optional first-visit guidance, shown above the cards. */
-  introduction?: ReactNode;
+  /** A separate reading window leaves the current lesson intact. */
+  problemBankLink?: ReactNode;
   dispatch: (action: Action) => void;
 }
 

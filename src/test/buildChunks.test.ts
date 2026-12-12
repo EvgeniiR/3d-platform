@@ -14,14 +14,15 @@ function chunkSelector(worker = false) {
   return output.manualChunks;
 }
 
-test('the main thread and worker share the same chunk boundaries and keep locale initialization together', () => {
+test('the board and workers share chunk boundaries and can resolve the locale before loading translations', () => {
   const select = chunkSelector();
   expect(chunkSelector(true)).toBe(select);
   const api = { getModuleIds: () => [][Symbol.iterator](), getModuleInfo: () => null };
   const locale = select(resolve('src/i18n/locale.ts'), api);
-  expect(locale).toBeDefined();
-  expect(select(resolve('src/i18n/messages.ts'), api)).toBe(locale);
-  expect(select(resolve('src/i18n/en.json'), api)).toBe(locale);
+  expect(locale).toBe('locale');
+  for (const file of ['sitePage.ts', 'publicPage.ts']) expect(select(resolve('src/i18n', file), api)).toBe(locale);
+  expect(select(resolve('src/i18n/messages.ts'), api)).toBe('i18n');
+  expect(select(resolve('src/i18n/en.json'), api)).toBe('english');
   expect(select(resolve('src/solve/claim/resourceClosureEncoding.ts'), api)).toBe('solve-proof');
   expect(select(resolve('src/solve/planning/constructionRequests.ts'), api)).toBe('solve-proof');
   expect(select(resolve('src/solve/definitions/declarations.ts'), api)).toBe('solve-proof');

@@ -49,14 +49,47 @@ function metadata(row: PublicationRow): CatalogPublication {
   };
 }
 
+const LISTED = 'c.listed and c.owner_id is not null';
+const PUBLIC_ORDER = 'c.published_at desc, c.publication_id desc';
+
+export async function countListed(db: Queryable) {
+  const result = await db.query<{ total: string }>(`select count(*) as total from catalog_publications c where ${LISTED}`);
+  return Number(result.rows[0].total);
+}
+
+export async function listedIds(db: Queryable, limit: number, offset: number) {
+  const result = await db.query<{ id: string }>(
+    `select c.publication_id as id from catalog_publications c
+    where ${LISTED} order by ${PUBLIC_ORDER} limit $1 offset $2`,
+    [limit, offset],
+  );
+  return result.rows.map((row) => row.id);
+}
+
+export async function listedSummaries(db: Queryable, limit: number, offset: number) {
+  const result = await db.query<{ id: string; title: string; author: string | null }>(
+    `select c.publication_id as id,c.title,u.public_name as author
+    from catalog_publications c left join users u on u.id=c.owner_id
+    where ${LISTED} order by ${PUBLIC_ORDER} limit $1 offset $2`,
+    [limit, offset],
+  );
+  return result.rows;
+}
+
 export async function readPublication(db: Queryable, id: string): Promise<CatalogDetail> {
+  const item = await findPublication(db, id, 'link');
+  if (!item) throw publicationNotFound();
+  return item;
+}
+
+export async function findPublication(db: Queryable, id: string, access: 'link' | 'listed'): Promise<CatalogDetail | undefined> {
   const result = await db.query<PublicationRow & { payload: string }>(
     `select ${COLUMNS}, p.payload from catalog_publications c
      left join users u on u.id = c.owner_id join share_payloads p on p.payload_hash = c.payload_hash
-     where c.publication_id = $1`,
+     where c.publication_id = $1 ${access === 'listed' ? 'and ' + LISTED : ''}`,
     [id],
   );
-  if (!result.rows[0]) throw publicationNotFound();
+  if (!result.rows[0]) return;
   const row = result.rows[0];
   return { ...metadata(row), payload: JSON.parse(row.payload) as CatalogDetail['payload'] };
 }
@@ -64,12 +97,12 @@ export async function readPublication(db: Queryable, id: string): Promise<Catalo
 export async function listPublications(db: Queryable, query: ParsedCatalogQuery, ownerId: string | null): Promise<CatalogPage> {
   const result = await db.query<PublicationRow>(
     `select ${COLUMNS} from catalog_publications c left join users u on u.id = c.owner_id
-     where (($1::uuid is null and c.listed) or c.owner_id = $1)
+     where (($1::uuid is null and ${LISTED}) or c.owner_id = $1)
        and ($2::text = '' or position(lower($2) in lower(c.title || ' ' || c.description || ' ' || coalesce(u.public_name, ''))) > 0)
        and ($3::text is null or c.task_kind = $3)
        and ($4::text is null or c.template_id = $4)
        and ($5::timestamptz is null or (c.published_at, c.publication_id) < ($5, $6::text))
-     order by c.published_at desc, c.publication_id desc limit $7`,
+     order by ${PUBLIC_ORDER} limit $7`,
     [ownerId, query.q, query.taskKind, query.templateId, query.cursor?.at ?? null, query.cursor?.publicationId ?? null, query.limit + 1],
   );
   const publications = result.rows.slice(0, query.limit).map(metadata);

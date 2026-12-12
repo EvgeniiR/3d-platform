@@ -902,12 +902,14 @@ kbd {
   padding: 12px;
 }
 
-/*
- * The platform's name above the overview cards. It has width here that the top bar did
- * not have, and it is read once — so it is set modestly and does not compete with the
- * figure's name for attention.
- */
 .app-brand {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  color: var(--text);
+  text-underline-offset: 4px;
+  min-height: var(--target);
   padding: 0 2px;
   line-height: 1.25;
   font-weight: 650;
