@@ -69,7 +69,12 @@ export async function requestAuthUser(): Promise<AuthUser | null> {
     credentials: 'same-origin',
     headers: { accept: 'application/json' },
   });
-  if (response.status === 401) return null;
+  if (response.status === 401) {
+    // Chrome keeps the request in flight while the response body is unread.
+    // The status already decides the session, so drain the small JSON response in the background.
+    void response.arrayBuffer().catch(() => {});
+    return null;
+  }
   if (!response.ok) throw new Error('auth-check-failed');
   const user = toAuthUser(await response.json().catch(() => null));
   if (!user) throw new Error('auth-check-failed');

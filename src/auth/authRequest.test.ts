@@ -54,6 +54,19 @@ describe('the auth request', () => {
     await expect(requestAuthUser()).rejects.toThrow();
   });
 
+  it('finishes the guest request without waiting for the error body to decide the session', async () => {
+    const { requestAuthUser } = await load(true);
+    const stream = new TransformStream<Uint8Array, Uint8Array>();
+    const response = new Response(stream.readable, { status: 401 });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => response),
+    );
+    expect(await requestAuthUser()).toBeNull();
+    expect(response.bodyUsed).toBe(true);
+    await stream.writable.abort(new Error('body interrupted'));
+  });
+
   it('is the one request of the page: started at once, handed over exactly once', async () => {
     const fetchSpy = vi.fn(async () => reply(200, USER));
     vi.stubGlobal('fetch', fetchSpy);
