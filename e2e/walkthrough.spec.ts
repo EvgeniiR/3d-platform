@@ -35,8 +35,12 @@ const next = (page: Page): Locator => card(page).getByRole('button', { name: /^(
 const back = (page: Page): Locator => card(page).getByRole('button', { name: /Шаг назад/ });
 const counter = (page: Page): Locator => card(page).locator('.walkthrough__counter');
 
-/** The angle of two cube diagonals takes two steps; walking forward and back needs a longer proof. */
-const LONGER_TASK = 'Куб: M — середина CC₁, угол между AM и BB₁';
+/** The geometric solution has two steps. Use the longer coordinate argument for navigation. */
+async function openLongerWalkthrough(page: Page): Promise<void> {
+  await openLibraryTask(page, 'Куб: M — середина CC₁, угол между AM и BB₁');
+  await chooseMethod(page, 'coordinate');
+  await openWalkthrough(page);
+}
 
 async function fillAngleLines(page: Page): Promise<void> {
   await openTaskFields(page);
@@ -104,8 +108,7 @@ test('Construction retains its route while Solution is opened and closed', async
 });
 
 test('next and back walk the steps the card counts, and back is the exact inverse of next', async ({ page }) => {
-  await openLibraryTask(page, LONGER_TASK);
-  await openWalkthrough(page);
+  await openLongerWalkthrough(page);
 
   await expect(back(page)).toBeDisabled();
   await expect(counter(page)).toHaveText(/^Шагов: \d+$/);
@@ -150,8 +153,7 @@ test('next and back walk the steps the card counts, and back is the exact invers
 });
 
 test('a row of the list puts its step in focus without moving the reveal', async ({ page }) => {
-  await openLibraryTask(page, LONGER_TASK);
-  await openWalkthrough(page);
+  await openLongerWalkthrough(page);
   for (let press = 0; press < 3; press += 1) await next(page).click();
   const rows = card(page).locator('.steps > li button.step');
   await expect(rows).toHaveCount(3);

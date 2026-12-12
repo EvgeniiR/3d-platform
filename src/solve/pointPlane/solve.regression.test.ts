@@ -3,7 +3,7 @@ import { setAppLocale } from '../../i18n/locale';
 import { planeFromPoints } from '../../geometry/section';
 import { SYMBOL_SCALE } from '../../math/dimension';
 import { radDiv, radEq, radSquare } from '../../math/rad';
-import { vDot, vSub } from '../../math/vec3';
+import { vDot, vEq, vSub } from '../../math/vec3';
 import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { replay, searchLimits } from '../claim/replay';
@@ -255,6 +255,22 @@ describe('bounded semantic point-plane solver', () => {
         expect(checked.status).toBe('proved');
         if (checked.status !== 'proved') throw Error(checked.status);
         expect(result.solution.steps.length).toBeLessThanOrEqual(8);
+        const volumeSteps = result.solution.steps.filter((step) => step.lines.some((line) => line.includes('V_{')));
+        expect(volumeSteps).toHaveLength(2);
+        const vertices = [...input.slots.point, ...input.slots.plane];
+        volumeSteps.forEach(({ cues }, index) => {
+          const faces = cues.filter((cue) => cue.kind === 'polygon' && cue.filled);
+          const names = faces.map((face) =>
+            face.kind === 'polygon'
+              ? face.points
+                  .map((p) => vertices.find(({ position }) => vEq(p, position))!.name)
+                  .sort()
+                  .join('')
+              : '',
+          );
+          expect([...names].sort()).toEqual(['ABC1', 'ABD', 'AC1D', 'BC1D']);
+          expect(names[faces.findIndex((face) => face.color === 'a')]).toBe(index === 0 ? 'ABD' : 'BC1D');
+        });
         if (method === 'volume') expect(checked.checkedProof.applications.some((app) => app.rule === 'distance.from-volume')).toBe(true);
         verifyReadable(result.solution);
       }

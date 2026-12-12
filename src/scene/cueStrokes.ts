@@ -30,32 +30,34 @@ export function ownsCueStroke(cues: readonly Cue[], index: number, from: V3, to:
   );
 }
 
+/** Exact identity of the drawing, including its label and colour. */
+export function sameCue(a: Cue, b: Cue): boolean {
+  if (a.kind !== b.kind || a.color !== b.color) return false;
+  if (a.kind === 'body' && b.kind === 'body') return a.id === b.id;
+  if (a.kind === 'point' && b.kind === 'point') return a.label === b.label && vEq(a.at, b.at);
+  if (a.kind === 'vector' && b.kind === 'vector') return a.label === b.label && vEq(a.from, b.from) && vEq(a.to, b.to);
+  if (a.kind === 'segment' && b.kind === 'segment')
+    return a.label === b.label && !!a.dashed === !!b.dashed && same(a.from, a.to, b.from, b.to);
+  const cycle = (a: readonly V3[] | undefined, b: readonly V3[] | undefined) =>
+    a === undefined || b === undefined ? a === b : a.length === b.length && a.every((p, i) => vEq(p, b[i]));
+  if (a.kind === 'plane' && b.kind === 'plane')
+    return (
+      a.label === b.label &&
+      cycle(a.outline, b.outline) &&
+      vIsZero(vCross(a.plane.normal, b.plane.normal)) &&
+      radIsZero(vDot(a.plane.normal, vSub(a.plane.point, b.plane.point)))
+    );
+  if (a.kind === 'polygon' && b.kind === 'polygon') return a.label === b.label && !!a.filled === !!b.filled && cycle(a.points, b.points);
+  if (a.kind === 'circle' && b.kind === 'circle')
+    return a.label === b.label && vEq(a.center, b.center) && radEq(a.radiusSq, b.radiusSq) && vIsZero(vCross(a.normal, b.normal));
+  if (a.kind === 'angle' && b.kind === 'angle')
+    return a.label === b.label && vEq(a.at, b.at) && vEq(a.toward1, b.toward1) && vEq(a.toward2, b.toward2);
+  if (a.kind === 'line' && b.kind === 'line')
+    return a.label === b.label && vIsZero(vCross(a.direction, b.direction)) && vIsZero(vCross(a.direction, vSub(a.through, b.through)));
+  return false;
+}
+
 /** Folded calculation fragments can repeat the same cue; one semantic object has one fill/label. */
 export function uniqueCues(cues: readonly Cue[]): Cue[] {
-  const equal = (a: Cue, b: Cue): boolean => {
-    if (a.kind !== b.kind || a.color !== b.color) return false;
-    if (a.kind === 'body' && b.kind === 'body') return a.id === b.id;
-    if (a.kind === 'point' && b.kind === 'point') return a.label === b.label && vEq(a.at, b.at);
-    if (a.kind === 'vector' && b.kind === 'vector') return a.label === b.label && vEq(a.from, b.from) && vEq(a.to, b.to);
-    if (a.kind === 'segment' && b.kind === 'segment')
-      return a.label === b.label && !!a.dashed === !!b.dashed && same(a.from, a.to, b.from, b.to);
-    const cycle = (a: readonly V3[] | undefined, b: readonly V3[] | undefined) =>
-      a === undefined || b === undefined ? a === b : a.length === b.length && a.every((p, i) => vEq(p, b[i]));
-    if (a.kind === 'plane' && b.kind === 'plane')
-      return (
-        a.label === b.label &&
-        cycle(a.outline, b.outline) &&
-        vIsZero(vCross(a.plane.normal, b.plane.normal)) &&
-        radIsZero(vDot(a.plane.normal, vSub(a.plane.point, b.plane.point)))
-      );
-    if (a.kind === 'polygon' && b.kind === 'polygon') return a.label === b.label && !!a.filled === !!b.filled && cycle(a.points, b.points);
-    if (a.kind === 'circle' && b.kind === 'circle')
-      return a.label === b.label && vEq(a.center, b.center) && radEq(a.radiusSq, b.radiusSq) && vIsZero(vCross(a.normal, b.normal));
-    if (a.kind === 'angle' && b.kind === 'angle')
-      return a.label === b.label && vEq(a.at, b.at) && vEq(a.toward1, b.toward1) && vEq(a.toward2, b.toward2);
-    if (a.kind === 'line' && b.kind === 'line')
-      return a.label === b.label && vIsZero(vCross(a.direction, b.direction)) && vIsZero(vCross(a.direction, vSub(a.through, b.through)));
-    return false;
-  };
-  return cues.filter((cue, index) => !cues.slice(0, index).some((previous) => equal(cue, previous)));
+  return cues.filter((cue, index) => !cues.slice(0, index).some((previous) => sameCue(cue, previous)));
 }

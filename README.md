@@ -20,8 +20,9 @@ are available in English and Russian.
 3. **Set the question.** Write the statement and link it to the objects in the drawing. In the
    **Problem** tab, choose what to find and specify the objects and data the solver should use.
 4. **Explain it to the class.** Open **Solution walkthrough** to reveal the answer and each
-   step separately. Steps highlight the relevant objects beside the explanation, and the drawing
-   stays editable. Use **Teacher’s solution** to present a solution you write yourself.
+   step separately. Hover over an underlined name or formula to highlight its geometry, or click
+   or tap it to keep the highlight while rotating the drawing. The drawing stays editable.
+   Use **Teacher’s solution** to present a solution you write yourself.
 
 Start with **Help → First drawing** for a guided exercise. Choose your interface language under
 **More → Settings for this device**.

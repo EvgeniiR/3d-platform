@@ -1,3 +1,4 @@
+import { boundarySymbol, pyramidSymbol } from './templates/symbolFigures';
 import { classifyPolygon } from '../geometry/polygonKind';
 import { tr } from '../i18n/messages';
 import { displayName, exactValue, radToTex, rootValue, valueInContextTex } from '../math/format';
@@ -61,6 +62,7 @@ export function squareFrustumMeasureSteps(
     { kind: 'polygon', points: top, color: 'b' },
   ];
   const axisCue: Cue = { kind: 'segment', from: lower, to: upper, color: 'aux', label: 'h' };
+  const bases = [base, top].map((face, i) => boundarySymbol(`S${i + 1}`, [face]));
   const baseStep: SolutionStep = {
     id: 'polyhedron-frustum-bases',
     title: tr('Площади квадратных оснований'),
@@ -73,6 +75,7 @@ export function squareFrustumMeasureSteps(
       'Ось через центры перпендикулярна плоскостям обоих квадратов, а их соответствующие стороны параллельны. Обозначим сторону большего квадрата через s₁, сторону меньшего через s₂, а расстояние между основаниями через h.',
     ),
     cues: [...baseCues, axisCue],
+    symbolFigures: bases,
   };
 
   if (requested === 'volume') {
@@ -124,6 +127,7 @@ export function squareFrustumMeasureSteps(
         ],
         note: tr('Вычислим V₁ и V₂ для большей и меньшей пирамид с общей вершиной. Их разность даёт объём усечённой пирамиды.'),
         cues: [...baseCues, ...heightCues, ...sides.map((face): Cue => ({ kind: 'polygon', points: face, color: 'result' }))],
+        symbolFigures: [base, top].map((face, i) => pyramidSymbol(i + 1, face, apex)),
       },
     ];
   }
@@ -181,6 +185,7 @@ export function squareFrustumMeasureSteps(
       lines: [`S=S_1+S_2+4\\cdot ${sideName}`, ...totalRows],
       note: tr('К сумме S₁ + S₂ площадей оснований прибавим площади четырёх равных боковых граней.'),
       cues: [...baseCues, ...sides.map((face): Cue => ({ kind: 'polygon', points: face, color: 'result' }))],
+      symbolFigures: bases,
     },
   ];
 }

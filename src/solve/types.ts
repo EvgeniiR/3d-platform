@@ -38,8 +38,7 @@ export interface Pt {
 /**
  * The colour roles of highlighting: the first object, the second object, the result, the
  * auxiliary one (the projection plane and the rest of a step's background — muted, it must not
- * compete with the figure), and focus (the object a reference in the statement is currently
- * hovered over — it must stand out).
+ * compete with the figure), and focus (the object selected in the statement or the walkthrough).
  */
 export type CueColor = 'a' | 'b' | 'result' | 'aux' | 'focus';
 
@@ -176,6 +175,9 @@ export interface SolutionStep {
   /** A plain-text explanation: why this step. */
   note?: string;
   cues: Cue[];
+  /** Named parts whose vertices the notation omits (e.g. V₁ and V₂ in a decomposition).
+   * Their exact geometry is available for inspection only once the calculation opens. */
+  symbolFigures?: readonly { symbol: string; cues: Cue[] }[];
   /**
    * A homogeneous family of steps: same `code` means the same kind of measurement of the
    * same figure, stated for different segments. The optional computation identifies an

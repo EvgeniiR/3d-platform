@@ -1,3 +1,4 @@
+import { pyramidSymbol } from '../templates/symbolFigures';
 import { footOnLine, footOnPlane, planeFromPoints } from '../../geometry/section';
 import { regularShortChordFrame, regularShortChordRightFrame } from '../rules/regularShortChords';
 import { regularPrismSurfaceGroups } from './nativeSolidReading';
@@ -2893,8 +2894,17 @@ export function renderSemanticProof(
     plan,
     rendered: {
       ...rendered,
-      steps: rendered.steps.map((step) => {
-        const node = checked.nodes.find(({ id }) => id === step.id)!;
+      steps: rendered.steps.map((raw) => {
+        const node = checked.nodes.find(({ id }) => id === raw.id)!;
+        let step = raw;
+        const frame = rootApp.binding;
+        if (frame.kind === 'volume.bipyramid-common-altitude' && node.owners.includes(rootApp.id)) {
+          const base = frame.equator.map((id) => proof.points[id]);
+          step = {
+            ...raw,
+            symbolFigures: frame.poles.map((pole, i) => pyramidSymbol(i + 1, base, proof.points[pole])),
+          };
+        }
         const exterior = trihedralExteriorPoints(node, proof, reserved);
         const rhombus = node.inferences.find(({ binding }) => binding.kind === 'section.rhombus-diagonals')?.binding;
         const centre =

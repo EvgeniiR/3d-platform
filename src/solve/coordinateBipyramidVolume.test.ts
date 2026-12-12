@@ -99,13 +99,26 @@ describe('coordinate volume on a common square base', () => {
     expect(solution.steps.map((step) => step.id)).toEqual(['polyhedron-bipyramid-partition', 'polyhedron-volume']);
     expect(solution.steps[1].lines).toContain('S_{WXYZ}=|\\vec u|^2=18');
     expect(solution.steps[1].lines).toContain('V=\\dfrac{18\\cdot(5+2)}{3}=42');
+    const heights = solution.steps[1].symbolFigures!;
+    expect(heights.map(({ symbol }) => symbol)).toEqual(['h1', 'h2']);
+    const [a, b] = heights.map((item) => item.cues[0]);
+    if (a.kind !== 'segment' || b.kind !== 'segment') throw Error('Missing polar heights');
+    expect(a.from).toEqual(b.from);
+    expect(a.to).not.toEqual(b.to);
   });
 
-  it('retains a checked general partition for an oblique apex', () => {
-    const result = solve('solid-volume', { ...squareBipyramidInput(0, true), method: 'coordinate' });
+  it.each([0, 1, 2])('retains a checked general partition for an oblique apex after coordinate permutation %s', (rotate) => {
+    const result = solve('solid-volume', { ...squareBipyramidInput(rotate, true), method: 'coordinate' });
     if (!result.ok) throw Error(result.error);
     expect(result.solution.answerTex).toBe('V = 42');
     expect(result.solution.steps.map((step) => step.id)).toContain('polyhedron-bipyramid-area');
+    const parts = result.solution.steps.at(-1)!.symbolFigures!;
+    expect(parts.map(({ symbol }) => symbol)).toEqual(['V1', 'V2']);
+    const [first, second] = parts.map((part) => part.cues.filter((c) => c.kind === 'polygon'));
+    expect(first).toHaveLength(5);
+    expect(second).toHaveLength(5);
+    expect(first[0].points).toEqual(second[0].points);
+    expect(first[1].points[2]).not.toEqual(second[1].points[2]);
   });
 
   it('derives the native octahedron from its labelled coordinate frame and horizontal square', () => {

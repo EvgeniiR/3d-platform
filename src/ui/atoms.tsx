@@ -2,7 +2,7 @@ import { tr } from '../i18n/messages';
 import { appLocale, type AppLocale } from '../i18n/locale';
 /** Small interface elements: buttons, fields, switches, panel sections. */
 
-import katex from 'katex';
+import { linkedFormula, type ReferenceRange } from './formulaReferences';
 import { createPortal } from 'react-dom';
 import { type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
@@ -62,21 +62,24 @@ export function Formula({
   block = false,
   fit = false,
   verbatim = false,
+  references,
 }: {
   tex: string;
   block?: boolean;
   fit?: boolean;
   verbatim?: boolean;
+  references?: readonly ReferenceRange[];
 }): ReactNode {
   const html = useMemo(() => {
     try {
-      const shown = decimalCommaTex(verbatim ? tex : listSeparatorTex(functionNamesTex(tex)));
-      return katex.renderToString(shown, { throwOnError: false, displayMode: block, strict: false });
+      const format = (source: string) => decimalCommaTex(verbatim ? source : listSeparatorTex(functionNamesTex(source)));
+      return linkedFormula(tex, format, block, references);
     } catch {
       // The source as text, never as markup: the line may be a teacher's own, from a shared document (D-104).
       return tex.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
-  }, [tex, block, verbatim]);
+  }, [tex, block, verbatim, references]);
+  const markup = useMemo(() => ({ __html: html }), [html]);
   const host = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const element = host.current;
@@ -118,7 +121,7 @@ export function Formula({
       ref={host}
       className={block ? 'formula formula--block' : 'formula'}
       // KaTeX returns the ready-made markup of the formula.
-      dangerouslySetInnerHTML={{ __html: html }}
+      dangerouslySetInnerHTML={markup}
     />
   );
 }

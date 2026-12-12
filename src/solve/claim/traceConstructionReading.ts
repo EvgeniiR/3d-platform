@@ -484,7 +484,7 @@ function pairedParallelTraceReading(
       ],
     ),
     lines: [
-      `${polygon([start.point, end.point])}\\parallel${polygon(start.direction)},\\quad ${polygon([start.point, end.point])}\\subset${names.plane(plane, true)}`,
+      `${polygon([start.point, end.point])}\\parallel ${polygon(start.direction)},\\quad ${polygon([start.point, end.point])}\\subset${names.plane(plane, true)}`,
       ...steps.flatMap((step) =>
         step ? [`\\triangle ${polygon(step.triangles[0])}\\sim\\triangle ${polygon(step.triangles[1])}`, step.line] : [],
       ),

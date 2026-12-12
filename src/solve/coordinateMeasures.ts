@@ -587,7 +587,7 @@ export function solveTetrahedronVolume(input: SolveInput): SolveOutcome {
       note: tr(
         'Расстояние до горизонтального основания равно модулю разности высотных координат. Умножаем площадь основания на эту высоту и делим на три.',
       ),
-      cues: [faces[0], { kind: 'segment', from: d.position, to: heightFoot, label: 'h', color: 'b', dashed: true }],
+      cues: [...faces, { kind: 'segment', from: d.position, to: heightFoot, label: 'h', color: 'b', dashed: true }],
     });
   } else {
     steps.push({

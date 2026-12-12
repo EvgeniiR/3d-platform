@@ -2,6 +2,7 @@ import { tr } from '../i18n/messages';
 import { trRich } from './trRich';
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { StatementReference } from '../app/document';
+import type { SolutionScene } from '../app/solutionFocus';
 import { lessonChangesText, type LessonChanges } from '../app/lessonChanges';
 import type { Action, AppState } from '../app/store';
 import type { WalkthroughSource } from '../app/store/types';
@@ -10,7 +11,7 @@ import type { FigureFace } from '../model/figure';
 import { labelScaleFactor } from '../scene/view';
 import type { SolutionMethodOption } from '../solve/methods';
 import type { RouteCode } from '../solve/routes';
-import type { Solution, SolutionMethod, SolutionStep, SolveOutcome, StepPlane } from '../solve/types';
+import type { Cue, Solution, SolutionMethod, SolutionStep, SolveOutcome, StepPlane } from '../solve/types';
 import { getTaskSpec, usesBodyFormulas } from '../solve/types';
 import { statementParts } from '../tasks/statement';
 import { statementSolvedPart } from '../tasks/statementQuestions';
@@ -23,6 +24,7 @@ import { SolutionStatus, type SolutionStatusProps } from './SolutionStatus';
 import { StatementView } from './StatementEditor';
 import { proseTex } from './teacherSolution/teacherTex';
 import { stepProgress } from './stepProgress';
+import { referenceText, useSolutionHighlights } from './solutionHighlights';
 import './walkthrough.css';
 
 /** Only a canonical linked request can stand in for the solver's description of the question.
@@ -231,6 +233,8 @@ export function StepCaption({
 
 export interface WalkthroughCardProps extends SolutionStatusProps {
   visible?: boolean;
+  referenceScene?: SolutionScene;
+  onReferenceFocus?: (cues: readonly Cue[] | null) => void;
   prioritizeAnswer?: boolean;
   methodsPending?: boolean;
   state: AppState;
@@ -281,6 +285,8 @@ export interface WalkthroughCardProps extends SolutionStatusProps {
  */
 export function WalkthroughCard({
   state,
+  referenceScene,
+  onReferenceFocus,
   outcome,
   solution,
   methodOptions,
@@ -455,8 +461,21 @@ export function WalkthroughCard({
 
   // Under the teacher's own steps the statement is what the teacher typed or a complete generated one, never a half-filled template (D-104).
   const showStatement = !teaching || state.statement.edited || ready;
+  const showQuestion = !teaching && !statementOwnsQuestion(state);
+  const { notation, control, events, host, description } = useSolutionHighlights({
+    scene: referenceScene,
+    onFocus: onReferenceFocus,
+    state,
+    revealed,
+    index,
+    solution: visible && (ready || teaching) ? solution : null,
+    question: showQuestion,
+    answer: answerWritten && refusal === null && !state.hideAnswer,
+  });
   return (
     <section
+      ref={host}
+      {...events}
       className="walkthrough"
       aria-label={tr('Разбор решения')}
       data-testid="walkthrough"
@@ -471,6 +490,7 @@ export function WalkthroughCard({
             </p>
           ) : null}
         </div>
+        {control}
         <Popover
           size="md"
           label={tr('Действия разбора')}
@@ -494,7 +514,17 @@ export function WalkthroughCard({
         </Popover>
       </header>
 
-      <div className="walkthrough__scroll" ref={scrollRef} onScroll={measurePlace} tabIndex={0} aria-label={tr('Решение')}>
+      <span className="sr-only" aria-live="polite">
+        {description}
+      </span>
+      <div
+        className="walkthrough__scroll"
+        ref={scrollRef}
+        onScroll={measurePlace}
+        tabIndex={0}
+        aria-label={tr('Решение')}
+        aria-keyshortcuts={notation?.targets.length ? 'ArrowLeft ArrowRight Enter' : undefined}
+      >
         {showStatement ? <StatementView parts={statement} activePointId={sceneHoverPointId} onFocus={onStatementReferenceFocus} /> : null}
 
         {showSwitch ? (
@@ -513,11 +543,11 @@ export function WalkthroughCard({
         ) : (
           <>
             {solvedPart ? <p className="solution__question">{tr('Решение пункта {{0}}', [solvedPart])}</p> : null}
-            {solution && !teaching && !statementOwnsQuestion(state) ? <p className="solution__question">{solution.question}</p> : null}
+            {solution && showQuestion ? <p className="solution__question">{referenceText(solution.question, notation?.question)}</p> : null}
             {solution && solution.warnings.length > 0 ? (
               <Callout kind="info">
-                {solution.warnings.map((warning) => (
-                  <div key={warning}>{warning}</div>
+                {solution.warnings.map((warning, at) => (
+                  <div key={warning}>{referenceText(warning, notation?.warnings[at])}</div>
                 ))}
               </Callout>
             ) : null}
@@ -580,7 +610,7 @@ export function WalkthroughCard({
                             <span className="step__head">
                               <span className="step__number">{at + 1}</span>
                               <span className="step__title" data-long={step.title.length > LONG_STEP_TITLE ? '' : undefined}>
-                                {step.title}
+                                {referenceText(step.title, notation?.titles[at])}
                               </span>
                             </span>
                           </button>
@@ -595,13 +625,22 @@ export function WalkthroughCard({
                               ) : (
                                 <>
                                   {/* The teacher's step reads as the editor writes it: title, prose, formulas. */}
-                                  {teaching && step.note ? <p className="step__note step__note--first">{step.note}</p> : null}
+                                  {teaching && step.note ? (
+                                    <p className="step__note step__note--first">{referenceText(step.note, notation?.note)}</p>
+                                  ) : null}
                                   <div className="walkthrough__lines">
                                     {step.lines.map((line, lineIndex) => (
-                                      <Formula key={lineIndex} tex={teaching ? proseTex(line) : line} block fit verbatim={teaching} />
+                                      <Formula
+                                        key={lineIndex}
+                                        tex={teaching ? proseTex(line) : line}
+                                        block
+                                        fit
+                                        verbatim={teaching}
+                                        references={notation?.lines[lineIndex]}
+                                      />
                                     ))}
                                   </div>
-                                  {!teaching && step.note ? <p className="step__note">{step.note}</p> : null}
+                                  {!teaching && step.note ? <p className="step__note">{referenceText(step.note, notation?.note)}</p> : null}
                                 </>
                               )}
                               {step.view && (onLookAlong || onFlatten) ? (
@@ -667,10 +706,14 @@ export function WalkthroughCard({
               <span className="answer__value">
                 {solution.answerText !== undefined ? (
                   <span className="answer__words" data-testid="answer-words">
-                    {solution.answerText}
+                    {referenceText(solution.answerText, notation?.answerText)}
                   </span>
                 ) : null}
-                <Formula tex={teaching ? proseTex(solution.answerTex) : solution.answerTex} verbatim={teaching} />
+                <Formula
+                  tex={teaching ? proseTex(solution.answerTex) : solution.answerTex}
+                  verbatim={teaching}
+                  references={notation?.answerTex}
+                />
               </span>
             )}
           </div>

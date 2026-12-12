@@ -28,7 +28,7 @@ async function overflowOfEveryStep(page: Page, touch: boolean): Promise<(string 
   const rows = page.locator('.walkthrough .steps > li > button.step');
   const overflow: (string | null | undefined)[] = [];
   for (let at = 0; at < (await rows.count()); at += 1) {
-    await press(rows.nth(at), touch);
+    await press(rows.nth(at).locator('.step__number'), touch);
     overflow.push(
       ...(await page
         .locator('.walkthrough__lines .formula--block')
@@ -155,16 +155,11 @@ for (const profile of [
       const welcome = page.getByRole('dialog', { name: 'Знакомство с площадкой' });
       if (await welcome.isVisible()) await press(welcome.getByRole('button', { name: 'Сразу к работе', exact: true }), profile.touch);
       for (const [id, title, method, checkpoint] of [
-        [
-          'trace-definition',
-          'Куб: площадь сечения через D₁ параллельно плоскости CEK',
-          'traces',
-          'След на плоскости грани A₁B₁C₁D₁ параллелен CE',
-        ],
+        ['trace-definition', 'Куб: площадь сечения через D₁ параллельно плоскости CEK', 'traces', 'M — середина отрезка BA₁'],
         ['section-side-pairs', 'Куб: вид сечения через середины трёх рёбер', 'coordinate', 'Стороны '],
         ['prism-coordinates', 'Двенадцатиугольная призма: площадь полной поверхности', 'coordinate', 'Координаты вершин основания'],
-        ['cone-coordinates', 'Конус: сечение через середины образующих', 'coordinate', 'Радиус сечения из подобия'],
-        ['sphere-coordinates', 'Шар: сечение на широте 30°', 'coordinate', 'Радиус сечения по теореме Пифагора'],
+        ['cone-coordinates', 'Конус: сечение через середины образующих', 'coordinate', 'Радиус сечения из гомотетии'],
+        ['sphere-coordinates', 'Шар: сечение на широте 30°', 'coordinate', 'Радиус сечения по широте'],
       ]) {
         await openTask(page, title, profile.touch);
         // A task answered by body formulas alone has no choice to open; every other one has the line.
@@ -181,14 +176,21 @@ for (const profile of [
           .locator('.step')
           .filter({ has: page.locator('.step__title', { hasText: checkpoint }) })
           .first();
-        await press(chosen, profile.touch);
+        await expect(chosen).toBeVisible();
+        await press(chosen.locator('.step__number'), profile.touch);
         if (id === 'trace-definition') {
-          // The trace that defines the second direction stands before the side whose vertices it produces.
+          // The line through M parallel to KE fixes the direction before its two intersections.
+          await expect(page.locator('.walkthrough__lines')).toContainText('D_{1}M\\parallel KE');
           const headings = await page.locator('.step__title').allTextContents();
           expect(headings.findIndex((text) => text.includes(checkpoint))).toBeGreaterThanOrEqual(0);
-          expect(headings.findIndex((text) => text.includes(checkpoint))).toBeLessThan(
-            headings.findIndex((text) => text.includes('След на грани BB₁C₁C')),
-          );
+          const intersections = headings.findIndex((text) => text.includes('Пересечения следа с двумя рёбрами'));
+          expect(headings.findIndex((text) => text.includes(checkpoint))).toBeLessThan(intersections);
+          await press(page.locator('.steps button.step .step__number').nth(intersections), profile.touch);
+          const relation = page.locator('.walkthrough__lines .formula').first();
+          await expect(relation.locator('annotation')).toContainText('P_{1}P_{2}\\parallel D_{1}P_{3}');
+          const names = await relation.locator('[data-solution-ref]').allTextContents();
+          expect(names.map((name) => name.replace(/\u200b/g, ''))).toEqual(expect.arrayContaining(['P1P2', 'D1P3']));
+          await press(chosen.locator('.step__number'), profile.touch);
         }
         if (id === 'section-side-pairs') await expect(page.locator('.walkthrough__lines .formula--block')).toHaveCount(4);
         await nextFrames(page);
@@ -204,8 +206,9 @@ for (const profile of [
       await press(
         page
           .locator('.step')
-          .filter({ has: page.locator('.step__title', { hasText: 'Радиус сечения по теореме Пифагора' }) })
-          .first(),
+          .filter({ has: page.locator('.step__title', { hasText: 'Радиус сечения по широте' }) })
+          .first()
+          .locator('.step__number'),
         profile.touch,
       );
       await expect(page.getByTestId('walkthrough')).toBeVisible();

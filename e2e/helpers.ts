@@ -253,6 +253,18 @@ export async function pointLabelAnchors(page: Page): Promise<{ id: string; x: nu
   );
 }
 
+/** A redraw can carry the last fraction of a pixel from a damped camera turn. */
+export function expectSameAnchors(actual: { id: string; x: number; y: number }[], expected: typeof actual, message: string): void {
+  expect(
+    actual.map((point) => point.id),
+    message,
+  ).toEqual(expected.map((point) => point.id));
+  actual.forEach((point, index) => {
+    expect(Math.abs(point.x - expected[index].x), `${message}: ${point.id}.x`).toBeLessThan(0.1);
+    expect(Math.abs(point.y - expected[index].y), `${message}: ${point.id}.y`).toBeLessThan(0.1);
+  });
+}
+
 /** The canvas size — fractions are turned into screen points by it. */
 async function canvasBox(page: Page): Promise<{ x: number; y: number; width: number; height: number }> {
   const box = await canvas(page).boundingBox();
@@ -1432,13 +1444,13 @@ export async function showAnswer(page: Page): Promise<void> {
  * Puts the nth revealed step (from 1) in focus: its row is pressed and its formulas, note and
  * views are written out under it. The steps before and after stay compact rows.
  */
-export async function focusStep(page: Page, number: number): Promise<Locator> {
+export async function focusStep(page: Page, number: number, options: { tap?: boolean } = {}): Promise<Locator> {
   const rows = walkthroughCard(page).locator('.steps > li');
-  await rows
-    .nth(number - 1)
-    .locator('button.step')
-    .click();
   const row = rows.nth(number - 1);
+  // The middle of a title can be an object reference that pins a highlight.
+  const target = row.locator('button.step .step__number');
+  if (options.tap) await target.tap();
+  else await target.click();
   await expect(row.locator('button.step')).toHaveAttribute('aria-current', 'step');
   return row;
 }

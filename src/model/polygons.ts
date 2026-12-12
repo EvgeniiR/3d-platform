@@ -77,7 +77,10 @@ export type ResolvedPolygon = ScenePolygon & PolygonBoundary;
 const invalid = (error: PolygonError): PolygonBoundary => ({ positions: null, plane: null, error });
 
 /** Resolve the proposed traversal exactly, without changing its vertices or order. */
-export function resolvePolygonBoundary(resolved: ResolvedScene, refs: readonly string[]): PolygonBoundary {
+export function resolvePolygonBoundary(
+  resolved: { byId: ReadonlyMap<string, { position: V3 | null }> },
+  refs: readonly string[],
+): PolygonBoundary {
   if (refs.length < 3 || refs.length > MAX_POLYGON_VERTICES) return invalid('vertex-count');
   if (new Set(refs).size !== refs.length) return invalid('duplicate');
   const positions: V3[] = [];

@@ -19,6 +19,7 @@ import { tr } from '../i18n/messages';
 
 import { classifyPolyhedron } from '../geometry/polyhedronKind';
 import { footOnPlane, polygonAreaVector } from '../geometry/section';
+import { boundarySymbol } from './templates/symbolFigures';
 import { measuresOfPolyhedron, polyhedronSurfaceTerms } from '../model/polyhedronMeasures';
 import { figureFollowsTemplate } from '../model/sceneTemplate';
 import { faceRefsForDisplay } from '../model/sceneNames';
@@ -749,8 +750,10 @@ export function solvePolyhedronMeasure(
     const total = 2 * area.approx + lateralArea.approx;
     if (lateral ? lateralArea.tex !== measuredArea.tex : Math.abs(total - measures.surface.approx) > 1e-9 * (1 + Math.abs(total)))
       return null;
+    const perimeterFigure = boundarySymbol('P', [cycle], false);
     const lateralStep: SolutionStep = {
       id: 'polyhedron-lateral-surface',
+      symbolFigures: [perimeterFigure],
       title: tr('Площадь боковой поверхности'),
       lines: [
         ...sideLines,
@@ -773,6 +776,7 @@ export function solvePolyhedronMeasure(
     };
     const totalStep: SolutionStep = {
       id: 'polyhedron-surface',
+      symbolFigures: [perimeterFigure],
       title: tr('Площадь полной поверхности'),
       lines: [`S=2S_{${baseName}}+P\\cdot H`, ...sumOfPieces('S', [area, area, lateralArea], measures.surface.tex)],
       note: tr('Площадь полной поверхности призмы равна удвоенной площади основания плюс площадь боковой поверхности.'),

@@ -54,6 +54,13 @@ async function render(state: AppState, solverAvailable = false, ready = false): 
         methodOptions={[]}
         ready={ready}
         faces={model.geometry.faces}
+        referenceScene={{
+          scene: state.scene,
+          ...model.geometry,
+          hidden: model.hidden,
+          sections: model.sections,
+          polyhedra: model.polyhedra,
+        }}
         sceneHoverPointId={null}
         changes={null}
         fullscreen={{ available: false, active: false, toggle: () => undefined }}
@@ -95,6 +102,38 @@ describe('the card over the teacher solution', () => {
     const { host } = await render(stateOf({ open: 1 }));
     expect(host.querySelector('[data-testid="walkthrough-answer"]')).toBeNull();
     expect(host.textContent).not.toContain('Показать ответ');
+  });
+
+  it('links a teacher’s title, mixed prose and formula without changing the lesson', async () => {
+    const state = stateOf({ lines: ['Диагональ AC=4\\sqrt{2}'], answer: 'BD', open: 1 });
+    const original = structuredClone(state.scene.teacherSolution);
+    const { host, dispatched } = await render(state);
+    const title = host.querySelector<HTMLElement>('.step__title [data-solution-ref]')!;
+    const formula = host.querySelector<HTMLElement>('.walkthrough__lines [data-solution-ref]')!;
+    expect(title.textContent).toBe('AC');
+    expect(formula.dataset.solutionRef).toBe(title.dataset.solutionRef);
+    expect(host.querySelector('.answer__value [data-solution-ref]')).toBeNull();
+    await act(async () => formula.click());
+    expect(title.hasAttribute('data-highlighted')).toBe(true);
+    await act(async () => host.querySelector<HTMLButtonElement>('.walkthrough__clear')!.click());
+    expect(title.hasAttribute('data-highlighted')).toBe(false);
+    expect(dispatched).toEqual([]);
+    expect(state.scene.teacherSolution).toEqual(original);
+  });
+
+  it('starts a preview on mouse movement, even if the step first opened under a stationary pointer', async () => {
+    const { host } = await render(stateOf({ lines: ['AC'], open: 1 }));
+    const formula = host.querySelector<HTMLElement>('.walkthrough__lines [data-solution-ref]')!;
+    const pointer = (name: string) =>
+      act(() => {
+        formula.dispatchEvent(new PointerEvent(name, { bubbles: true, pointerType: 'mouse' }));
+      });
+    await pointer('pointerover');
+    expect(formula.hasAttribute('data-highlighted')).toBe(false);
+    await pointer('pointermove');
+    expect(formula.hasAttribute('data-highlighted')).toBe(true);
+    await pointer('pointerout');
+    expect(formula.hasAttribute('data-highlighted')).toBe(false);
   });
 
   it('reveals step by step through the ordinary actions', async () => {

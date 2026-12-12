@@ -1,4 +1,5 @@
 /** Coordinate measurement of two pyramids on a common polygonal section. */
+import { heightSymbols, pyramidSymbol } from './templates/symbolFigures';
 import { polygonAreaVector } from '../geometry/section';
 import { squarePolarFrame } from '../geometry/squareBipyramid';
 import { tr } from '../i18n/messages';
@@ -88,6 +89,7 @@ export function coordinateBoxFaceCentreVolume(
     },
     {
       id: 'polyhedron-volume',
+      symbolFigures: heightSymbols(frame.centre, poles),
       title: tr('Объём'),
       lines: [
         `${diagonal(equator[0], equator[2])}=${radToTex(a)},\\quad ${diagonal(equator[1], equator[3])}=${radToTex(b)},\\quad h_1+h_2=${axis}=${radToTex(height)}`,
@@ -359,6 +361,13 @@ export function coordinatePolygonBipyramidVolume(
             'Вектор W имеет длину вдвое больше площади основания. Его скалярное произведение с вектором от основания к вершине по модулю равно этой длине, умноженной на высоту. Делим на шесть и складываем.',
           ),
           cues: [baseCue, mark(a, 'a'), mark(s, 'a'), mark(t, 'b'), segment(a, s, 'a'), segment(a, t, 'b')],
+          symbolFigures: [s, t].map((pole, i) =>
+            pyramidSymbol(
+              i + 1,
+              cycle.map((p) => p.position),
+              pole.position,
+            ),
+          ),
         },
       ];
       if (size !== 4) return steps;
@@ -456,6 +465,7 @@ function squareBipyramidVolume(
       ],
       note: tr('Площадь квадрата равна квадрату стороны. У двух пирамид общее основание. Складываем их объёмы, используя длины высот.'),
       cues: [base, mark(k), mark(s), mark(t), side(b, 'u', 'a'), height(s, 'a'), height(t, 'b')],
+      symbolFigures: heightSymbols(k.position, [s, t]),
     },
   ];
 }

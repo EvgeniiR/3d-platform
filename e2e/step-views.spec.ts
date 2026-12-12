@@ -3,6 +3,7 @@ import { expect, test } from './fixtures';
 import {
   chooseMethod,
   dragScene,
+  expectSameAnchors,
   nextFrames,
   openTaskbookTask,
   openObjectCatalog,
@@ -186,23 +187,6 @@ test('on the card both presses stand under the revealed step in focus and do the
   await expect.poll(() => chosenBase(page)).toMatch(STEP_PLANE);
   expect(await entryFits(page), 'the chosen entry fits the list beside the card').toBe(true);
 });
-
-/**
- * The anchors of two readings agree to a tenth of a pixel. The frame loop skips a draw while the
- * orbit's damping moves the camera less than the controls' own epsilon, so the first draw after a
- * hand turn still folds in a remnant of up to about a hundredth of a pixel; a reframing by a step
- * moves the labels by many pixels.
- */
-function expectSameAnchors(actual: { id: string; x: number; y: number }[], expected: typeof actual, message: string): void {
-  expect(
-    actual.map((point) => point.id),
-    message,
-  ).toEqual(expected.map((point) => point.id));
-  actual.forEach((point, index) => {
-    expect(Math.abs(point.x - expected[index].x), `${message}: ${point.id}.x`).toBeLessThan(0.1);
-    expect(Math.abs(point.y - expected[index].y), `${message}: ${point.id}.y`).toBeLessThan(0.1);
-  });
-}
 
 for (const parallel of [false, true]) {
   test(`coordinate normal arrows stay readable and step changes respect a hand-turned camera — ${parallel ? 'parallel' : 'perspective'}`, async ({

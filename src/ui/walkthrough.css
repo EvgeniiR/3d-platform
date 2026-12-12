@@ -82,6 +82,29 @@
   gap: 6px;
 }
 
+.walkthrough .walkthrough__clear {
+  margin-left: auto;
+}
+
+.walkthrough [data-solution-ref] {
+  cursor: pointer;
+  border-radius: 3px;
+  border-bottom: 1px dotted color-mix(in srgb, var(--cue-focus) 60%, transparent);
+}
+
+/* KaTeX can place an empty sizing row over the denominator of a fraction. */
+.walkthrough .katex [data-solution-ref] {
+  position: relative;
+  z-index: 1;
+}
+
+.walkthrough [data-solution-ref][data-highlighted],
+.walkthrough .walkthrough__clear {
+  border-color: var(--cue-focus);
+  background-color: color-mix(in srgb, var(--cue-focus) 15%, transparent);
+  box-shadow: 0 0 0 1px var(--cue-focus);
+}
+
 /* A step too long for the card scrolls here, inside it; the controls under it stay. */
 .walkthrough__scroll {
   flex: 1;

@@ -20,7 +20,7 @@ const cases: [string, SolutionMethod, string | RegExp, string[], ('ru' | 'en')?]
   ...(['ru', 'en'] as const).map((locale): [string, SolutionMethod, string, string[], 'ru' | 'en'] => [
     'supplement1-cube-hexagon',
     'traces',
-    'traces-close',
+    'section-area-root',
     ['P₁', 'K', 'L', 'P₂', 'M', 'P₃'],
     locale,
   ]),
@@ -59,8 +59,10 @@ const cases: [string, SolutionMethod, string | RegExp, string[], ('ru' | 'en')?]
   ['school-cone-half-height-section', 'coordinate', 'body-section-circle', ['r', 'R', 'O', 'S']],
   ['school-prism6-triangle-altitude', 'synthetic', /^AC\\cdot AF_\{1\}=CF_\{1\}\\cdot AH$/, ['AC', 'AF₁', 'CF₁', 'AH', 'H']],
   ['cube-distance-skew', 'coordinate', 'common-perpendicular', ['AB₁', 'BC₁', 'n']],
-  ['school-prism3-skew-diagonals-angle', 'coordinate', 'coordinate-base', ['B', 'C', 't'], 'ru'],
-  ['school-pyramid3-skew-opposite-edges', 'coordinate', 'coordinate-base', ['A', 'B', 'C', 't'], 'en'],
+  ['school-prism3-diagonal-base-edge', 'coordinate', 'coordinate-base', ['A', 'B', 'C', 't'], 'ru'],
+  ['school-pyramid3-vertex-face-distance', 'coordinate', 'coordinate-base', ['A', 'B', 'C', 't', 'O'], 'en'],
+  ['school-prism3-skew-diagonals-angle', 'coordinate', 'cos-angle', ['AB₁', 'BC₁', 'φ'], 'ru'],
+  ['school-pyramid3-skew-opposite-edges', 'coordinate', 'skew-median-plane-foot', ['AB', 'CS', 'OS', 'M', 'O', 'H', 'MH'], 'en'],
   ['cube-distance-skew', 'volume', /^S_\{AB_\{1\}D_\{1\}\}=.*=8\\sqrt\{3\}$/, ['A', 'B₁', 'D₁'], 'ru'],
   ['cube-distance-skew', 'volume', /^V_\{D_\{1\}BAB_\{1\}\}=.*=\\dfrac\{32\}\{3\}$/, ['B', 'A', 'B₁', 'D₁', 'A₁', 'A₁D₁'], 'en'],
   ['supplement1-cube-kind-parallel-d1cek', 'traces', /^EM=\\tfrac12AA_\{1\}$/, ['M', 'EM', '(?:BA₁|A₁B)', '(?:D₁C|CD₁)'], 'ru'],
@@ -99,6 +101,7 @@ for (const [id, method, selector, labels, locale = 'ru'] of cases) {
         if (!cue || cue.kind !== 'point' || !cue.label) throw Error('A focused area needs every contour vertex');
         return cue.label;
       });
+      if (labels.length) expect([...focusedLabels].sort()).toEqual([...labels].sort());
     }
     expect(index).toBeGreaterThanOrEqual(0);
     await page.goto(`/?lang=${locale}`);
@@ -134,15 +137,9 @@ for (const [id, method, selector, labels, locale = 'ru'] of cases) {
         else await showAll.click();
       }
       for (const step of [index + 1, 1, index + 1]) {
-        if (board) {
-          const button = walkthroughCard(page)
-            .locator('.steps > li')
-            .nth(step - 1)
-            .locator('button.step');
-          await button.tap();
-          await expect(button).toHaveAttribute('aria-current', 'step');
-        } else await focusStep(page, step);
+        await focusStep(page, step, { tap: board });
         await nextFrames(page);
+        await expect(card.locator('[data-highlighted]')).toHaveCount(0);
         if (step !== index + 1) continue;
         for (const label of focusedLabels) {
           // A segment the step measures is lettered once, with its length.

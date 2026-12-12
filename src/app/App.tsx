@@ -871,6 +871,12 @@ function ScopedApp({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedArgument, solverRequest?.key]);
   const cues = solutionCues;
+  const solutionVisible = panelOpen && panelTab === 'solution';
+  const solutionScene = useMemo(
+    () => ({ scene: drawnScene, points: geometry.points, faces: geometry.faces, polyhedra, sections, hidden }),
+    [drawnScene, geometry, polyhedra, sections, hidden],
+  );
+  const [highlight, setHighlight] = useState<readonly Cue[] | null>(null);
   const framingCues = solutionFramingCues;
   const revealedCues = solutionRevealedCues;
   const framingSteps = solutionFramingSteps;
@@ -930,7 +936,8 @@ function ScopedApp({
     figure,
     projection,
     drawingBase,
-    stepCues: cues,
+    // Inspecting a name changes only the overlay. Keep the step's view and framing fixed.
+    stepCues: solutionVisible && state.walkthrough && highlight ? highlight : cues,
     focusCues,
     projectionFigure,
     trueShape,
@@ -1060,7 +1067,6 @@ function ScopedApp({
   const taskPanelHint = (action: string): string => (rightOpen ? `${action} ${tr('в панели «Задача»')}` : tr('«Задача» → {{0}}', [action]));
   // The card and the step remote read only the exact current explanation.
   const cardShown = state.walkthrough !== null;
-  const solutionVisible = panelOpen && panelTab === 'solution';
   const stepRemoteShown = state.walkthrough !== null && !solutionVisible;
   const explanationStep = readSolution
     ? stepProgress(
@@ -1834,6 +1840,8 @@ function ScopedApp({
             {cardShown ? (
               <WalkthroughCard
                 visible={solutionVisible}
+                referenceScene={solutionScene}
+                onReferenceFocus={setHighlight}
                 prioritizeAnswer={Boolean(practice) && lessonStep === PRACTICE_FIRST_STEP_REVEALED}
                 state={state}
                 outcome={outcome}

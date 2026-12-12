@@ -1,4 +1,5 @@
 /** Explicit, finite geometric witnesses supplied by a checked theorem or teaching motif. */
+import { pyramidFaces } from '../../geometry/pyramidFaces';
 import { squareBipyramidFaces } from '../../geometry/squareBipyramid';
 import { crossLines } from '../../geometry/cross';
 import { footOnPlane } from '../../geometry/section';
@@ -253,6 +254,11 @@ export function completeTeachingWitnesses(applications: readonly Application[], 
     contour(base, color);
     base.forEach((point) => segment([apex, point], color));
   };
+  // The same volume can be read from two different bases. Show the entire solid
+  // each time, keeping the chosen base distinct without labelling all six edges.
+  const tetrahedron = (base: Cycle, apex: string, baseColor: CueColor = 'a') => {
+    pyramidFaces(base, apex).forEach((cycle, i) => polygons.push({ cycle, color: i === 0 ? baseColor : 'b', filled: true }));
+  };
   for (const app of applications) {
     const b = app.binding;
     switch (b.kind) {
@@ -500,9 +506,16 @@ export function completeTeachingWitnesses(applications: readonly Application[], 
         // The three mutually perpendicular edges are the factors of the volume; the opposite face closes the tetrahedron.
         b.ends.forEach((end) => segment([b.vertex, end]));
         contour(b.ends, 'b');
+        tetrahedron(b.ends, b.vertex, 'b');
+        break;
+      case 'volume.base-height':
+        tetrahedron(b.base, b.apex);
+        segment([b.apex, b.foot], 'result');
+        break;
+      case 'distance.from-volume':
+        tetrahedron(b.base, b.point);
         break;
       case 'solid.pyramid-volume':
-      case 'volume.base-height':
         pyramid(b.base, b.apex);
         segment([b.apex, b.foot], 'result');
         break;
@@ -613,6 +626,8 @@ export function checkedTeachingApplications(
       'distance.central-symmetry',
       'distance.lines-common-perpendicular',
       'distance.lines-plane',
+      'distance.from-volume',
+      'volume.base-height',
       'volume.trirectangular',
       'classification.cube-equator',
       'classification.cube-poles',
