@@ -34,7 +34,12 @@ export function pyramidMedianSection(proof: ReplayedProof) {
   const isosceles = parent(criterion.app, 'metric.isosceles-altitude', 'orthogonal-directions');
   const equilateral = parent(criterion.app, 'regular.side-altitude', 'orthogonal-directions');
   const median = isosceles
-    ? { app: isosceles.app, vertex: isosceles.binding.vertex, foot: isosceles.binding.midpoint, side: [isosceles.binding.a, isosceles.binding.b] as LineRef }
+    ? {
+        app: isosceles.app,
+        vertex: isosceles.binding.vertex,
+        foot: isosceles.binding.midpoint,
+        side: [isosceles.binding.a, isosceles.binding.b] as LineRef,
+      }
     : equilateral && equilateral.binding.cycle.length === 3
       ? { app: equilateral.app, vertex: equilateral.binding.vertex, foot: equilateral.binding.foot, side: equilateral.binding.side }
       : undefined;
@@ -145,15 +150,23 @@ export function pyramidCentreSection(proof: ReplayedProof) {
   const side = criterion?.binding.line;
   if (!criterion || !side) return;
   const radius = parent(criterion.app, 'regular.radius', 'orthogonal-directions');
-  if (radius?.binding.cycle.length !== 3 || radius.binding.centre !== point || radius.binding.sideMidpoint !== midpoint || !radius.binding.cycle.includes(vertex)) return;
+  if (
+    radius?.binding.cycle.length !== 3 ||
+    radius.binding.centre !== point ||
+    radius.binding.sideMidpoint !== midpoint ||
+    !radius.binding.cycle.includes(vertex)
+  )
+    return;
   const centre = parent(radius.app, 'regular.centre', 'polygon-centre');
   if (!centre || centre.binding.medianMidpoint !== midpoint) return;
   const across = parent(criterion.app, 'perpendicular.plane-direction', 'orthogonal-directions');
   const corner = parent(measure.app, 'perpendicular.plane-direction', 'orthogonal-directions');
   const height = across && parent(across.app, 'pyramid.height-direction', 'line-perp-plane');
   const stated = parent(measure.app, 'pyramid.stated-height', 'length-sq');
-  if (!across || !corner || !height || !stated || !sameLine(across.binding.line, side) || !sameLine(corner.binding.line, [point, midpoint])) return;
-  if (height.binding.apex !== apex || height.binding.centre !== point || stated.binding.apex !== apex || stated.binding.centre !== point) return;
+  if (!across || !corner || !height || !stated || !sameLine(across.binding.line, side) || !sameLine(corner.binding.line, [point, midpoint]))
+    return;
+  if (height.binding.apex !== apex || height.binding.centre !== point || stated.binding.apex !== apex || stated.binding.centre !== point)
+    return;
   const stages = view.stages([centre.app, height.app, stated.app, radius.app], [across.app, corner.app], [normal.app], [root]);
   if (stages.length !== 4) return;
   return {

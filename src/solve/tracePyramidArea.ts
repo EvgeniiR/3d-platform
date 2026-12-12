@@ -2,20 +2,7 @@
 import { polygonArea } from '../geometry/section';
 import { tr } from '../i18n/messages';
 import { displayName, escapeName, radToTex, rootValue, valueInContextTex, vecToTex } from '../math/format';
-import {
-  RAD_ONE,
-  RAD_ZERO,
-  radAdd,
-  radCmp,
-  radDiv,
-  radEq,
-  radFromInt,
-  radMul,
-  radSign,
-  radSquare,
-  radSub,
-  type Rad,
-} from '../math/rad';
+import { RAD_ONE, RAD_ZERO, radAdd, radCmp, radDiv, radEq, radFromInt, radMul, radSign, radSquare, radSub, type Rad } from '../math/rad';
 import { beyondEdge, vAdd, vEq, vLen, vLenSq, vMid, vScale, vSub, type V3 } from '../math/vec3';
 import { sinDeg } from '../math/parse';
 import { rat } from '../math/rational';

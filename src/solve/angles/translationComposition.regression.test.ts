@@ -67,7 +67,12 @@ it('establishes the same transport as a standalone parallel-lines proof', () => 
   expect(auditPublishedSolution(result.solution, diagnostics).gaps).toEqual([]);
   const retained = captureArgument(kind, input, result, createArgumentOperation());
   if (retained.status !== 'ready') throw Error(retained.reason);
-  const reopened = reconstructArgument(kind, structuredClone(input), JSON.parse(JSON.stringify(retained.intent)), createArgumentOperation());
+  const reopened = reconstructArgument(
+    kind,
+    structuredClone(input),
+    JSON.parse(JSON.stringify(retained.intent)),
+    createArgumentOperation(),
+  );
   if (reopened.status !== 'published') throw Error(reopened.reason);
   expect(proofSemanticSignature(reopened.diagnostics.proof)).toBe(proofSemanticSignature(diagnostics.proof));
 });

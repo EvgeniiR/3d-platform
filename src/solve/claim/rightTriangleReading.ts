@@ -90,7 +90,9 @@ export function oppositeEquilateralEdgeAngle(
   const angleId = root.premises.find(({ claim }) => claim.kind === 'angle')?.evidence.app;
   const angle = angleId && inference(angleId);
   if (!angleId || !angle || angle.binding.kind !== 'angle.lines-directions') return;
-  const transfer = angle.premises.map(({ evidence }) => inference(evidence.app)).find((app) => app?.binding.kind === 'perpendicular.plane-direction');
+  const transfer = angle.premises
+    .map(({ evidence }) => inference(evidence.app))
+    .find((app) => app?.binding.kind === 'perpendicular.plane-direction');
   if (transfer?.binding.kind !== 'perpendicular.plane-direction') return;
   const { normal, line, plane } = transfer.binding;
   if (
@@ -98,8 +100,14 @@ export function oppositeEquilateralEdgeAngle(
     !(sameLine(normal, root.binding.second) && sameLine(line, root.binding.first))
   )
     return;
-  const criterion = transfer.premises.map(({ evidence }) => inference(evidence.app)).find((app) => app?.binding.kind === 'perpendicular.two-directions');
-  if (criterion?.binding.kind !== 'perpendicular.two-directions' || criterion.binding.plane !== plane || !sameLine(criterion.binding.line, normal))
+  const criterion = transfer.premises
+    .map(({ evidence }) => inference(evidence.app))
+    .find((app) => app?.binding.kind === 'perpendicular.two-directions');
+  if (
+    criterion?.binding.kind !== 'perpendicular.two-directions' ||
+    criterion.binding.plane !== plane ||
+    !sameLine(criterion.binding.line, normal)
+  )
     return;
   const { intersection, first, second } = criterion.binding;
   const faces = [first, second].map((altitude) =>
@@ -117,7 +125,12 @@ export function oppositeEquilateralEdgeAngle(
       ),
   );
   const [left, right] = faces;
-  if (left?.binding?.kind !== 'regular.side-altitude' || right?.binding?.kind !== 'regular.side-altitude' || left.binding.vertex === right.binding.vertex) return;
+  if (
+    left?.binding?.kind !== 'regular.side-altitude' ||
+    right?.binding?.kind !== 'regular.side-altitude' ||
+    left.binding.vertex === right.binding.vertex
+  )
+    return;
   return { angleId, normal, line, plane, first, second, cycles: [left.binding.cycle, right.binding.cycle], altitudes: [left.id, right.id] };
 }
 
@@ -133,7 +146,12 @@ export function oppositeEquilateralEdgeHeight(
   const { apex, foot, base } = volume.binding;
   const height = volume.premises.find(({ claim }) => claim.kind === 'length-sq' && sameLine(claim.segment, [apex, foot]));
   const heightOwner = height && inference(height.evidence.app);
-  if (!height || heightOwner?.binding.kind !== 'metric.affine-length' || heightOwner.binding.point !== foot || heightOwner.binding.vertex !== apex)
+  if (
+    !height ||
+    heightOwner?.binding.kind !== 'metric.affine-length' ||
+    heightOwner.binding.point !== foot ||
+    heightOwner.binding.vertex !== apex
+  )
     return;
   const direction = volume.premises.find(({ claim }) => claim.kind === 'line-perp-plane')?.evidence;
   const normal = direction && inference(direction.app);
@@ -145,11 +163,22 @@ export function oppositeEquilateralEdgeHeight(
   if (!base.includes(medianVertex) || ![heightOwner.binding.a, heightOwner.binding.b].includes(centre.binding.medianMidpoint)) return;
   const areaId = volume.premises.find(({ claim }) => claim.kind === 'triangle-area-sq')?.evidence.app;
   if (!areaId || inference(areaId)?.binding.kind !== 'area.equilateral') return;
-  return { apex, foot, base, median: [medianVertex, centre.binding.medianMidpoint] as LineRef, areaId, heightId: height.evidence.app, centreId: centreRef.app };
+  return {
+    apex,
+    foot,
+    base,
+    median: [medianVertex, centre.binding.medianMidpoint] as LineRef,
+    areaId,
+    heightId: height.evidence.app,
+    centreId: centreRef.app,
+  };
 }
 
 /** The equilateral base altitude is measured and used as the perpendicular to a lateral face. */
-export function equilateralPrismFaceDistance(root: TriangleInference | undefined, inference: (id: string) => TriangleInference | undefined) {
+export function equilateralPrismFaceDistance(
+  root: TriangleInference | undefined,
+  inference: (id: string) => TriangleInference | undefined,
+) {
   if (root?.binding.kind !== 'distance.perpendicular') return;
   const { point, foot, plane } = root.binding;
   const distance: LineRef = [point, foot];
@@ -173,7 +202,11 @@ export function equilateralPrismFaceDistance(root: TriangleInference | undefined
         sameLine(candidate.binding.normal, lateral) &&
         sameLine(candidate.binding.line, distance),
     );
-  if (!transfer?.premises.some(({ claim, evidence }) => claim.kind === 'line-perp-plane' && inference(evidence.app)?.binding.kind === 'definition.prism'))
+  if (
+    !transfer?.premises.some(
+      ({ claim, evidence }) => claim.kind === 'line-perp-plane' && inference(evidence.app)?.binding.kind === 'definition.prism',
+    )
+  )
     return;
   return { point, foot, plane, cycle: altitude.cycle, distance, side: altitude.side, lateral, altitudeOwner: length.evidence.app };
 }
@@ -186,9 +219,7 @@ const orthogonal = (claim: Claim, first: LineRef, second: LineRef) =>
 export function pointLineRightTriangle(root: TriangleInference | undefined, inference: (id: string) => TriangleInference | undefined) {
   if (!root || root.binding.kind !== 'distance.to-line') return;
   const goal = root.binding;
-  const length = root.premises.find(
-    ({ claim }) => claim.kind === 'length-sq' && sameLine(claim.segment, [goal.point, goal.foot]),
-  );
+  const length = root.premises.find(({ claim }) => claim.kind === 'length-sq' && sameLine(claim.segment, [goal.point, goal.foot]));
   const measurement = length && inference(length.evidence.app);
   if (!length || !measurement || measurement.binding.kind !== 'metric.right-triangle-altitude') return;
   const { at, a, b, foot } = measurement.binding;

@@ -79,7 +79,10 @@ it('opens an isosceles prism cut with its trace and writes the altitude with the
   expect(height?.lines.some((row) => /[abc]=/.test(row))).toBe(false);
   expect(height?.lines.some((row) => row.endsWith('=2\\sqrt{7}'))).toBe(true);
   expect(steps.find(({ defines, definedPoints }) => defines === 'H' || definedPoints?.includes('H'))).toBe(height);
-  const contour = steps[contourAt].lines.find((row) => row.includes('\\cap') && row.includes('многогранник'))!.split('=').at(-1)!;
+  const contour = steps[contourAt].lines
+    .find((row) => row.includes('\\cap') && row.includes('многогранник'))!
+    .split('=')
+    .at(-1)!;
   const area = steps.at(-1)!;
   const areaRows = area.lines.filter((row) => row.startsWith('S_'));
   expect(areaRows.length).toBeGreaterThan(0);

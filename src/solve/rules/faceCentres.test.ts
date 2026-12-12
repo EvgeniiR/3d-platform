@@ -4,7 +4,13 @@ import { v3int, vAdd, vScale, vSub } from '../../math/vec3';
 import { factKey, freezeSnapshot } from '../claim/identity';
 import { holds, resolvePoint } from '../claim/truth';
 import type { Claim, PointRecord, Square, Triple } from '../claim/types';
-import { centreMediansCross, centreMediansNonparallel, faceCentreRules, parallelogramCentreDiagonals, triangleCentroidMedian } from './faceCentres';
+import {
+  centreMediansCross,
+  centreMediansNonparallel,
+  faceCentreRules,
+  parallelogramCentreDiagonals,
+  triangleCentroidMedian,
+} from './faceCentres';
 
 /** General tilted affine figures test the theorem, without claiming public native source authority. */
 function fixture(scale = '1') {

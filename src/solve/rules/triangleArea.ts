@@ -363,9 +363,12 @@ export const areaIsosceles = makeRule({
     const triangle = view.goal.triangle;
     const sharedChords = alternatePrismTriangle(view.snapshot.figure, triangle);
     const index = structuralIndex(view.snapshot);
-    const distance = view.requestedGoals?.().find(
-      (root) => root.kind === 'distance-to-line-sq' && triangle.includes(root.point) && root.line.every((point) => triangle.includes(point)),
-    );
+    const distance = view
+      .requestedGoals?.()
+      .find(
+        (root) =>
+          root.kind === 'distance-to-line-sq' && triangle.includes(root.point) && root.line.every((point) => triangle.includes(point)),
+      );
     for (const vertex of triangle) {
       if (!view.spend()) return;
       const [a, b] = triangle.filter((point) => point !== vertex);

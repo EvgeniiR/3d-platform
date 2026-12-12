@@ -386,7 +386,10 @@ function* rightAltitudeSection(view: IncrementalGeometryView, point: string, foo
       const edge = canonicalLine(definition.line),
         altitude = canonicalLine([point, foot]);
       const inPlane = (line: LineRef, plane: string): ClaimPattern => ({ kind: 'line-in-plane', line, plane });
-      for (const [apex, midpoint] of [[a, b], [b, a]] as const) {
+      for (const [apex, midpoint] of [
+        [a, b],
+        [b, a],
+      ] as const) {
         const baseSide = squarePyramidBaseSide(snapshot.figure, apex, view.snapshot().points[midpoint]?.definition);
         if (!baseSide) continue;
         const { cycle, side } = baseSide;
@@ -1025,7 +1028,11 @@ function* nativeVolumeShare(view: IncrementalGeometryView, goal: PlaneDistanceGo
 function* triangularPyramidCentre(
   vertex: string,
   side: LineRef,
-): Generator<IncrementalGeometryEvent, { readonly centre: string; readonly midpoint: string; readonly share: Rad } | undefined, string | null> {
+): Generator<
+  IncrementalGeometryEvent,
+  { readonly centre: string; readonly midpoint: string; readonly share: Rad } | undefined,
+  string | null
+> {
   const midpoint = yield {
     kind: 'acquire',
     request: { kind: 'midpoint', a: side[0], b: side[1], preferredName: 'M', structural: true },
@@ -1034,7 +1041,13 @@ function* triangularPyramidCentre(
   const share = parseExact('2/3')!;
   const centre = yield {
     kind: 'acquire',
-    request: { kind: 'definition', definition: { kind: 'division', a: vertex, b: midpoint, t: share }, preferredName: 'O', structural: true, continuation: true },
+    request: {
+      kind: 'definition',
+      definition: { kind: 'division', a: vertex, b: midpoint, t: share },
+      preferredName: 'O',
+      structural: true,
+      continuation: true,
+    },
   };
   if (!centre) return;
   return { centre, midpoint, share };
@@ -1053,11 +1066,11 @@ function* triangularPyramidVolume(view: IncrementalGeometryView, goal: PlaneDist
   const polygon = { kind: 'regular-polygon' as const, cycle: base };
   const centreClaim = { kind: 'polygon-centre' as const, point: centre, cycle: base };
   const midpointClaim = division(midpoint, side[0], side[1], parseExact('1/2')!);
-  yield row({ kind: 'regular.centre', cycle: base, centre, medianMidpoint: midpoint }, [
-    polygon,
-    midpointClaim,
-    division(centre, goal.point, midpoint, share),
-  ], true);
+  yield row(
+    { kind: 'regular.centre', cycle: base, centre, medianMidpoint: midpoint },
+    [polygon, midpointClaim, division(centre, goal.point, midpoint, share)],
+    true,
+  );
   yield row({ kind: 'pyramid.stated-height', apex, centre, base: ground }, [centreClaim], true);
   yield row({ kind: 'pyramid.height-direction', apex, centre, base: ground }, [centreClaim], true);
   const apothem = pyramidFaceApothemObligation(view.snapshot(), apex, midpoint, side, centre);
@@ -1099,43 +1112,81 @@ function* triangularPyramidCentreDistance(view: IncrementalGeometryView, goal: P
   const centreClaim = { kind: 'polygon-centre' as const, point: centre, cycle: roles.base };
   const polygon = { kind: 'regular-polygon' as const, cycle: roles.base };
   const half = division(midpoint, side[0], side[1], parseExact('1/2')!);
-  yield row({ kind: 'regular.centre', cycle: roles.base, centre, medianMidpoint: midpoint }, [polygon, half, division(centre, goal.point, midpoint, share)], true);
+  yield row(
+    { kind: 'regular.centre', cycle: roles.base, centre, medianMidpoint: midpoint },
+    [polygon, half, division(centre, goal.point, midpoint, share)],
+    true,
+  );
   yield row({ kind: 'pyramid.height-direction', apex, centre, base: ground }, [centreClaim], true);
   yield row(
     { kind: 'regular.radius', cycle: roles.base, centre, vertex: goal.point, sideMidpoint: midpoint },
     [polygon, centreClaim, half, length(side)],
     true,
   );
-  yield row({ kind: 'perpendicular.plane-direction', normal: height, line: side, plane: ground }, [normal(height, ground), inPlane(side, ground)], true);
   yield row(
-    { kind: 'perpendicular.two-directions', line: side, first: height, second: radius, plane: sectionPlane, intersection: centre },
-    [orthogonal(side, height), orthogonal(side, radius), inPlane(height, sectionPlane), inPlane(radius, sectionPlane), on(centre, height), on(centre, radius)],
+    { kind: 'perpendicular.plane-direction', normal: height, line: side, plane: ground },
+    [normal(height, ground), inPlane(side, ground)],
     true,
   );
-  yield row({ kind: 'perpendicular.plane-direction', normal: side, line: altitude, plane: sectionPlane }, [normal(side, sectionPlane), inPlane(altitude, sectionPlane)], true);
+  yield row(
+    { kind: 'perpendicular.two-directions', line: side, first: height, second: radius, plane: sectionPlane, intersection: centre },
+    [
+      orthogonal(side, height),
+      orthogonal(side, radius),
+      inPlane(height, sectionPlane),
+      inPlane(radius, sectionPlane),
+      on(centre, height),
+      on(centre, radius),
+    ],
+    true,
+  );
+  yield row(
+    { kind: 'perpendicular.plane-direction', normal: side, line: altitude, plane: sectionPlane },
+    [normal(side, sectionPlane), inPlane(altitude, sectionPlane)],
+    true,
+  );
   yield row(
     { kind: 'perpendicular.two-directions', line: altitude, first: side, second: slant, plane: goal.plane, intersection: midpoint },
-    [orthogonal(altitude, side), orthogonal(altitude, slant), inPlane(side, goal.plane), inPlane(slant, goal.plane), on(midpoint, side), on(midpoint, slant)],
+    [
+      orthogonal(altitude, side),
+      orthogonal(altitude, slant),
+      inPlane(side, goal.plane),
+      inPlane(slant, goal.plane),
+      on(midpoint, side),
+      on(midpoint, slant),
+    ],
     true,
   );
   yield row({ kind: 'pyramid.stated-height', apex, centre, base: ground }, [centreClaim], true);
-  yield row({ kind: 'perpendicular.plane-direction', normal: height, line: radius, plane: ground }, [normal(height, ground), inPlane(radius, ground)], true);
-  yield row({ kind: 'metric.pythagoras', at: centre, a: apex, b: midpoint }, [orthogonal(height, radius), length(height), length(radius)], true);
+  yield row(
+    { kind: 'perpendicular.plane-direction', normal: height, line: radius, plane: ground },
+    [normal(height, ground), inPlane(radius, ground)],
+    true,
+  );
+  yield row(
+    { kind: 'metric.pythagoras', at: centre, a: apex, b: midpoint },
+    [orthogonal(height, radius), length(height), length(radius)],
+    true,
+  );
   yield row(
     { kind: 'metric.right-triangle-altitude', at: centre, a: apex, b: midpoint, foot },
     [orthogonal(height, radius), length(height), length(radius), length(slant), { kind: 'foot-line', point: centre, line: slant, foot }],
     true,
   );
-  yield row({ kind: 'distance.perpendicular', point: centre, foot, plane: goal.plane }, [
-    member(foot, goal.plane),
-    normal(altitude, goal.plane),
-    length(altitude),
-  ], true);
-  yield row({ kind: 'distance.affine-scale', point: centre, a: midpoint, b: goal.point, plane: goal.plane, inverse: true }, [
-    member(midpoint, goal.plane),
-    division(centre, goal.point, midpoint, share),
-    { kind: 'distance-sq', point: centre, plane: goal.plane },
-  ], true);
+  yield row(
+    { kind: 'distance.perpendicular', point: centre, foot, plane: goal.plane },
+    [member(foot, goal.plane), normal(altitude, goal.plane), length(altitude)],
+    true,
+  );
+  yield row(
+    { kind: 'distance.affine-scale', point: centre, a: midpoint, b: goal.point, plane: goal.plane, inverse: true },
+    [
+      member(midpoint, goal.plane),
+      division(centre, goal.point, midpoint, share),
+      { kind: 'distance-sq', point: centre, plane: goal.plane },
+    ],
+    true,
+  );
 }
 
 function* pointPlane(view: IncrementalGeometryView): IncrementalGeometryCursor {
@@ -1238,7 +1289,9 @@ function* equilateralEdgeDirections(
   index: ReturnType<typeof structuralIndex>,
 ): IncrementalGeometryCursor {
   const medians = first.map((vertex) =>
-    index.structure.rings.find(({ cycle, regular }) => regular && cycle.length === 3 && [vertex, ...second].every((point) => cycle.includes(point))),
+    index.structure.rings.find(
+      ({ cycle, regular }) => regular && cycle.length === 3 && [vertex, ...second].every((point) => cycle.includes(point)),
+    ),
   );
   if (!medians.every((ring) => ring) || !view.spend()) return;
   const [a, b] = second;
@@ -1282,25 +1335,31 @@ function* equilateralEdgeDirections(
   const share = parseExact('2/3')!;
   const centre = yield {
     kind: 'acquire',
-    request: { kind: 'definition', definition: { kind: 'division', a: vertex, b: midpoint, t: share }, preferredName: 'O', structural: true, continuation: true },
+    request: {
+      kind: 'definition',
+      definition: { kind: 'division', a: vertex, b: midpoint, t: share },
+      preferredName: 'O',
+      structural: true,
+      continuation: true,
+    },
   };
   if (!centre) return;
   const polygon = { kind: 'regular-polygon' as const, cycle: base },
     centreClaim = { kind: 'polygon-centre' as const, point: centre, cycle: base };
   const height = canonicalLine([apex, centre]),
     radius = canonicalLine([vertex, centre]);
-  yield row({ kind: 'regular.centre', cycle: base, centre, medianMidpoint: midpoint }, [polygon, half, division(centre, vertex, midpoint, share)]);
+  yield row({ kind: 'regular.centre', cycle: base, centre, medianMidpoint: midpoint }, [
+    polygon,
+    half,
+    division(centre, vertex, midpoint, share),
+  ]);
   yield row({ kind: 'pyramid.height-direction', apex, centre, base: basePlane }, [centreClaim, ...tetrahedronRegularityPremises(snapshot)]);
   yield row({ kind: 'regular.radius', cycle: base, centre, vertex }, [polygon, centreClaim, length([base[0], base[1]])]);
   yield row({ kind: 'perpendicular.plane-direction', normal: height, line: radius, plane: basePlane }, [
     normal(height, basePlane),
     { kind: 'line-in-plane', line: radius, plane: basePlane },
   ]);
-  yield row({ kind: 'metric.pythagoras-leg', at: centre, a: vertex, b: apex }, [
-    orthogonal(height, radius),
-    length(radius),
-    length(first),
-  ]);
+  yield row({ kind: 'metric.pythagoras-leg', at: centre, a: vertex, b: apex }, [orthogonal(height, radius), length(radius), length(first)]);
   const volume = { kind: 'volume.base-height' as const, tetra: [apex, ...base] as const, apex, base, basePlane, foot: centre };
   yield row(volume, baseHeightRoles(volume));
 }

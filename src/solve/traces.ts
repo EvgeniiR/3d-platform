@@ -525,7 +525,8 @@ export function solveSegmentPlaneByTraces(kind: 'segment-plane-ratio' | 'segment
   const requested = input.route && byRoute.get(routeKey(input.route));
   const selected = requested ?? options.reduce((best, option) => (compareSegmentPlaneRoutes(option, best) < 0 ? option : best));
   const continuation = selected.continuation;
-  const solution = options.length === 1 && !input.route ? continuation.solution : chooseRoute(options, input.route, compareSegmentPlaneRoutes);
+  const solution =
+    options.length === 1 && !input.route ? continuation.solution : chooseRoute(options, input.route, compareSegmentPlaneRoutes);
   return {
     ...continuation,
     solution,

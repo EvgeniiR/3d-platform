@@ -177,7 +177,7 @@ function* classifyLines(view: IncrementalGeometryView): IncrementalGeometryCurso
       [goal.first, goal.second],
       [goal.second, goal.first],
     ] as const) {
-      const sides = second.map((point) => snapshot.points[point]?.origin === 'given' ? division(snapshot, point) : undefined);
+      const sides = second.map((point) => (snapshot.points[point]?.origin === 'given' ? division(snapshot, point) : undefined));
       const [left, right] = sides;
       if (!left || !right || !radEq(left.t, HALF) || !radEq(right.t, HALF)) continue;
       const operands = new Set([left.a, left.b, right.a, right.b]);
@@ -187,9 +187,11 @@ function* classifyLines(view: IncrementalGeometryView): IncrementalGeometryCurso
       const point = face && first.find((point) => !face.includes(point) && faces.some((cycle) => cycle.includes(point)));
       const plane = face && planeRoles(snapshot).find((plane) => planeAnchors(snapshot, plane).every((point) => face.includes(point)));
       if (!point || !plane || !view.spend()) continue;
-      yield row({ kind: 'position.parallel-lines', first, second, witness: { kind: 'outside-plane', point, plane } }, [
-        parallel(first, second), on(point, first), contained(second, plane), outside(point, plane),
-      ], true);
+      yield row(
+        { kind: 'position.parallel-lines', first, second, witness: { kind: 'outside-plane', point, plane } },
+        [parallel(first, second), on(point, first), contained(second, plane), outside(point, plane)],
+        true,
+      );
     }
   }
   for (const [first, second] of [

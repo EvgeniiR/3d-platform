@@ -73,7 +73,14 @@ import type { Application, Claim, Cycle, LineRef, ProofSnapshot, RenderedProof, 
 import { STEP_ROW_LIMIT, physicalRows } from './stepRows';
 import { planarAreaCompatibility } from './planarAreaParagraph';
 import { commonCutIntroductions } from './commonCutIntroductions';
-import { equilateralPrismFaceDistance, oppositeEquilateralEdgeAngle, oppositeEquilateralEdgeHeight, pointLineRightTriangle, regularPyramidAltitudeReading, sharedEdgeRightDihedral } from './rightTriangleReading';
+import {
+  equilateralPrismFaceDistance,
+  oppositeEquilateralEdgeAngle,
+  oppositeEquilateralEdgeHeight,
+  pointLineRightTriangle,
+  regularPyramidAltitudeReading,
+  sharedEdgeRightDihedral,
+} from './rightTriangleReading';
 import { checkedPerpendicularCarrier } from './perpendicularCarrierReading';
 import { hexagonalPrismChordReading } from './hexagonalPrismChordReading';
 
@@ -209,12 +216,14 @@ function fixedNaming(
   if (sectionOrder) {
     const root = proof.applications.find((app) => app.id === proof.root.app);
     const claim = root?.outputs[proof.root.output];
-    const boundary = claim?.kind === 'section-boundary'
-      ? claim
-      : (claim?.kind === 'section-kind' || claim?.kind === 'section-area-sq')
-        ? root?.premises.map(({ app, output }) => proof.applications.find((candidate) => candidate.id === app)?.outputs[output])
-          .find((premise) => premise?.kind === 'section-boundary' && premise.plane === claim.plane)
-        : undefined;
+    const boundary =
+      claim?.kind === 'section-boundary'
+        ? claim
+        : claim?.kind === 'section-kind' || claim?.kind === 'section-area-sq'
+          ? root?.premises
+              .map(({ app, output }) => proof.applications.find((candidate) => candidate.id === app)?.outputs[output])
+              .find((premise) => premise?.kind === 'section-boundary' && premise.plane === claim.plane)
+          : undefined;
     if (boundary?.kind !== 'section-boundary' || factKey(boundary) !== factKey({ ...boundary, cycle: sectionOrder }))
       throw Error('Displayed section order differs from the checked boundary');
   }
@@ -377,9 +386,7 @@ export function renderSemanticProof(
   const prismTrapezoid = prismTrapezoidReading(view);
   const prismAltitude = prismTrapezoid?.altitude;
   const prismAltitudeFoot =
-    prismAltitude?.binding.kind === 'metric.isosceles-trapezoid-altitude'
-      ? graph.introductions.get(prismAltitude.binding.foot)
-      : undefined;
+    prismAltitude?.binding.kind === 'metric.isosceles-trapezoid-altitude' ? graph.introductions.get(prismAltitude.binding.foot) : undefined;
   const rootClaim = rootApp.outputs[proof.root.output];
   const triangleInference = (owner: string) => {
     const application = graph.applications.get(owner);
@@ -409,13 +416,18 @@ export function renderSemanticProof(
   const perpendicularCarrier = checkedPerpendicularCarrier(snapshot, proof);
   const prismChordComparison = hexagonalPrismChordReading(snapshot, proof);
   if (prismChordComparison) {
-    const { reference, compared, feet: [first, second] } = prismChordComparison;
+    const {
+      reference,
+      compared,
+      feet: [first, second],
+    } = prismChordComparison;
     for (const owner of compared) {
       addPresentationPrecedence(presentationParents, reference.app, owner);
       for (const { right } of [first, second]) addPresentationPrecedence(presentationParents, owner, right.app);
     }
     if (compared.length === 2) addPresentationPrecedence(presentationParents, compared[0], compared[1]);
-    if (!graph.ancestry.get(first.stage)!.has(second.right.app)) addPresentationPrecedence(presentationParents, first.stage, second.right.app);
+    if (!graph.ancestry.get(first.stage)!.has(second.right.app))
+      addPresentationPrecedence(presentationParents, first.stage, second.right.app);
   }
   if (projectedDihedral) {
     const lengths = new Set(
@@ -1179,7 +1191,13 @@ export function renderSemanticProof(
         segment([vertex, midpoint]);
         segment([cut, projection]);
         segment([cut, midpoint]);
-        cues.push({ kind: 'angle', at: point(projection).position, toward1: point(cut).position, toward2: point(midpoint).position, color: 'aux' });
+        cues.push({
+          kind: 'angle',
+          at: point(projection).position,
+          toward1: point(cut).position,
+          toward2: point(midpoint).position,
+          color: 'aux',
+        });
       }
       if (application.binding.kind === 'perpendicular.bisector-plane') {
         const { ends, midpoint, plane: carrier, witnesses } = application.binding;
@@ -1881,9 +1899,12 @@ export function renderSemanticProof(
       return;
     const { point, plane, foot } = measured.binding;
     const support = graph.ancestry.get(measured.id)!;
-    const normal = view.bound('perpendicular.plane-section').find(
-      ({ app, binding }) => support.has(app.id) && binding.second === plane && binding.line.includes(point) && binding.line.includes(foot),
-    );
+    const normal = view
+      .bound('perpendicular.plane-section')
+      .find(
+        ({ app, binding }) =>
+          support.has(app.id) && binding.second === plane && binding.line.includes(point) && binding.line.includes(foot),
+      );
     const section = normal && view.parentsOf(normal.app, 'planes-perpendicular')[0];
     const altitude = view.parentsOf(measured, 'length-sq').find(({ binding }) => binding.kind === 'metric.right-triangle-altitude');
     if (section && altitude) return { reflection, section, altitude, support };
@@ -1940,22 +1961,24 @@ export function renderSemanticProof(
     addPresentationPrecedence(presentationParents, boundary.id, base.id);
     addPresentationPrecedence(presentationParents, three.id, height.id);
   }
-  const cornerAltitudeStages = cornerCutAltitude && cornerCutAltitudeStages(view, cornerCutAltitude).find((candidate) => {
-    try {
-      const checked = budgeted(candidate);
-      return candidate.every((owners) => fits(checked, owners));
-    } catch {
-      return false;
-    }
-  });
+  const cornerAltitudeStages =
+    cornerCutAltitude &&
+    cornerCutAltitudeStages(view, cornerCutAltitude).find((candidate) => {
+      try {
+        const checked = budgeted(candidate);
+        return candidate.every((owners) => fits(checked, owners));
+      } catch {
+        return false;
+      }
+    });
   if (cornerAltitudeStages) suggested = cornerAltitudeStages;
   const pointLineStages = (() => {
     const application = (id: string) => graph.applications.get(id)!;
     if (rootApp.binding.kind === 'distance.to-line') {
       const { point, foot } = rootApp.binding;
-      const apothem = view.parentsOf(rootApp, 'length-sq').find(
-        ({ binding }) => binding.kind === 'pyramid.face-apothem' && binding.apex === point && binding.midpoint === foot,
-      );
+      const apothem = view
+        .parentsOf(rootApp, 'length-sq')
+        .find(({ binding }) => binding.kind === 'pyramid.face-apothem' && binding.apex === point && binding.midpoint === foot);
       const midpoint = graph.introductions.get(foot);
       if (apothem?.binding.kind === 'pyramid.face-apothem' && apothem.binding.centre && midpoint) {
         const centre = view.parentsOf(apothem, 'polygon-centre')[0];
@@ -2014,19 +2037,26 @@ export function renderSemanticProof(
     const area = view.parentsOf(rootApp, 'triangle-area-sq').find(({ binding }) => binding.kind === 'area.base-altitude');
     if (volume?.binding.kind !== 'volume.base-height' || !area) return;
     const centre = volume.binding.foot;
-    const apothem = view.parentsOf(area, 'length-sq').find(({ binding }) => binding.kind === 'pyramid.face-apothem' && binding.centre === centre);
+    const apothem = view
+      .parentsOf(area, 'length-sq')
+      .find(({ binding }) => binding.kind === 'pyramid.face-apothem' && binding.centre === centre);
     const height = view.parentsOf(volume, 'length-sq').find(({ binding }) => binding.kind === 'pyramid.stated-height');
     if (!apothem || !height) return;
-    const centreRule = view.parentsOf(height, 'polygon-centre').find(({ binding }) => binding.kind === 'regular.centre' && binding.cycle.length === 3);
+    const centreRule = view
+      .parentsOf(height, 'polygon-centre')
+      .find(({ binding }) => binding.kind === 'regular.centre' && binding.cycle.length === 3);
     if (centreRule) return view.stages([centreRule], [volume], [area], [rootApp]);
   })();
   if (triangularVolumeStages) suggested = triangularVolumeStages;
-  const octahedralTetrahedron = snapshot.figure?.kind === 'regular-octahedron' && rootApp.binding.kind === 'volume.base-height'
-    ? octahedralTetrahedronStages(proof)
-    : undefined;
+  const octahedralTetrahedron =
+    snapshot.figure?.kind === 'regular-octahedron' && rootApp.binding.kind === 'volume.base-height'
+      ? octahedralTetrahedronStages(proof)
+      : undefined;
   if (octahedralTetrahedron) suggested = octahedralTetrahedron;
   const medianSection =
-    snapshot.figure?.kind === 'regular-pyramid' && rootApp.binding.kind === 'distance.perpendicular' ? pyramidMedianSection(proof) : undefined;
+    snapshot.figure?.kind === 'regular-pyramid' && rootApp.binding.kind === 'distance.perpendicular'
+      ? pyramidMedianSection(proof)
+      : undefined;
   if (medianSection) suggested = medianSection.stages;
   const centreSection =
     compactCentreSection && snapshot.figure?.kind === 'regular-pyramid' && rootApp.binding.kind === 'distance.affine-scale'
@@ -2171,7 +2201,8 @@ export function renderSemanticProof(
   );
   const publishedRoot = allInferences.get(rootApp.id);
   const baseAreaOrder = homotheticBaseAreaOrder(publishedRoot, allInferences, sectionOrder);
-  const volumeChain = publishedRoot?.binding.kind === 'volume.affine-scale' ? longitudinalVolumeChain(publishedRoot, allInferences) : undefined;
+  const volumeChain =
+    publishedRoot?.binding.kind === 'volume.affine-scale' ? longitudinalVolumeChain(publishedRoot, allInferences) : undefined;
   const heightExample =
     volumeChain && volumeChain.stages.some(({ share }) => !radEq(share, volumeChain.stages[0].share)) ? volumeChain.stages[0] : undefined;
   const illustratedCentreCues = new Map<string, Extract<Cue, { kind: 'point' }>[]>();
@@ -2220,8 +2251,11 @@ export function renderSemanticProof(
         if (claim.kind === 'polygon-area-sq' && baseAreaOrder && factKey(claim) === baseAreaOrder.fact)
           return schoolGoalTitle({ ...claim, cycle: baseAreaOrder.cycle }, goalNames);
         return schoolGoalTitle(
-          (claim.kind === 'section-boundary' || claim.kind === 'section-kind' || claim.kind === 'section-area-sq' ||
-            claim.kind === 'polygon-area-sq' || claim.kind === 'polygon-partition') &&
+          (claim.kind === 'section-boundary' ||
+            claim.kind === 'section-kind' ||
+            claim.kind === 'section-area-sq' ||
+            claim.kind === 'polygon-area-sq' ||
+            claim.kind === 'polygon-partition') &&
             sectionOrder &&
             factKey({ kind: 'convex-polygon', cycle: claim.cycle }) === factKey({ kind: 'convex-polygon', cycle: sectionOrder })
             ? { ...claim, cycle: sectionOrder }
@@ -2538,7 +2572,10 @@ export function renderSemanticProof(
       }
       for (const application of block.applications) {
         const binding = application.binding;
-        if (application.id === baseChord || (rootApp.binding.kind === 'section.area-goal' && binding.kind === 'regular.hexagon-short-chords')) {
+        if (
+          application.id === baseChord ||
+          (rootApp.binding.kind === 'section.area-goal' && binding.kind === 'regular.hexagon-short-chords')
+        ) {
           const used = consumedOutputs.get(application.id);
           const frame = used?.size ? shortChordFrame(application) : undefined;
           if (!frame || !frame.right.every((id) => available.has(id))) continue;

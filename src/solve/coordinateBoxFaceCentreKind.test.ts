@@ -23,7 +23,8 @@ it('classifies changed box face centres by the edge families, regardless of tied
     const names = ['U', 'V', 'W', 'X', 'Y', 'Z'];
     const shape = computeFigure(box, resolveScene(box));
     const withCentres = shape.faces.reduce(
-      (scene, face, at) => aux(scene, names[at], { kind: 'face-center', refs: [...face.ids].reverse(), definition: 'parallelogram-diagonals' }),
+      (scene, face, at) =>
+        aux(scene, names[at], { kind: 'face-center', refs: [...face.ids].reverse(), definition: 'parallelogram-diagonals' }),
       box,
     );
     const selected = withPolyhedron({ ...withCentres, points: [...withCentres.points].reverse() }, [...names].reverse());

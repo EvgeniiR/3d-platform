@@ -120,7 +120,10 @@ describe('open point-line family programs', () => {
         expect(altitude?.binding.kind).toBe('pyramid.face-apothem');
         if (index % 2 && altitude?.binding.kind === 'pyramid.face-apothem') expect(altitude.binding.midpoint).toBe('P');
         expect(found.derivation.gaps).toEqual([]);
-        expect(found.solution.steps.length, `${vertices.length}-sided base with ${origin} origin, side ${side.join('')}`).toBeLessThanOrEqual(2);
+        expect(
+          found.solution.steps.length,
+          `${vertices.length}-sided base with ${origin} origin, side ${side.join('')}`,
+        ).toBeLessThanOrEqual(2);
       }
     }
     const square = templateScene('pyramid', { n: '4', a: '6', h: '4' });

@@ -119,7 +119,8 @@ it('uses the independent stated height and native lateral apothem within four bi
     const volume = applications.find(({ binding }) => binding.kind === 'volume.base-height');
     const apothem = applications.find(({ binding }) => binding.kind === 'pyramid.face-apothem');
     expect(applications.find(({ id }) => id === root.app)?.rule).toBe('distance.from-volume');
-    if (volume?.binding.kind !== 'volume.base-height' || apothem?.binding.kind !== 'pyramid.face-apothem') throw Error('Missing checked measures');
+    if (volume?.binding.kind !== 'volume.base-height' || apothem?.binding.kind !== 'pyramid.face-apothem')
+      throw Error('Missing checked measures');
     expect(apothem.binding.centre).toBe(volume.binding.foot);
     expect(volume.premises.some(({ app }) => applications.find(({ id }) => id === app)?.rule === 'pyramid.stated-height')).toBe(true);
     expect(outcome.squared).toEqual(parseExact('324/13'));

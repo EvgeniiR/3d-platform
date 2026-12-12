@@ -572,7 +572,9 @@ class RetainedTrace {
       const { triangle, first, second } = medians;
       this.g.noncollinearTriangle(triangle);
       this.g.s.add({ kind: 'centre.medians-nonparallel', triangle, first: first.point, second: second.point }, [
-        nc(triangle), first, second,
+        nc(triangle),
+        first,
+        second,
       ]);
     } else if (diagonals) {
       const [a, b, c, d] = diagonals.cycle;
@@ -786,8 +788,7 @@ class RetainedTrace {
             if (!name) throw Error('auxiliary-name');
             const point = this.join(through, edge, name);
             const otherEnd = edge[0] === a ? edge[1] : edge[0];
-            const crossByParallelBases =
-              measure === 'ratio' && this.reflectedTraceBase(point, carrier, [u, k], [a, otherEnd]);
+            const crossByParallelBases = measure === 'ratio' && this.reflectedTraceBase(point, carrier, [u, k], [a, otherEnd]);
             // Both representatives lie on the retained trace. Its native end supplies a whole parallel base.
             // Admit the carrier from the native lateral before placing its opposite division point in the plane.
             const crossingCarrier: LineRef = crossByParallelBases && carrier[0] !== u ? [carrier[1], carrier[0]] : carrier;

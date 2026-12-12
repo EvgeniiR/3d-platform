@@ -191,7 +191,11 @@ describe('division preserved by actual orthogonal projections', () => {
   it('only proposes divisions that change a point in the projected carrier', () => {
     const { snapshot, binding, inputs, t } = fixture();
     const division = { kind: 'division' as const, point: binding.foot, a: binding.firstFoot, b: binding.secondFoot, t };
-    const membership: Claim[] = [division.a, division.b, division.point].map((point) => ({ kind: 'in-plane', point, plane: binding.plane }));
+    const membership: Claim[] = [division.a, division.b, division.point].map((point) => ({
+      kind: 'in-plane',
+      point,
+      plane: binding.plane,
+    }));
     const facts = [...inputs, division, ...membership].map((claim) => ({ claim, key: factKey(claim) }));
     const proposed = [...projectionDivision.propose({ snapshot, facts, spend: () => true })];
     expect(proposed).toHaveLength(2);

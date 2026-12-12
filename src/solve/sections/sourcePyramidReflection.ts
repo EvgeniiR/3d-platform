@@ -38,10 +38,13 @@ export function extendPyramidReflection(
       const { vertex: to, carrier: diagonal } = image;
       const target: LineRef = [apex, to];
       if (!inventory.goalEdges.some((edge) => sameLine(edge, target))) continue;
-      if ([...known].some((point) => {
-        const division = g.shares.get(point);
-        return target.includes(point) || (!!division && sameLine([division.a, division.b], target));
-      })) continue;
+      if (
+        [...known].some((point) => {
+          const division = g.shares.get(point);
+          return target.includes(point) || (!!division && sameLine([division.a, division.b], target));
+        })
+      )
+        continue;
       const pair: LineRef = [from, to];
       if (!allowsCarrier(diagonal) || skip-- > 0) continue;
       const plane = g.question.plane;

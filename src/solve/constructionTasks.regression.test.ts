@@ -672,8 +672,11 @@ describe('“Construct parallel sections through skew lines”', () => {
     }
 
     const input = world.input({ l1: [a, c], l2: [b, cTop] });
-    const withoutSecondProof = solveTraces('construct-parallel-sections', { ...input, method: 'traces' }, measureTraceSection, (own, route) =>
-      own.slots.plane[0].id === b.id ? null : proveTraceVertices(own, route),
+    const withoutSecondProof = solveTraces(
+      'construct-parallel-sections',
+      { ...input, method: 'traces' },
+      measureTraceSection,
+      (own, route) => (own.slots.plane[0].id === b.id ? null : proveTraceVertices(own, route)),
     );
     expect(withoutSecondProof.ok).toBe(false);
     if (!withoutSecondProof.ok) expect(withoutSecondProof.error).toContain(TRACE_VERTEX_UNSUPPORTED);

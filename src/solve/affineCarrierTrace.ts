@@ -146,7 +146,8 @@ export function affineCarrierTraceMeeting(
   const carrier = [a, b, b1, a1];
   const carrierPlane = planeFromPoints(a.position, b.position, a1.position);
   if (!carrierPlane) return;
-  const along = (base: V3, vector: V3, parameter: string) => tuple(linearInT(base.x, vector.x, parameter), linearInT(base.y, vector.y, parameter));
+  const along = (base: V3, vector: V3, parameter: string) =>
+    tuple(linearInT(base.x, vector.x, parameter), linearInT(base.y, vector.y, parameter));
   const fixed = (p: Pt, value: V3) => `${symbol(p)}=${tuple(radToTex(value.x), radToTex(value.y))}`;
   const traceName = names([p.point, r.point]);
   const origin = tr('Начало координат в точке {{0}}.', [displayName(a.name)]);

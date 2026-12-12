@@ -78,8 +78,7 @@ type SideAltitude = Extract<RuleBinding, { kind: 'regular.side-altitude' }>;
 /** Equilateral triangles with the same measured side and its midpoint share a median length. */
 export function previousEquilateralMedians(node: SemanticExplanationNode, previous: readonly SemanticExplanationNode[]) {
   const representative = new Map<string, SideAltitude>();
-  if (!node.inferences.some(({ binding }) => binding.kind === 'regular.side-altitude' && binding.cycle.length === 3))
-    return representative;
+  if (!node.inferences.some(({ binding }) => binding.kind === 'regular.side-altitude' && binding.cycle.length === 3)) return representative;
   type SquaredLength = Extract<SemanticInference['premises'][number]['claim'], { kind: 'length-sq' }>;
   const seen: { binding: SideAltitude; side: string; square: SquaredLength['value'] }[] = [];
   for (const paragraph of [...previous, node]) {
@@ -100,7 +99,8 @@ export function previousEquilateralMedians(node: SemanticExplanationNode, previo
       )?.claim;
       if (metric?.kind !== 'length-sq') continue;
       const prior = seen.find(
-        (entry) => entry.binding.vertex !== b.vertex && entry.binding.foot === b.foot && entry.side === side && radEq(entry.square, metric.value),
+        (entry) =>
+          entry.binding.vertex !== b.vertex && entry.binding.foot === b.foot && entry.side === side && radEq(entry.square, metric.value),
       );
       if (prior && paragraph === node) representative.set(owner, prior.binding);
       // A given vertex can be named again from the other inference's fragment.

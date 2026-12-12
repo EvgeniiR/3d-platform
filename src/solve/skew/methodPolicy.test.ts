@@ -275,9 +275,7 @@ describe('skew method audit — isolated policy graphs, no production source rep
     const snapshot = createFigureSnapshot(scene, ['H', 'M'], { section: { triple: ['A', 'B', 'M'] } }, {})!;
     const g = graph(snapshot);
     const witness: Claim =
-      kind === 'line-perp-plane'
-        ? { kind, line: question.second, plane: 'section' }
-        : { kind, point: 'C', line: ['H', 'M'], foot: 'M' };
+      kind === 'line-perp-plane' ? { kind, line: question.second, plane: 'section' } : { kind, point: 'C', line: ['H', 'M'], foot: 'M' };
     const height = g.add(
       { kind: 'metric.isosceles-altitude', a: 'A', b: 'B', vertex: 'M', midpoint: 'H' },
       [L(['H', 'M'], '18'), { kind: 'orthogonal-directions', first: ['H', 'M'], second: question.first }],

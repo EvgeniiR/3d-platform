@@ -21,11 +21,13 @@ const SYNTHETIC_POINT_PLANE_RULES: RuleRegistry = Object.freeze([...POINT_PLANE_
 const SYNTHETIC_INTERCEPT_RULES: RuleRegistry = Object.freeze([...SYNTHETIC_POINT_PLANE_RULES, ...interceptRules]);
 // Similarity already gives both the length and the parallel on this native height triangle.
 // Retain the Thales checker for concrete requests without enumerating a second proof of that parallel.
-const TETRAHEDRAL_SHARE_RULES: RuleRegistry = Object.freeze(SYNTHETIC_POINT_PLANE_RULES.map((rule) =>
-  rule.id === sectionThalesConverse.id
-    ? Object.freeze({ ...rule, *propose() {}, theorem: Object.freeze({ ...rule.theorem, forwardFacts: undefined }) })
-    : rule,
-));
+const TETRAHEDRAL_SHARE_RULES: RuleRegistry = Object.freeze(
+  SYNTHETIC_POINT_PLANE_RULES.map((rule) =>
+    rule.id === sectionThalesConverse.id
+      ? Object.freeze({ ...rule, *propose() {}, theorem: Object.freeze({ ...rule.theorem, forwardFacts: undefined }) })
+      : rule,
+  ),
+);
 
 /** The normal-section argument can use a native face altitude alongside the shared metric rules. */
 export function pointPlaneRules(

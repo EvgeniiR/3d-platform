@@ -18,8 +18,7 @@ function cut(thirdShare: string) {
     { name: 'V', a: 'C', b: 'B', t: '1/3' },
     { name: 'W', a: 'D', b: 'C', t: thirdShare },
   ];
-  for (const { name, ...division } of points)
-    scene = addPoint(scene, { name, role: 'aux', def: { kind: 'on-line', ...division } }).scene;
+  for (const { name, ...division } of points) scene = addPoint(scene, { name, role: 'aux', def: { kind: 'on-line', ...division } }).scene;
   const result = solve('construct-section', {
     ...assembleSolveInput({ scene, taskKind: 'construct-section', slots: { plane: ['W', 'U', 'V'] } }),
     method: 'traces',

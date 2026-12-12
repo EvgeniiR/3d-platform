@@ -79,9 +79,9 @@ it('uses proved diagonal bisection, similarity and Menelaus across shares, scale
       const expected = radSquare(reverse ? radDiv(RAD_ONE, ratio)! : ratio);
       const value = root.outputs[proof.root.output];
       expect(value.kind === 'length-ratio-sq' && radEq(value.value, expected)).toBe(true);
-      const placement = root.premises.map(({ app }) => store[app]).find(
-        ({ binding }) => binding.kind === 'section.menelaus' && binding.target === prepared.target.point,
-      );
+      const placement = root.premises
+        .map(({ app }) => store[app])
+        .find(({ binding }) => binding.kind === 'section.menelaus' && binding.target === prepared.target.point);
       if (!placement) throw Error('Expected the retained Menelaus placement of the requested point');
       const supports = new Set<string>();
       const pending = placement.premises.map(({ app }) => app);
@@ -92,16 +92,28 @@ it('uses proved diagonal bisection, similarity and Menelaus across shares, scale
         pending.push(...store[id].premises.map(({ app }) => app));
       }
       expect([...supports].some((id) => store[id].rule === 'section.triangle-scale')).toBe(true);
-      const diagonals = [...supports].map((id) => store[id]).find(({ binding }) =>
-        binding.kind === 'section.diagonal-midpoints' && ['A', 'B', 'C', 'D'].every((id) => binding.cycle.includes(id)),
-      );
+      const diagonals = [...supports]
+        .map((id) => store[id])
+        .find(
+          ({ binding }) => binding.kind === 'section.diagonal-midpoints' && ['A', 'B', 'C', 'D'].every((id) => binding.cycle.includes(id)),
+        );
       if (diagonals?.binding.kind !== 'section.diagonal-midpoints') throw Error('Expected the proved bisection of the base diagonals');
       const centre = diagonals.binding.point;
       const half = parseExact('1/2');
-      for (const [a, b] of [['A', 'C'], ['B', 'D']])
-        expect(diagonals.outputs.some((claim) =>
-          claim.kind === 'division' && claim.point === centre && [claim.a, claim.b].includes(a) && [claim.a, claim.b].includes(b) && radEq(claim.t, half),
-        )).toBe(true);
+      for (const [a, b] of [
+        ['A', 'C'],
+        ['B', 'D'],
+      ])
+        expect(
+          diagonals.outputs.some(
+            (claim) =>
+              claim.kind === 'division' &&
+              claim.point === centre &&
+              [claim.a, claim.b].includes(a) &&
+              [claim.a, claim.b].includes(b) &&
+              radEq(claim.t, half),
+          ),
+        ).toBe(true);
       expect(proof.applications.flatMap((app) => app.introduces).length).toBe(3);
       const stages = TRACE_MEASURE_RENDER_POLICY.partition!(proof)!;
       const owner = new Map(stages.flatMap((stage, index) => stage.map((id) => [id, index] as const)));

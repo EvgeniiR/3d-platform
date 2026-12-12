@@ -59,7 +59,11 @@ export function coordinateBoxFaceCentreKind(
 
   const frame = { ...body, centre, plane };
   const premises = centreFrameSources(snapshot, frame);
-  const middle = constructionMidpoint.check(snapshot, { kind: 'construction.midpoint', point: centre, a: definition.a, b: definition.b }, []);
+  const middle = constructionMidpoint.check(
+    snapshot,
+    { kind: 'construction.midpoint', point: centre, a: definition.a, b: definition.b },
+    [],
+  );
   if (!premises || !middle) return null;
   const frameProof = boxCentreFrame.check(snapshot, { kind: 'structure.box-centre-frame', ...frame }, premises);
   if (!frameProof) return null;
@@ -75,13 +79,13 @@ export function coordinateBoxFaceCentreKind(
   const fans = squareBipyramidFaces(equator, poles);
   const actual = new Set(faces.map((face) => setKey(face.map((index) => points[index].id))));
   if (actual.size !== fans.length || !fans.every((face) => actual.has(setKey(face)))) return null;
-  const axes: readonly LineRef[] = [
-    [equator[0], equator[2]],
-    [equator[1], equator[3]],
-    poles,
-  ];
+  const axes: readonly LineRef[] = [[equator[0], equator[2]], [equator[1], equator[3]], poles];
   const { bottom, top, edges } = snapshot.figure;
-  const nativeEdges: readonly LineRef[] = [[bottom[0], bottom[1]], [bottom[0], bottom[3]], [bottom[0], top[0]]];
+  const nativeEdges: readonly LineRef[] = [
+    [bottom[0], bottom[1]],
+    [bottom[0], bottom[3]],
+    [bottom[0], top[0]],
+  ];
   const givens = Object.values(snapshot.sources).map(({ claim }) => claim);
   const dimensions = axes.map((axis) => {
     const transfer = frameProof.outputs.find((claim) => claim.kind === 'equal-directed-segments' && sameLine(claim.first, axis));
@@ -104,7 +108,10 @@ export function coordinateBoxFaceCentreKind(
   const a = radEq(metric[0].squared, metric[1].squared);
   const b = radEq(metric[1].squared, metric[2].squared);
   const regular = a && b;
-  const kind = classifyPolyhedron(points.map(({ position }) => position), faces);
+  const kind = classifyPolyhedron(
+    points.map(({ position }) => position),
+    faces,
+  );
   if (kind.code !== (regular ? 'regular-octahedron' : 'octahedron')) return null;
   const triangle = regular
     ? tr('равносторонний треугольник')
@@ -178,8 +185,9 @@ export function coordinateBoxFaceCentreKind(
         id: 'kind-facts',
         title: tr('Стороны треугольника {{0}}', [plain(representative)]),
         note: tr('{{0}} Многогранник {{1}} — {{2}}.', [note, region, label]),
-        lines: metric.map(({ edge, left, right, squared }) =>
-          `${tex(edge)}=\\sqrt{${valueInContextTex(left.radius, 'power-base')}^2+${valueInContextTex(right.radius, 'power-base')}^2}=${rootValue(squared).tex}`,
+        lines: metric.map(
+          ({ edge, left, right, squared }) =>
+            `${tex(edge)}=\\sqrt{${valueInContextTex(left.radius, 'power-base')}^2+${valueInContextTex(right.radius, 'power-base')}^2}=${rootValue(squared).tex}`,
         ),
         cues: [polygon(representative, 'a'), centreCue, ...representative.map((id) => segment([centre, id], 'aux'))],
       },

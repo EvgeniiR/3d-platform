@@ -63,7 +63,10 @@ function faceFrame(g: TraceBoundaryBuilder, cycle: Cycle, rectangle: Square) {
 
 /** Both projected shares remain attached to the source trace, by translation along a normal native edge. */
 function project(g: TraceBoundaryBuilder, plane: string, role: Projection): { point: string; division?: Division } {
-  const { share, edge: [a, b] } = role;
+  const {
+    share,
+    edge: [a, b],
+  } = role;
   g.inPlane(a, plane);
   if (role.unchanged) {
     g.inPlane(share.point, plane);

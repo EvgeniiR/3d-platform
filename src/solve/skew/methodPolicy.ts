@@ -145,11 +145,9 @@ function pairRoles(snapshot: ProofSnapshot, applications: readonly Application[]
         (c.kind === 'orthogonal-directions' &&
           ((parallel(a, c.first) && parallel(b, c.second)) || (parallel(a, c.second) && parallel(b, c.first)))) ||
         (c.kind === 'foot-line' &&
-          ((parallel(a, [c.point, c.foot]) && parallel(b, c.line)) ||
-            (parallel(b, [c.point, c.foot]) && parallel(a, c.line)))) ||
+          ((parallel(a, [c.point, c.foot]) && parallel(b, c.line)) || (parallel(b, [c.point, c.foot]) && parallel(a, c.line)))) ||
         (c.kind === 'line-perp-plane' &&
-          ((parallel(a, c.line) && containedDirection(b, c.plane)) ||
-            (parallel(b, c.line) && containedDirection(a, c.plane)))),
+          ((parallel(a, c.line) && containedDirection(b, c.plane)) || (parallel(b, c.line) && containedDirection(a, c.plane)))),
     );
   const commonNormals = [...lines.values()].filter(
     (entry) =>

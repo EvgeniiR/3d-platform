@@ -553,7 +553,8 @@ function auditArithmetic(
           case 'centre.medians-cross': {
             const share = operation('divide', constant(2), constant(3));
             for (const output of outputs) {
-              if (output.kind !== 'division' || stableKey(share.value) !== stableKey(output.t)) throw Error('Original median share mismatch');
+              if (output.kind !== 'division' || stableKey(share.value) !== stableKey(output.t))
+                throw Error('Original median share mismatch');
               known.set(scalarKey(output), share);
             }
             continue;
@@ -1182,7 +1183,11 @@ function auditArithmetic(
             const t = share(b.point, b.vertex, b.apex);
             const run = complement(operation('multiply', share(b.centre, b.vertex, b.midpoint), t));
             const median = operation('divide', operation('multiply', constant(3), length(...b.side)), constant(4));
-            const riseSquare = operation('multiply', operation('square', t), leaf(stableKey(source), radSquare(figure.height), undefined, source));
+            const riseSquare = operation(
+              'multiply',
+              operation('square', t),
+              leaf(stableKey(source), radSquare(figure.height), undefined, source),
+            );
             result = operation('add', riseSquare, operation('multiply', operation('square', run), median));
             break;
           }

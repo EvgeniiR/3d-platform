@@ -13,7 +13,10 @@ function input(kind: 'segment-plane-ratio' | 'section') {
     ...assembleSolveInput({
       scene,
       taskKind: kind,
-      slots: { plane: { form: 'parallel-lines', refs: ['V', 'B', 'U', 'C', 'A'] }, ...(kind === 'segment-plane-ratio' ? { from: ['B'], to: ['C'] } : {}) },
+      slots: {
+        plane: { form: 'parallel-lines', refs: ['V', 'B', 'U', 'C', 'A'] },
+        ...(kind === 'segment-plane-ratio' ? { from: ['B'], to: ['C'] } : {}),
+      },
     }),
     method: 'traces' as const,
   };
@@ -26,13 +29,22 @@ function checked(kind: 'segment-plane-ratio' | 'section') {
   const { proof, blocks, names, derivation } = result.diagnostics;
   expect(derivation?.gaps).toEqual([]);
   const { steps } = result.solution;
-  const stageRules = steps.map(({ id, title }) => [title, proof.applications.filter(({ id: app }) => blocks[id]?.includes(app)).map(({ rule }) => rule)]);
+  const stageRules = steps.map(({ id, title }) => [
+    title,
+    proof.applications.filter(({ id: app }) => blocks[id]?.includes(app)).map(({ rule }) => rule),
+  ]);
   const cuts = steps.slice(0, 3).map(({ id }) => {
     const apps = proof.applications.filter((app) => blocks[id]?.includes(app.id));
     const draw = apps.find(({ binding }) => binding.kind === 'construction.parallel-intersection')?.binding;
     if (draw?.kind !== 'construction.parallel-intersection') throw Error('Expected a drawn trace in its own placement card');
-    expect(apps.some(({ binding }) => binding.kind === 'section.thales' && binding.second[1] === draw.point), JSON.stringify(stageRules)).toBe(true);
-    expect(apps.some(({ binding }) => binding.kind === 'section.parallel-membership' && binding.point === draw.point), JSON.stringify(stageRules)).toBe(true);
+    expect(
+      apps.some(({ binding }) => binding.kind === 'section.thales' && binding.second[1] === draw.point),
+      JSON.stringify(stageRules),
+    ).toBe(true);
+    expect(
+      apps.some(({ binding }) => binding.kind === 'section.parallel-membership' && binding.point === draw.point),
+      JSON.stringify(stageRules),
+    ).toBe(true);
     return draw;
   });
   expect(cuts.map(({ carrier }) => [...carrier].sort().join(''))).toEqual(['AD', 'AB', 'BC']);

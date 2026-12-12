@@ -33,7 +33,12 @@ it('carries a checked median crossing to the target side along the given directi
     expect(outcome.solution.answerTex).toMatch(reversed ? /= 2:1$/ : /= 1:2$/);
     const rules = outcome.diagnostics.proof.applications.map(({ rule }) => rule);
     expect(rules).toEqual(
-      expect.arrayContaining(['centre.medians-nonparallel', 'centre.medians-cross', 'construction.parallel-intersection', 'section.thales']),
+      expect.arrayContaining([
+        'centre.medians-nonparallel',
+        'centre.medians-cross',
+        'construction.parallel-intersection',
+        'section.thales',
+      ]),
     );
     expect(rules).not.toContain('section.menelaus');
     expect(rules).not.toContain('section.thales-converse');

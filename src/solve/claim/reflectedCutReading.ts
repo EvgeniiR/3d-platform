@@ -63,9 +63,7 @@ export function reflectedCutReading(
       ? tr('Точка {{0}} лежит на её прямой {{1}}.', [name(fixed), plain([fixedShare.a, fixedShare.b])])
       : fixedShare && tr('Середина {{0}} зеркального отрезка {{1}} неподвижна.', [name(fixed), plain([fixedShare.a, fixedShare.b])]);
   if (!fixedReason) return;
-  const matchingEndpoint = [firstShare.a, firstShare.b].find(
-    (id) => mirror.includes(id) && [secondShare.a, secondShare.b].includes(id),
-  );
+  const matchingEndpoint = [firstShare.a, firstShare.b].find((id) => mirror.includes(id) && [secondShare.a, secondShare.b].includes(id));
   const fromShared = (share: Division) => (share.a === matchingEndpoint ? share.t : radSub(RAD_ONE, share.t));
   const corresponding =
     matchingEndpoint && radSign(fromShared(firstShare)) > 0 && radSign(radSub(RAD_ONE, fromShared(firstShare))) > 0
@@ -78,14 +76,16 @@ export function reflectedCutReading(
     note: [
       tr('Вершина и две противоположные вершины основания задают плоскость симметрии ({{0}}).', [plain(mirror)]),
       fixedReason,
-      tr(
-        'Доли на зеркальных прямых равны, и {{0}} и {{1}} меняются местами. Секущая плоскость при отражении переходит в себя.',
-        [name(first), name(second)],
-      ),
-      tr(
-        'Параллель к {{1}} через {{0}} перпендикулярна плоскости симметрии. На зеркальном ребре {{2}} она даёт образ {{3}}.',
-        [name(original), plain([near, far]), plain([apex, far]), name(point)],
-      ),
+      tr('Доли на зеркальных прямых равны, и {{0}} и {{1}} меняются местами. Секущая плоскость при отражении переходит в себя.', [
+        name(first),
+        name(second),
+      ]),
+      tr('Параллель к {{1}} через {{0}} перпендикулярна плоскости симметрии. На зеркальном ребре {{2}} она даёт образ {{3}}.', [
+        name(original),
+        plain([near, far]),
+        plain([apex, far]),
+        name(point),
+      ]),
     ].join(' '),
     lines: [
       ...(corresponding ? [corresponding] : []),

@@ -17,7 +17,14 @@ import { resolveScene } from '../model/resolveScene';
 import { sceneFromTemplate } from '../model/sceneTemplate';
 import { getTemplate } from '../model/templates';
 import type { Scene } from '../model/types';
-import { edgesOf, parallelFaceIndices, parallelFacesReason, parallelSegmentsReason, readFigure, translatedFaceIndices } from './figureParallels';
+import {
+  edgesOf,
+  parallelFaceIndices,
+  parallelFacesReason,
+  parallelSegmentsReason,
+  readFigure,
+  translatedFaceIndices,
+} from './figureParallels';
 import { templateScene } from '../test/scenes';
 
 const IDS = ['parallelepiped', 'general-prism', 'parallelogram-pyramid', 'general-triangular-pyramid', 'general-tetrahedron'] as const;

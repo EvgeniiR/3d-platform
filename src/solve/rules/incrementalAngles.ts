@@ -1068,23 +1068,27 @@ function* boxDihedralTransport(view: IncrementalGeometryView, edge: LineRef, fir
       const ray = line.find((point) => point !== at)!;
       const translation = { kind: 'equal-directed-segments' as const, first: [at, ray] as LineRef, second: [from, moved] as LineRef };
       if (ray === fixed || !holds(snapshot, translation)) continue;
-      yield row({
-        kind: 'angle.dihedral-realization',
-        edge,
-        first: fixed,
-        second: moved,
-        firstFoot: at,
-        secondFoot: from,
-        at,
-        firstRay: fixed,
-        secondRay: ray,
-      }, [
-        { kind: 'foot-line', point: fixed, line: edge, foot: at },
-        { kind: 'foot-line', point: moved, line: edge, foot: from },
-        on(at, edge),
-        translation,
-        { kind: 'angle', target: { kind: 'rays', at, first: fixed, second: ray } },
-      ], true);
+      yield row(
+        {
+          kind: 'angle.dihedral-realization',
+          edge,
+          first: fixed,
+          second: moved,
+          firstFoot: at,
+          secondFoot: from,
+          at,
+          firstRay: fixed,
+          secondRay: ray,
+        },
+        [
+          { kind: 'foot-line', point: fixed, line: edge, foot: at },
+          { kind: 'foot-line', point: moved, line: edge, foot: from },
+          on(at, edge),
+          translation,
+          { kind: 'angle', target: { kind: 'rays', at, first: fixed, second: ray } },
+        ],
+        true,
+      );
     }
   }
 }
@@ -1096,10 +1100,17 @@ export function* incrementalAngleRoots(view: IncrementalGeometryView): Increment
     const snapshot = view.snapshot();
     const { edge, first, second } = view.goal.target;
     const named = !!view.requestedGoals?.().some((goal) => goal.kind === 'angle' && goal.target.kind === 'dihedral');
-    if (view.requestedGoals?.().some((goal) =>
-      goal.kind === 'angle' && goal.target.kind === 'dihedral' && sameLine(goal.target.edge, edge) &&
-      [goal.target.first, goal.target.second].every((point) => point === first || point === second),
-    ))
+    if (
+      view
+        .requestedGoals?.()
+        .some(
+          (goal) =>
+            goal.kind === 'angle' &&
+            goal.target.kind === 'dihedral' &&
+            sameLine(goal.target.edge, edge) &&
+            [goal.target.first, goal.target.second].every((point) => point === first || point === second),
+        )
+    )
       yield* boxDihedralTransport(view, edge, first, second);
     // An authored subsegment keeps the question's edge and half-planes while the original base side supplies its median.
     const subsegment = named ? authoredSegmentCarrier(snapshot, edge) : undefined;

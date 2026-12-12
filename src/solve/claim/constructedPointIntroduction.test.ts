@@ -126,8 +126,7 @@ for (const fixture of CASES) {
           const line = (ids: readonly string[]) => [...ids].sort().join('');
           const intersection = applications.find(
             ({ binding }) =>
-              binding.kind === 'construction.line-intersection' &&
-              [line(binding.first), line(binding.second)].sort().join('/') === 'BD/CM',
+              binding.kind === 'construction.line-intersection' && [line(binding.first), line(binding.second)].sort().join('/') === 'BD/CM',
           );
           if (!names || intersection?.binding.kind !== 'construction.line-intersection')
             throw Error('Expected the named intersection of the trapezoid diagonals');
@@ -140,7 +139,10 @@ for (const fixture of CASES) {
           expect(authors.flatMap(({ introduces }) => introduces.map(name)).sort()).toEqual(['K', 'T']);
           const intersection = authors.find(({ binding }) => binding.kind === 'construction.line-intersection');
           const parallel = authors.find(({ binding }) => binding.kind === 'construction.parallel-intersection');
-          if (intersection?.binding.kind !== 'construction.line-intersection' || parallel?.binding.kind !== 'construction.parallel-intersection')
+          if (
+            intersection?.binding.kind !== 'construction.line-intersection' ||
+            parallel?.binding.kind !== 'construction.parallel-intersection'
+          )
             throw Error('Expected the two named constructions');
           const line = (ids: readonly string[]) => ids.map(name).sort().join('');
           expect(name(intersection.binding.point)).toBe('T');
@@ -167,7 +169,9 @@ for (const fixture of CASES) {
           );
           if (id === 'supplement1-tetrahedron-plane-dm-parallel-an') {
             if (!firstUse || !names) throw Error('Expected an explicit point introduction');
-            const author = applications.find(({ introduces }) => introduces.some((point) => displayName(names[point]) === definition.point));
+            const author = applications.find(({ introduces }) =>
+              introduces.some((point) => displayName(names[point]) === definition.point),
+            );
             expect(blocks[firstUse.id]).toContain(author?.id);
             expect([firstUse.defines, ...(firstUse.definedPoints ?? [])]).toContain(definition.point);
           }

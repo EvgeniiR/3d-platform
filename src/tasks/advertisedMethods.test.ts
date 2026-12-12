@@ -47,23 +47,20 @@ describe('audited task-book method advertisements', () => {
   it.each([
     ['supplement1-cube-polyhedron-kind-face-centres', 'synthetic'],
     ['school-pyramid6-parallel-section', 'synthetic'],
-  ] as const)(
-    '%s advertises its replayed school proof and opens with %s',
-    (id, opening) => {
-      const source = task(id);
-      expect(libraryMatchesMethod(source, 'synthetic')).toBe(true);
-      expect(source.methods).toContain('synthetic');
-      expect(source.method).toBe(opening);
-      expect(retiredLibraryMethod(source, 'synthetic')).toBeUndefined();
-      const loaded = loadLibraryTask(source);
-      expect(loaded.ok && loaded.loaded.method).toBe(opening);
-      const result = librarySolve(source, 'synthetic');
-      expect(result.ok, result.ok ? '' : result.error).toBe(true);
-      if (result.ok) {
-        expect(result.solution.method).toBe('synthetic');
-        expect(result.diagnostics?.kind).toBe('semantic-proof');
-        expect(result.search).toMatchObject({ outcome: 'proved' });
-      }
-    },
-  );
+  ] as const)('%s advertises its replayed school proof and opens with %s', (id, opening) => {
+    const source = task(id);
+    expect(libraryMatchesMethod(source, 'synthetic')).toBe(true);
+    expect(source.methods).toContain('synthetic');
+    expect(source.method).toBe(opening);
+    expect(retiredLibraryMethod(source, 'synthetic')).toBeUndefined();
+    const loaded = loadLibraryTask(source);
+    expect(loaded.ok && loaded.loaded.method).toBe(opening);
+    const result = librarySolve(source, 'synthetic');
+    expect(result.ok, result.ok ? '' : result.error).toBe(true);
+    if (result.ok) {
+      expect(result.solution.method).toBe('synthetic');
+      expect(result.diagnostics?.kind).toBe('semantic-proof');
+      expect(result.search).toMatchObject({ outcome: 'proved' });
+    }
+  });
 });

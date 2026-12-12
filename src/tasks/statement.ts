@@ -238,8 +238,7 @@ function givenConeGeneratrix(state: StatementSource): { body: Extract<SceneBody,
     const definition = state.scene.points.find((point) => point.id === rim)?.def;
     if (definition?.kind !== 'rim-angle' || definition.cap !== 'base') continue;
     const body = state.scene.bodies.find(({ id }) => id === definition.bodyId);
-    if (body?.kind === 'cone' && ends.includes(body.apex) && resolvedDefinitions(state.scene).byId.get(rim)?.position)
-      return { body, rim };
+    if (body?.kind === 'cone' && ends.includes(body.apex) && resolvedDefinitions(state.scene).byId.get(rim)?.position) return { body, rim };
   }
   return null;
 }
@@ -297,8 +296,7 @@ function pointDefinitionText(state: StatementSource, point: ScenePoint, validFac
         : tr('центр правильного многоугольника {{0}}', [face]);
   }
   const generatrix = def.kind === 'rim-angle' ? givenConeGeneratrix(state) : null;
-  if (generatrix?.rim === point.id)
-    return tr('точка окружности основания {{0}}', [bodyGenitiveName(scene, generatrix.body)]);
+  if (generatrix?.rim === point.id) return tr('точка окружности основания {{0}}', [bodyGenitiveName(scene, generatrix.body)]);
   // Section certificates state only the incidence or placement needed for this plane.
   if (
     state.taskKind === 'section' &&

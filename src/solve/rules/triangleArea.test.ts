@@ -9,7 +9,15 @@ import { RAD_ONE, radAdd, radEq, radDiv, radMul, radSquare, radSub } from '../..
 import { v3, vScale } from '../../math/vec3';
 import { line, orthogonal } from './pilotIncidence';
 import { regularSideAltitude } from './regularMetric';
-import { areaBaseAltitude, areaEdgeScale, areaEquilateral, areaHeron, areaIsosceles, areaRightTriangle, TRIANGLE_AREA_RULES } from './triangleArea';
+import {
+  areaBaseAltitude,
+  areaEdgeScale,
+  areaEquilateral,
+  areaHeron,
+  areaIsosceles,
+  areaRightTriangle,
+  TRIANGLE_AREA_RULES,
+} from './triangleArea';
 
 const orders: Triple[] = [
   ['A', 'B', 'C'],

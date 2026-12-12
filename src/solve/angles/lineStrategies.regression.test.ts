@@ -112,8 +112,16 @@ describe('ordinary source-owned line angle matrix', () => {
 
 describe('structural line-angle arguments over native role orbits', () => {
   it.each([
-    [['A', 'C1'], ['A', 'F'], ['C', 'F']],
-    [['C', 'D'], ['F1', 'D'], ['C', 'F']],
+    [
+      ['A', 'C1'],
+      ['A', 'F'],
+      ['C', 'F'],
+    ],
+    [
+      ['C', 'D'],
+      ['F1', 'D'],
+      ['C', 'F'],
+    ],
   ] as const)('proves the projected right angle from hexagon sides for %j and %j', (first, second, diameter) => {
     const scene = templateScene('prism', { n: '6', a: '5', h: '7/3' });
     const result = proveOrdinaryLines(scene, first, second);
@@ -124,9 +132,11 @@ describe('structural line-angle arguments over native role orbits', () => {
     expect(result.proof.quality?.cost).toBeLessThanOrEqual(3);
     expect(result.solution.steps.map((step) => step.note).join(' ')).toContain('120° − 30° = 90°');
     const [a, b] = diameter.map((point) => result.proof.points[point]);
-    expect(result.solution.steps.flatMap((step) => step.cues).some(
-      (cue) => cue.kind === 'segment' && ((vEq(cue.from, a) && vEq(cue.to, b)) || (vEq(cue.from, b) && vEq(cue.to, a))),
-    )).toBe(false);
+    expect(
+      result.solution.steps
+        .flatMap((step) => step.cues)
+        .some((cue) => cue.kind === 'segment' && ((vEq(cue.from, a) && vEq(cue.to, b)) || (vEq(cue.from, b) && vEq(cue.to, a)))),
+    ).toBe(false);
   });
   it('avoids translated geometry for native box diagonal transport over exact positive dimensions', () => {
     for (const [a, b, c, reverse] of [

@@ -364,9 +364,8 @@ function proposeUnowned(snapshot: ProofSnapshot, proof: ReplayedProof, blocks: r
         return [first, second] as const;
       })();
       const principalDiagonal = octahedronDiagonal(snapshot, frame.applications, app, rightAngleSquare);
-      const octahedralTetrahedron = snapshot.figure?.kind === 'regular-octahedron' && app.id === proof.root.app
-        ? octahedralTetrahedronVolume(proof)
-        : undefined;
+      const octahedralTetrahedron =
+        snapshot.figure?.kind === 'regular-octahedron' && app.id === proof.root.app ? octahedralTetrahedronVolume(proof) : undefined;
       const diagonalNormal = boxDiagonalNormal(snapshot, frame.applications, proof.root, app);
       const medianSection =
         snapshot.figure?.kind === 'regular-pyramid' && app.id === proof.root.app && app.binding.kind === 'distance.perpendicular'

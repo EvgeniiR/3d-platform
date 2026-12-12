@@ -377,7 +377,10 @@ export function polyhedronKindSteps(
         filled: true,
       },
     ];
-    const lateralChain = relationChain(lateral.map(({ from, to }) => arrow(from, to)), '=');
+    const lateralChain = relationChain(
+      lateral.map(({ from, to }) => arrow(from, to)),
+      '=',
+    );
     const translationLine = ({ from, to, value }: (typeof lateral)[number]) =>
       `${from === a ? '\\vec t=' : ''}${arrow(from, to)}=${vecToTex(value)}`;
     const translationCue: Cue = { kind: 'vector', from: vertices[a], to: vertices[top[0]], color: 'aux' };

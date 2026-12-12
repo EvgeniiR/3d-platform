@@ -1872,39 +1872,41 @@ export function tracePrismParallelogramArea(
     },
     ...[start, upper, level, opposite].map((i): Cue => ({ kind: 'point', at: polygon[i], label: labels[i].display, color: 'result' })),
   ];
-  return { steps: [
-    {
-      id: 'traces-section-side-vectors',
-      title: tr('Соседние стороны сечения'),
-      lines: [
-        `${baseSide}=(${radToTex(base[1].x)};0;0),\\quad ${vectorTex(native[0], native[4])}=(0;0;${radToTex(rise.z)})`,
-        `${otherSide}=(b\\cos${angle}^{\\circ};b\\sin${angle}^{\\circ};0)`,
-        `b=${width},\\quad ${otherSide}=${vecToTex(vSub(base[3], base[0]))}`,
-        `${vector(level)}=${horizontal(level)}=${topSide}`,
-        `${vector(level)}=${vecToTex(flat)}`,
-        `${vector(upper)}=${horizontal(upper)}+${radToTex(radSub(RAD_ONE, share))}\\,${vectorTex(native[0], native[4])}`,
-        `${vector(upper)}=${vecToTex(sloped)}`,
-      ],
-      note: tr(
-        'Направим Ox вдоль {{0}}, Oz вдоль {{1}}, а Oy направим в полуплоскость, содержащую сторону {{2}}. Две нижние точки сечения стоят на одинаковой доле боковых рёбер. Горизонтальные составляющие сторон — векторы основания; наклонная сторона поднимается на оставшуюся долю бокового ребра.',
-        [
-          displayName(native[0].name) + displayName(native[1].name),
-          displayName(native[0].name) + displayName(native[4].name),
-          displayName(native[0].name) + displayName(native[3].name),
+  return {
+    steps: [
+      {
+        id: 'traces-section-side-vectors',
+        title: tr('Соседние стороны сечения'),
+        lines: [
+          `${baseSide}=(${radToTex(base[1].x)};0;0),\\quad ${vectorTex(native[0], native[4])}=(0;0;${radToTex(rise.z)})`,
+          `${otherSide}=(b\\cos${angle}^{\\circ};b\\sin${angle}^{\\circ};0)`,
+          `b=${width},\\quad ${otherSide}=${vecToTex(vSub(base[3], base[0]))}`,
+          `${vector(level)}=${horizontal(level)}=${topSide}`,
+          `${vector(level)}=${vecToTex(flat)}`,
+          `${vector(upper)}=${horizontal(upper)}+${radToTex(radSub(RAD_ONE, share))}\\,${vectorTex(native[0], native[4])}`,
+          `${vector(upper)}=${vecToTex(sloped)}`,
         ],
-      ),
-      cues: witnesses,
-    },
-    {
-      id: 'section-area',
-      title: tr('Площадь сечения'),
-      lines: [`${u}=${vector(upper)}\\times${vector(level)}=${vecToTex(product)}`, ...norm.lines, `S=|${u}|=${norm.value.tex}`],
-      note: tr(
-        'Нижняя и противоположная верхняя стороны равны одному вектору основания. Одной пары равных параллельных противоположных сторон достаточно для параллелограмма. Его площадь равна длине векторного произведения соседних сторон.',
-      ),
-      cues: witnesses,
-    },
-  ] };
+        note: tr(
+          'Направим Ox вдоль {{0}}, Oz вдоль {{1}}, а Oy направим в полуплоскость, содержащую сторону {{2}}. Две нижние точки сечения стоят на одинаковой доле боковых рёбер. Горизонтальные составляющие сторон — векторы основания; наклонная сторона поднимается на оставшуюся долю бокового ребра.',
+          [
+            displayName(native[0].name) + displayName(native[1].name),
+            displayName(native[0].name) + displayName(native[4].name),
+            displayName(native[0].name) + displayName(native[3].name),
+          ],
+        ),
+        cues: witnesses,
+      },
+      {
+        id: 'section-area',
+        title: tr('Площадь сечения'),
+        lines: [`${u}=${vector(upper)}\\times${vector(level)}=${vecToTex(product)}`, ...norm.lines, `S=|${u}|=${norm.value.tex}`],
+        note: tr(
+          'Нижняя и противоположная верхняя стороны равны одному вектору основания. Одной пары равных параллельных противоположных сторон достаточно для параллелограмма. Его площадь равна длине векторного произведения соседних сторон.',
+        ),
+        cues: witnesses,
+      },
+    ],
+  };
 }
 
 export const TRACE_PROJECTED_AREA_STEP = 'traces-section-projected-area';

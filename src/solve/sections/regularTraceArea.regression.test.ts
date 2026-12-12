@@ -238,9 +238,14 @@ it.each(['ru', 'en'] as const)('publishes one checked half-height trace in %s', 
     expect(stageOf(contour?.id)).toBeGreaterThan(constructed);
     expect(stageOf(perpendicular?.id)).toBeGreaterThan(stageOf(contour?.id));
     const boundary = result.solution.steps[stageOf(contour?.id)];
-    const shownCycle = boundary.lines.find((row) => row.includes('\\cap'))?.split('=').at(-1);
+    const shownCycle = boundary.lines
+      .find((row) => row.includes('\\cap'))
+      ?.split('=')
+      .at(-1);
     expect(shownCycle).toBeTruthy();
-    expect(result.solution.steps.some(({ lines }) => lines.some((row) => row.startsWith(`${shownCycle}=`) && row.includes('\\cup')))).toBe(true);
+    expect(result.solution.steps.some(({ lines }) => lines.some((row) => row.startsWith(`${shownCycle}=`) && row.includes('\\cup')))).toBe(
+      true,
+    );
     expect(result.solution.steps.at(-1)?.lines.at(-1)?.startsWith(`S_{${shownCycle}}=`)).toBe(true);
   }
   expect(proof.applications.some(({ rule }) => rule === 'regular.transversal-division')).toBe(false);

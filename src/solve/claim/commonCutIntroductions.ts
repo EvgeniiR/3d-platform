@@ -26,18 +26,23 @@ export function parallelTracePairs(boundary: Application, applications: Readonly
   const cuts = cycle.map((point) => {
     const edge = placements.find((entry) => entry.point === point)?.edge;
     if (!edge) return;
-    const draw = [...applications.values()].find(({ binding, introduces }) =>
-      binding.kind === 'construction.parallel-intersection' && binding.point === point && introduces.includes(point),
+    const draw = [...applications.values()].find(
+      ({ binding, introduces }) =>
+        binding.kind === 'construction.parallel-intersection' && binding.point === point && introduces.includes(point),
     );
     if (draw?.binding.kind !== 'construction.parallel-intersection' || !sameLine(draw.binding.carrier, edge)) return;
     const { binding } = draw;
-    const placement = premises.find(({ claim }) =>
-      claim.kind === 'division' && claim.point === point && sameLine([claim.a, claim.b], edge),
+    const placement = premises.find(
+      ({ claim }) => claim.kind === 'division' && claim.point === point && sameLine([claim.a, claim.b], edge),
     );
-    const membership = premises.find(({ owner, claim }) =>
-      claim.kind === 'in-plane' && claim.point === point && claim.plane === plane &&
-      owner.binding.kind === 'section.parallel-membership' && owner.binding.through === binding.through &&
-      sameLine(owner.binding.direction, binding.direction),
+    const membership = premises.find(
+      ({ owner, claim }) =>
+        claim.kind === 'in-plane' &&
+        claim.point === point &&
+        claim.plane === plane &&
+        owner.binding.kind === 'section.parallel-membership' &&
+        owner.binding.through === binding.through &&
+        sameLine(owner.binding.direction, binding.direction),
     );
     if (!placement || !membership) return;
     return { draw, binding, placement: placement.owner, membership: membership.owner };
@@ -58,13 +63,15 @@ export function commonCutIntroductions(snapshot: ProofSnapshot, applications: Re
       if (binding.kind === 'section.hexagonal-prism-midlevel') {
         const { midpoint, level } = hexagonalPrismMidlevelFrame(binding);
         const marks = new Set([midpoint, ...level]);
-        const owned = new Set(app.premises.flatMap(({ app, output }) => {
-          const owner = applications.get(app);
-          const claim = owner?.outputs[output];
-          return owner?.binding.kind === 'construction.midpoint' && claim?.kind === 'division' && owner.introduces.includes(claim.point)
-            ? [claim.point]
-            : [];
-        }));
+        const owned = new Set(
+          app.premises.flatMap(({ app, output }) => {
+            const owner = applications.get(app);
+            const claim = owner?.outputs[output];
+            return owner?.binding.kind === 'construction.midpoint' && claim?.kind === 'division' && owner.introduces.includes(claim.point)
+              ? [claim.point]
+              : [];
+          }),
+        );
         if (level.every((point) => corners.has(point)) && [...marks].every((point) => owned.has(point))) cuts.push(marks);
         continue;
       }

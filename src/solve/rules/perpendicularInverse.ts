@@ -209,29 +209,38 @@ function* namedPerpendicularPyramidAxis(view: IncrementalGeometryView, first: st
   const snapshot = view.snapshot();
   const index = structuralIndex(snapshot);
   const axis = index.structure.normals.find(
-    ({ source, ring }) => source === 'pyramid-axis' && index.structure.rings.some((candidate) => candidate.square && candidate.cycle === ring),
+    ({ source, ring }) =>
+      source === 'pyramid-axis' && index.structure.rings.some((candidate) => candidate.square && candidate.cycle === ring),
   );
   if (!axis) return;
   const originalCentre = centreId(axis.ring);
   const apex = axis.line.find((point) => point !== originalCentre);
   const centrePosition = originalCentre && index.position(originalCentre);
   if (!apex || !centrePosition) return;
-  for (const [axial, base] of [[first, second], [second, first]] as const) {
+  for (const [axial, base] of [
+    [first, second],
+    [second, first],
+  ] as const) {
     while (!view.spend()) yield { kind: 'checkpoint' };
     if (!planeTriple(snapshot, base)?.every((point) => axis.ring.includes(point))) continue;
     const triple = planeTriple(snapshot, axial);
     if (!triple?.includes(apex)) continue;
     const [a, b] = triple.filter((point) => axis.ring.includes(point));
-    const start = a && index.position(a), end = b && index.position(b);
+    const start = a && index.position(a),
+      end = b && index.position(b);
     if (!start || !end || !vEq(vMid(start, end), centrePosition)) continue;
     // Use the diagonal named by the axial plane so its construction establishes the centre's membership.
     const centre = yield { kind: 'acquire', request: { kind: 'midpoint', a, b, preferredName: 'O', structural: true } };
     if (!centre) continue;
     const line = canonicalLine([apex, centre]);
-    yield row({ kind: 'perpendicular.planes', first: axial, second: base, line }, [
-      { kind: 'line-in-plane', line, plane: axial },
-      { kind: 'line-perp-plane', line, plane: base },
-    ], true);
+    yield row(
+      { kind: 'perpendicular.planes', first: axial, second: base, line },
+      [
+        { kind: 'line-in-plane', line, plane: axial },
+        { kind: 'line-perp-plane', line, plane: base },
+      ],
+      true,
+    );
   }
 }
 
@@ -405,13 +414,15 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
         };
         return;
       }
-      const requestedLineAngle = view.requestedGoals?.().some(
-        (root) =>
-          root.kind === 'angle' &&
-          root.target.kind === 'lines' &&
-          ((sameLine(root.target.first, goal.first) && sameLine(root.target.second, goal.second)) ||
-            (sameLine(root.target.second, goal.first) && sameLine(root.target.first, goal.second))),
-      );
+      const requestedLineAngle = view
+        .requestedGoals?.()
+        .some(
+          (root) =>
+            root.kind === 'angle' &&
+            root.target.kind === 'lines' &&
+            ((sameLine(root.target.first, goal.first) && sameLine(root.target.second, goal.second)) ||
+              (sameLine(root.target.second, goal.first) && sameLine(root.target.first, goal.second))),
+        );
       if (requestedLineAngle) {
         for (const [normal, diagonal] of [
           [goal.first, goal.second],
@@ -441,10 +452,14 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
               ],
               true,
             );
-            yield row({ kind: 'perpendicular.plane-direction', normal, line: diagonal, plane }, [
-              { kind: 'line-perp-plane', line: normal, plane },
-              { kind: 'line-in-plane', line: diagonal, plane },
-            ], true);
+            yield row(
+              { kind: 'perpendicular.plane-direction', normal, line: diagonal, plane },
+              [
+                { kind: 'line-perp-plane', line: normal, plane },
+                { kind: 'line-in-plane', line: diagonal, plane },
+              ],
+              true,
+            );
           }
       }
     }

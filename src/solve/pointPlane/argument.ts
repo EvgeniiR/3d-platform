@@ -17,11 +17,19 @@ export function pointPlaneArgument(
   const divisions = authoredDivisionWitnesses(question.point, source.points[question.point]);
   const tetrahedron = context.method === 'synthetic' && source.figure?.kind === 'regular-tetrahedron' ? source.figure : undefined;
   const base = tetrahedron && planeTriple(source, question.plane);
-  const tetrahedralShare = !!(tetrahedron && base && base.every((vertex) => tetrahedron.vertices.includes(vertex)) &&
-    divisions.some(({ a, b, t }) =>
-      tetrahedron.vertices.includes(a) && tetrahedron.vertices.includes(b) &&
-      base.includes(a) !== base.includes(b) && radSign(t) > 0 && radCmp(t, RAD_ONE) < 0,
-    ));
+  const tetrahedralShare = !!(
+    tetrahedron &&
+    base &&
+    base.every((vertex) => tetrahedron.vertices.includes(vertex)) &&
+    divisions.some(
+      ({ a, b, t }) =>
+        tetrahedron.vertices.includes(a) &&
+        tetrahedron.vertices.includes(b) &&
+        base.includes(a) !== base.includes(b) &&
+        radSign(t) > 0 &&
+        radCmp(t, RAD_ONE) < 0,
+    )
+  );
   const rules =
     rulesOverride ??
     pointPlaneRules(context.method, {

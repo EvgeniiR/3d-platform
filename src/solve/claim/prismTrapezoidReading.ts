@@ -16,9 +16,9 @@ export function prismTrapezoidReading(view: PresentationView) {
   const altitude = lengths.find(({ binding }) => binding.kind === 'metric.isosceles-trapezoid-altitude');
   if (altitude?.binding.kind === 'metric.isosceles-trapezoid-altitude') {
     const roles = isoscelesTrapezoidRoles(altitude.binding);
-    const legs = view.parentsOf(altitude, 'length-sq').filter(({ binding }) =>
-      binding.kind === 'metric.pythagoras' && roles?.legs.some((leg) => sameLine(leg, [binding.a, binding.b])),
-    );
+    const legs = view
+      .parentsOf(altitude, 'length-sq')
+      .filter(({ binding }) => binding.kind === 'metric.pythagoras' && roles?.legs.some((leg) => sameLine(leg, [binding.a, binding.b])));
     if (legs.length === 2) return { boundary, legs, altitude };
   }
   if (!cycle.includes(foot) || !bases[0].includes(foot)) return;

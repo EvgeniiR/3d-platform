@@ -93,7 +93,7 @@ export const STATEMENT_FIELD_WORDINGS = [
   'dihedral-side',
   'solid-name',
 ] as const;
-export type StatementPointWording = (typeof STATEMENT_POINT_WORDINGS)[number];
+type StatementPointWording = (typeof STATEMENT_POINT_WORDINGS)[number];
 export type StatementFieldWording = (typeof STATEMENT_FIELD_WORDINGS)[number];
 
 export type StatementReference =

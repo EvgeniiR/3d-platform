@@ -45,10 +45,11 @@ function retained(id: string, value: SolveInput) {
 }
 describe('checked measurement after a retained trace', () => {
   it('uses the reflected trace and trapezoid in a nonrectangular parallelepiped', () => {
-    const added = addPoint(
-      templateScene('parallelepiped', { a: '7/2', b: '4', angle: '60', h: '5', foot: 'A' }),
-      { name: 'M', role: 'aux', def: { kind: 'on-line', a: 'D', b: 'D1', t: '2/5' } },
-    );
+    const added = addPoint(templateScene('parallelepiped', { a: '7/2', b: '4', angle: '60', h: '5', foot: 'A' }), {
+      name: 'M',
+      role: 'aux',
+      def: { kind: 'on-line', a: 'D', b: 'D1', t: '2/5' },
+    });
     const taskKind = 'segment-plane-ratio';
     const value = assembleSolveInput({
       scene: added.scene,
@@ -95,30 +96,39 @@ describe('checked measurement after a retained trace', () => {
       expect(outcome.diagnostics.derivation?.gaps).toEqual([]);
     }
   });
-  it.each(['synthetic', 'traces'] as const)('widens a median share over the whole diagonal of an auxiliary parallelogram in %s', (method) => {
-    const { input: value } = input('supplement1-box-plane-a1dc1', (task) => ({
-      ...task,
-      template: { id: 'box', params: { a: '7/2', b: '6', c: '3' } },
-      slots: { plane: ['C1', 'D', 'A1'], from: ['D1'], to: ['B'] },
-    }));
-    const result = solve('segment-plane-ratio', { ...value, method });
-    if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error(`Expected a checked diagonal ratio: ${JSON.stringify(result.search)}`);
-    expect(result.solution.answerTex).toMatch(/= 1:2$/);
-    const { applications } = result.diagnostics.proof;
-    const rules = applications.map(({ rule }) => rule);
-    expect(rules.filter((rule) => rule === 'section.diagonal-midpoints')).toHaveLength(2);
-    expect(rules).toContain('centre.medians-cross');
-    expect(rules).not.toContain('section.menelaus');
-    const diagonal = applications.find(({ binding }) =>
-      binding.kind === 'section.diagonal-midpoints' &&
-      applications.some((app) => app.rule === 'construction.line-intersection' && app.introduces.includes(binding.point)),
-    );
-    if (diagonal?.binding.kind !== 'section.diagonal-midpoints') throw Error('Expected the proved intersection of the diagonals');
-    const point = diagonal.binding.point;
-    const meet = applications.find((app) => app.rule === 'construction.line-intersection' && app.introduces.includes(point));
-    expect(meet?.premises.some(({ app }) => applications.some((proof) => proof.id === app && proof.rule === 'section.transversal-nonparallel'))).toBe(true);
-    expect(result.diagnostics.derivation?.gaps).toEqual([]);
-  });
+  it.each(['synthetic', 'traces'] as const)(
+    'widens a median share over the whole diagonal of an auxiliary parallelogram in %s',
+    (method) => {
+      const { input: value } = input('supplement1-box-plane-a1dc1', (task) => ({
+        ...task,
+        template: { id: 'box', params: { a: '7/2', b: '6', c: '3' } },
+        slots: { plane: ['C1', 'D', 'A1'], from: ['D1'], to: ['B'] },
+      }));
+      const result = solve('segment-plane-ratio', { ...value, method });
+      if (!result.ok || result.diagnostics?.kind !== 'semantic-proof')
+        throw Error(`Expected a checked diagonal ratio: ${JSON.stringify(result.search)}`);
+      expect(result.solution.answerTex).toMatch(/= 1:2$/);
+      const { applications } = result.diagnostics.proof;
+      const rules = applications.map(({ rule }) => rule);
+      expect(rules.filter((rule) => rule === 'section.diagonal-midpoints')).toHaveLength(2);
+      expect(rules).toContain('centre.medians-cross');
+      expect(rules).not.toContain('section.menelaus');
+      const diagonal = applications.find(
+        ({ binding }) =>
+          binding.kind === 'section.diagonal-midpoints' &&
+          applications.some((app) => app.rule === 'construction.line-intersection' && app.introduces.includes(binding.point)),
+      );
+      if (diagonal?.binding.kind !== 'section.diagonal-midpoints') throw Error('Expected the proved intersection of the diagonals');
+      const point = diagonal.binding.point;
+      const meet = applications.find((app) => app.rule === 'construction.line-intersection' && app.introduces.includes(point));
+      expect(
+        meet?.premises.some(({ app }) =>
+          applications.some((proof) => proof.id === app && proof.rule === 'section.transversal-nonparallel'),
+        ),
+      ).toBe(true);
+      expect(result.diagnostics.derivation?.gaps).toEqual([]);
+    },
+  );
   it.each([tetra, box])('proves %s with its original X/K and independently replays', (id) => {
     const { task, input: value } = input(id),
       kind = task.kind as 'segment-plane-ratio' | 'segment-plane-length';

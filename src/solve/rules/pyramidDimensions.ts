@@ -1,5 +1,16 @@
 /** The apothem of a regular pyramid meets a native side at its proved midpoint. */
-import type { BackwardObligation, Claim, ClaimPattern, Cycle, FigureSource, LineRef, PointDefinition, ProofSnapshot, RuleBinding, Triple } from '../claim/types';
+import type {
+  BackwardObligation,
+  Claim,
+  ClaimPattern,
+  Cycle,
+  FigureSource,
+  LineRef,
+  PointDefinition,
+  ProofSnapshot,
+  RuleBinding,
+  Triple,
+} from '../claim/types';
 import { planeTriple } from '../claim/planes';
 import { RAD_ONE, radAdd, radCmp, radEq, radFromRat, radMulRat, radSign, radSquare, radSub, type Rad } from '../../math/rad';
 import { rat } from '../../math/rational';
@@ -62,7 +73,8 @@ export function squarePyramidBaseSide(figure: FigureSource | undefined, apex: st
 /** A native lateral face opposite a base vertex of a square pyramid with a stated height. */
 export function squarePyramidLateralFace(snapshot: ProofSnapshot, point: string, plane: string) {
   const figure = snapshot.figure;
-  if (figure?.kind !== 'regular-pyramid' || figure.mode !== 'side-height' || figure.base.length !== 4 || !figure.base.includes(point)) return;
+  if (figure?.kind !== 'regular-pyramid' || figure.mode !== 'side-height' || figure.base.length !== 4 || !figure.base.includes(point))
+    return;
   const face = planeTriple(snapshot, plane);
   if (!face?.includes(figure.apex) || face.includes(point)) return;
   const [a, b] = face.filter((vertex) => vertex !== figure.apex);
@@ -72,7 +84,8 @@ export function squarePyramidLateralFace(snapshot: ProofSnapshot, point: string,
 /** An opposite base vertex and a native lateral face of a regular triangular pyramid with a stated height. */
 export function triangularPyramidLateralFace(snapshot: ProofSnapshot, point: string, plane: string) {
   const figure = snapshot.figure;
-  if (figure?.kind !== 'regular-pyramid' || figure.mode !== 'side-height' || figure.base.length !== 3 || !figure.base.includes(point)) return;
+  if (figure?.kind !== 'regular-pyramid' || figure.mode !== 'side-height' || figure.base.length !== 3 || !figure.base.includes(point))
+    return;
   const triple = planeTriple(snapshot, plane);
   const side = figure.base.filter((vertex) => vertex !== point);
   if (side.length !== 2 || !triple?.includes(figure.apex) || !side.every((vertex) => triple.includes(vertex))) return;

@@ -14,20 +14,28 @@ import type { Claim, ReplayedProof, RuleBinding, Triple } from './types';
 type Division = Extract<Claim, { kind: 'division' }>;
 type Length = Extract<Claim, { kind: 'length-sq' }>;
 const interior = (t: Rad) => radSign(t) > 0 && radSign(radSub(RAD_ONE, t)) > 0;
-const from = (d: Division, apex: string) => d.a === apex ? d.t : radSub(RAD_ONE, d.t);
+const from = (d: Division, apex: string) => (d.a === apex ? d.t : radSub(RAD_ONE, d.t));
 
 function nativeParallelCuts<T extends { readonly binding: RuleBinding }>(steps: readonly T[], plane: string, endpoint?: string) {
   const cuts = steps.flatMap((draw) => {
     const { binding } = draw;
     if (binding.kind !== 'construction.parallel-intersection') return [];
     const { point, through, direction, carrier } = binding;
-    const theorem = steps.find(({ binding }) =>
-      binding.kind === 'section.thales' && binding.second[0] === through && binding.second[1] === point &&
-      sameLine(binding.first, direction) && sameLine([binding.apex, binding.first[1]], carrier),
+    const theorem = steps.find(
+      ({ binding }) =>
+        binding.kind === 'section.thales' &&
+        binding.second[0] === through &&
+        binding.second[1] === point &&
+        sameLine(binding.first, direction) &&
+        sameLine([binding.apex, binding.first[1]], carrier),
     );
-    const membership = steps.find(({ binding }) =>
-      binding.kind === 'section.parallel-membership' && binding.plane === plane && binding.point === point &&
-      binding.through === through && sameLine(binding.direction, direction),
+    const membership = steps.find(
+      ({ binding }) =>
+        binding.kind === 'section.parallel-membership' &&
+        binding.plane === plane &&
+        binding.point === point &&
+        binding.through === through &&
+        sameLine(binding.direction, direction),
     );
     return theorem && membership ? [{ draw, theorem, membership, binding }] : [];
   });
@@ -36,8 +44,12 @@ function nativeParallelCuts<T extends { readonly binding: RuleBinding }>(steps: 
   const middle = start && cuts.find(({ binding }) => binding.through === start.binding.point);
   const end = middle && cuts.find(({ binding }) => binding.through === middle.binding.point);
   if (
-    !start || !middle || !end || end === start ||
-    !sameLine(start.binding.direction, end.binding.direction) || sameLine(start.binding.direction, middle.binding.direction) ||
+    !start ||
+    !middle ||
+    !end ||
+    end === start ||
+    !sameLine(start.binding.direction, end.binding.direction) ||
+    sameLine(start.binding.direction, middle.binding.direction) ||
     (endpoint !== undefined && end.binding.point !== endpoint)
   )
     return;
@@ -79,13 +91,23 @@ export function parallelCutTrapezoidGroups(view: PresentationView) {
   if (altitude?.binding.kind !== 'metric.isosceles-trapezoid-altitude') return;
   const roles = isoscelesTrapezoidRoles(altitude.binding);
   if (!roles) return;
-  const legs = [...new Set(altitude.premises.flatMap(({ app, output }) => {
-    const producer = view.archive.get(app)!;
-    const claim = producer.outputs[output];
-    return claim.kind === 'length-sq' && roles.legs.some((edge) => sameLine(edge, claim.segment)) ? [producer] : [];
-  }))];
+  const legs = [
+    ...new Set(
+      altitude.premises.flatMap(({ app, output }) => {
+        const producer = view.archive.get(app)!;
+        const claim = producer.outputs[output];
+        return claim.kind === 'length-sq' && roles.legs.some((edge) => sameLine(edge, claim.segment)) ? [producer] : [];
+      }),
+    ),
+  ];
   if (!legs.length) return;
-  const groups = view.stages(...cuts.map(({ draw, theorem, membership }) => [draw, theorem, membership]), [boundary], legs, [altitude], [view.root]);
+  const groups = view.stages(
+    ...cuts.map(({ draw, theorem, membership }) => [draw, theorem, membership]),
+    [boundary],
+    legs,
+    [altitude],
+    [view.root],
+  );
   if (groups.slice(0, 3).every((stage) => view.introductions(stage) === 1)) return groups;
 }
 
@@ -116,21 +138,28 @@ function equalLegsReading(node: SemanticExplanationNode, inferences: ReadonlyMap
   if (node.introductions.length || node.inferences.some(({ binding }) => binding.kind === 'metric.isosceles-trapezoid-altitude')) return;
   const rule = node.inferences.find(({ binding }) => binding.kind === 'metric.congruent-corner-cuts');
   if (rule?.binding.kind !== 'metric.congruent-corner-cuts') return;
-  const height = [...inferences.values()].find(({ binding, premises }) =>
-    binding.kind === 'metric.isosceles-trapezoid-altitude' && premises.some(({ evidence }) => evidence.app === rule.owner),
+  const height = [...inferences.values()].find(
+    ({ binding, premises }) =>
+      binding.kind === 'metric.isosceles-trapezoid-altitude' && premises.some(({ evidence }) => evidence.app === rule.owner),
   );
   if (!height) return;
   const { carriers, chords } = rule.binding;
   const facts = rule.premises.map(({ claim }) => claim);
-  const sides = carriers.map(([apex, ...ends], i) => ends.map((end, j) => {
-    const point = chords[i][j];
-    const d = facts.find((claim): claim is Division => claim.kind === 'division' && claim.point === point && sameLine([claim.a, claim.b], [apex, end]));
-    const native = facts.find((claim): claim is Length => claim.kind === 'length-sq' && sameLine(claim.segment, [apex, end]));
-    return d && native && radMul(radSquare(from(d, apex)), native.value);
-  }));
+  const sides = carriers.map(([apex, ...ends], i) =>
+    ends.map((end, j) => {
+      const point = chords[i][j];
+      const d = facts.find(
+        (claim): claim is Division => claim.kind === 'division' && claim.point === point && sameLine([claim.a, claim.b], [apex, end]),
+      );
+      const native = facts.find((claim): claim is Length => claim.kind === 'length-sq' && sameLine(claim.segment, [apex, end]));
+      return d && native && radMul(radSquare(from(d, apex)), native.value);
+    }),
+  );
   const [first, second] = sides[0];
   if (!first || !second || !sides[1][0] || !sides[1][1] || !radEq(first, sides[1][0]) || !radEq(second, sides[1][1])) return;
-  const lengths = node.assertions.flatMap(({ evidence, claim }) => evidence.app === rule.owner && claim.kind === 'length-sq' ? [claim] : []);
+  const lengths = node.assertions.flatMap(({ evidence, claim }) =>
+    evidence.app === rule.owner && claim.kind === 'length-sq' ? [claim] : [],
+  );
   if (lengths.length !== 2 || !radEq(lengths[0].value, lengths[1].value)) return;
   const { polygon, plain } = names;
   const triangles = carriers.map(([apex], i): Triple => [chords[i][0], apex, chords[i][1]]);
@@ -161,20 +190,23 @@ function trapezoidHeightReading(node: SemanticExplanationNode, inferences: Reado
   if (foot?.kind !== 'construction.foot-line' || theorem?.binding.kind !== 'metric.isosceles-trapezoid-altitude') return;
   const { vertex, bases } = theorem.binding;
   if (vertex !== foot.point || theorem.binding.foot !== foot.foot || !sameLine(foot.line, bases[0])) return;
-  const length = node.assertions.map(({ claim }) => claim).find((claim): claim is Length =>
-    claim.kind === 'length-sq' && sameLine(claim.segment, [vertex, foot.foot]),
-  );
+  const length = node.assertions
+    .map(({ claim }) => claim)
+    .find((claim): claim is Length => claim.kind === 'length-sq' && sameLine(claim.segment, [vertex, foot.foot]));
   if (!length) return;
   const height = namedIsoscelesHeight(theorem, length, names.polygon);
   if (!height) return;
   const amounts = bases.map((base) => {
     const source = theorem.premises.find(({ claim }) => claim.kind === 'length-sq' && sameLine(claim.segment, base));
     const measure = source && inferences.get(source.evidence.app);
-    if (measure?.binding.kind !== 'section.scale-length' || source?.claim.kind !== 'length-sq' || !node.owners.includes(measure.owner)) return;
+    if (measure?.binding.kind !== 'section.scale-length' || source?.claim.kind !== 'length-sq' || !node.owners.includes(measure.owner))
+      return;
     const { first, second } = measure.binding;
-    const factor = measure.premises.flatMap(({ claim }) =>
-      claim.kind === 'directed-scale' || claim.kind === 'equal-directed-segments' ? [directedScaleValue(claim, first, second)] : [],
-    ).find((value) => value && radSign(value) > 0);
+    const factor = measure.premises
+      .flatMap(({ claim }) =>
+        claim.kind === 'directed-scale' || claim.kind === 'equal-directed-segments' ? [directedScaleValue(claim, first, second)] : [],
+      )
+      .find((value) => value && radSign(value) > 0);
     if (!factor) return;
     return `${names.polygon(base)}=${radToTex(factor)}\\cdot ${names.polygon(second)}=${rootValue(source.claim.value).tex}`;
   });
@@ -187,7 +219,8 @@ function trapezoidHeightReading(node: SemanticExplanationNode, inferences: Reado
     ),
     lines: [
       `${names.polygon([vertex, foot.foot])}\\perp ${names.polygon(bases[0])},\\quad ${names.polygon([foot.foot])}\\in ${names.polygon(bases[0])}`,
-      amounts[0], amounts[1],
+      amounts[0],
+      amounts[1],
       ...height,
     ],
   };
@@ -200,11 +233,16 @@ export function parallelCutChainReading(
   names: Names,
 ) {
   const goal = root?.binding;
-  if (goal?.kind !== 'section.area-goal' && (goal?.kind !== 'measure.trace-meeting' || goal.measure !== 'ratio'))
+  if (goal?.kind !== 'section.area-goal' && (goal?.kind !== 'measure.trace-meeting' || goal.measure !== 'ratio')) return;
+  if (
+    !node.inferences.some(
+      ({ binding }) =>
+        binding.kind === 'section.thales' ||
+        binding.kind === 'metric.congruent-corner-cuts' ||
+        binding.kind === 'metric.isosceles-trapezoid-altitude',
+    )
+  )
     return;
-  if (!node.inferences.some(({ binding }) =>
-    binding.kind === 'section.thales' || binding.kind === 'metric.congruent-corner-cuts' || binding.kind === 'metric.isosceles-trapezoid-altitude',
-  )) return;
   const cuts = nativeParallelCuts([...inferences.values()], goal.plane, goal.kind === 'measure.trace-meeting' ? goal.point : undefined);
   if (!cuts) return;
   if (goal.kind === 'section.area-goal') {
@@ -212,24 +250,29 @@ export function parallelCutChainReading(
     if (metric) return metric;
   }
   if (node.introductions.length !== 1) return;
-  const cut = cuts.find(({ draw, theorem, membership }) =>
-    draw.owner === node.introductions[0].owner && node.owners.includes(theorem.owner) && node.owners.includes(membership.owner),
+  const cut = cuts.find(
+    ({ draw, theorem, membership }) =>
+      draw.owner === node.introductions[0].owner && node.owners.includes(theorem.owner) && node.owners.includes(membership.owner),
   );
   if (!cut || cut.theorem.binding.kind !== 'section.thales') return;
   const { point, through, direction, carrier, plane } = cut.binding;
-  const { apex, first: [near, far] } = cut.theorem.binding;
+  const {
+    apex,
+    first: [near, far],
+  } = cut.theorem.binding;
   const premises = cut.theorem.premises.map(({ claim }) => claim);
-  const before = premises.find((claim): claim is Division => claim.kind === 'division' && claim.point === through && sameLine([claim.a, claim.b], [apex, near]));
-  const after = node.assertions.find(({ evidence, claim }) =>
-    evidence.app === cut.theorem.owner && claim.kind === 'division' && claim.point === point && sameLine([claim.a, claim.b], carrier),
+  const before = premises.find(
+    (claim): claim is Division => claim.kind === 'division' && claim.point === through && sameLine([claim.a, claim.b], [apex, near]),
+  );
+  const after = node.assertions.find(
+    ({ evidence, claim }) =>
+      evidence.app === cut.theorem.owner && claim.kind === 'division' && claim.point === point && sameLine([claim.a, claim.b], carrier),
   )?.claim;
   if (!before || after?.kind !== 'division') return;
   const t = from(before, apex);
   if (!interior(t) || !radEq(t, from(after, apex))) return;
   const facts = originalDivisions(cut.theorem, inferences);
-  const reversed = facts.find((d) =>
-    d.point === through && d.a === near && d.b === apex && radEq(from(d, apex), t),
-  );
+  const reversed = facts.find((d) => d.point === through && d.a === near && d.b === apex && radEq(from(d, apex), t));
   const parentSide = facts.find((d) => d.point === through && [d.a, d.b].includes(apex) && !sameLine([d.a, d.b], [apex, near]));
   const old = parentSide && facts.find((d) => d.point === near && sameLine([d.a, d.b], [parentSide.a, parentSide.b]));
   const x = parentSide && from(parentSide, apex);
@@ -238,9 +281,12 @@ export function parallelCutChainReading(
   const quotient = x && y && interior(x) && interior(y) && radDiv(x, y);
   const { plain, polygon } = names;
   const ratio = (a: string, b: string, c: string) => `\\dfrac{${polygon([a, b])}}{${polygon([a, c])}}`;
-  const value = (d: Division, measuredFrom: string) => d.a === measuredFrom || radEq(d.t, from(d, measuredFrom))
-    ? radToTex(d.t) : `1-${radToTex(d.t)}=${radToTex(from(d, measuredFrom))}`;
-  const triangles: readonly Triple[] = [[apex, through, point], [apex, near, far]];
+  const value = (d: Division, measuredFrom: string) =>
+    d.a === measuredFrom || radEq(d.t, from(d, measuredFrom)) ? radToTex(d.t) : `1-${radToTex(d.t)}=${radToTex(from(d, measuredFrom))}`;
+  const triangles: readonly Triple[] = [
+    [apex, through, point],
+    [apex, near, far],
+  ];
   const half = radEq(t, radFromRat(rat(1, 2)));
   const substitution =
     quotient && radEq(quotient, t) && whole && x && y && parentSide && old
@@ -254,9 +300,11 @@ export function parallelCutChainReading(
     note: `${tr(
       'Через {{0}} проводим в плоскости ({{1}}) прямую, параллельную {{2}}, до пересечения с {{3}} в {{4}}. Эта прямая лежит в секущей плоскости, поскольку {{0}} принадлежит ей и она параллельна направлению {{2}}.',
       [plain([through]), names.plainPlane(plane), plain(direction), plain(carrier), plain([point])],
-    )} ${half
-      ? tr('В треугольнике {{0}} это средняя линия, поскольку {{1}} — середина стороны.', [plain(triangles[1]), plain([through])])
-      : tr('Треугольники {{0}} и {{1}} подобны по двум углам.', triangles.map(plain))}`,
+    )} ${
+      half
+        ? tr('В треугольнике {{0}} это средняя линия, поскольку {{1}} — середина стороны.', [plain(triangles[1]), plain([through])])
+        : tr('Треугольники {{0}} и {{1}} подобны по двум углам.', triangles.map(plain))
+    }`,
     lines: [
       `${polygon([through, point])}\\parallel ${polygon(direction)},\\quad ${polygon([point])}\\in[${polygon(carrier)}]`,
       ...substitution.facts,

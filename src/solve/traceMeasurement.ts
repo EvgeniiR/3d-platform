@@ -161,7 +161,11 @@ export const measureTraceSection: TraceMeasure = (kind, input, { route, polygon,
   if (axialCut) return finish(axialCut, `S = ${lengthAnswer(polygonArea(polygon))}`);
   const homothetic = kind === 'section' ? tracePyramidHomotheticArea(input, figure, route, ratios, given, polygon, labels) : null;
   if (homothetic?.contour) return finish([homothetic.contour, ...homothetic.steps], `S = ${lengthAnswer(polygonArea(polygon))}`);
-  if (homothetic) return finish(wholeSection(route, ratios, (tail) => [...tail, ...homothetic.steps]), `S = ${lengthAnswer(polygonArea(polygon))}`);
+  if (homothetic)
+    return finish(
+      wholeSection(route, ratios, (tail) => [...tail, ...homothetic.steps]),
+      `S = ${lengthAnswer(polygonArea(polygon))}`,
+    );
   const projection = kind === 'section' ? traceBaseProjection(input, figure, route, ratios, given, polygon, labels) : null;
   if (projection) {
     const construction = readProjectedTraceConstruction(figure, route, ratios, polygon, labels);

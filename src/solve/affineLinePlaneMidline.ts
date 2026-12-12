@@ -72,11 +72,15 @@ export function affineMidlineLinePlane(
         title: tr('Направление прямой {{0}}', [`${name(first)}${name(second)}`]),
         note: radEq(a.share, radFromRat(rat(1, 2)))
           ? tr('Точки {{0}} и {{1}} — середины сторон треугольника {{2}}. Вычитаем векторы с общим началом {{3}}.', [
-              name(first), name(second), triangle, name(apex),
+              name(first),
+              name(second),
+              triangle,
+              name(apex),
             ])
-          : tr('Точки {{0}} и {{1}} отсекают на двух сторонах треугольника {{2}} одинаковые доли от вершины {{3}}. Вычитаем векторы с этим общим началом.', [
-              name(first), name(second), triangle, name(apex),
-            ]),
+          : tr(
+              'Точки {{0}} и {{1}} отсекают на двух сторонах треугольника {{2}} одинаковые доли от вершины {{3}}. Вычитаем векторы с этим общим началом.',
+              [name(first), name(second), triangle, name(apex)],
+            ),
         lines: [
           `${firstRay}=${length}\\,${u},\\quad ${secondRay}=${length}\\,${v}`,
           `${target}=${secondRay}-${firstRay}=${length}\\left(${v}-${u}\\right)`,

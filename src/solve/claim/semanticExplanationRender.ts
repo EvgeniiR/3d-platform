@@ -9,7 +9,12 @@ import { hexagonSideExtensions } from '../rules/regularTransversal';
 import { parallelRelation } from '../rules/parallelTransport';
 import { traceConstructionReading, trapezoidLengthComparisonReading } from './traceConstructionReading';
 import { adjacentCosineReading, namedIsoscelesHeight } from './prismTrapezoidReading';
-import { homotheticAreaCycles, homotheticBaseAreaOrder, homotheticBaseMidpointReading, homotheticSectionReading } from './homotheticSectionReading';
+import {
+  homotheticAreaCycles,
+  homotheticBaseAreaOrder,
+  homotheticBaseMidpointReading,
+  homotheticSectionReading,
+} from './homotheticSectionReading';
 import { translatedChordReading } from './translatedChordReading';
 import { translatedBaseTraceReading } from './translatedBaseTraceReading';
 import { traceSimilarityReading } from './traceSimilarityReading';
@@ -162,12 +167,16 @@ function exteriorHexagonAltitude(inference: SemanticInference) {
   const far = binding.side.find((point) => point !== near);
   if (!near || !far) return undefined;
   const division = inference.premises.find(({ claim }) => claim.kind === 'division' && claim.point === binding.foot);
-  if (division?.claim.kind !== 'division' || ![division.claim.a, division.claim.b].includes(near) || ![division.claim.a, division.claim.b].includes(far))
+  if (
+    division?.claim.kind !== 'division' ||
+    ![division.claim.a, division.claim.b].includes(near) ||
+    ![division.claim.a, division.claim.b].includes(far)
+  )
     return undefined;
   const share = division.claim.a === near ? division.claim.t : radSub(RAD_ONE, division.claim.t);
   if (radSign(share) >= 0) return undefined;
-  const length = inference.premises.find(({ claim }) =>
-    claim.kind === 'length-sq' && stableKey(canonicalLine(claim.segment)) === stableKey(canonicalLine(binding.side)),
+  const length = inference.premises.find(
+    ({ claim }) => claim.kind === 'length-sq' && stableKey(canonicalLine(claim.segment)) === stableKey(canonicalLine(binding.side)),
   )?.claim;
   if (length?.kind !== 'length-sq') return undefined;
   return { vertex: binding.vertex, foot: binding.foot, near, far, division: division.evidence.app, length };
@@ -1023,12 +1032,14 @@ function renderNodeRows(
     whole;
   const { lateralReading } = whole;
   const localInferences = new Map(node.inferences.map((inference) => [inference.owner, inference]));
-  const exteriorAltitudes = new Map(node.inferences.flatMap((inference) => {
-    const altitude = exteriorHexagonAltitude(inference);
-    return altitude && node.introductions.some(({ point, owner }) => point === altitude.foot && owner === altitude.division)
-      ? [[inference.owner, altitude] as const]
-      : [];
-  }));
+  const exteriorAltitudes = new Map(
+    node.inferences.flatMap((inference) => {
+      const altitude = exteriorHexagonAltitude(inference);
+      return altitude && node.introductions.some(({ point, owner }) => point === altitude.foot && owner === altitude.division)
+        ? [[inference.owner, altitude] as const]
+        : [];
+    }),
+  );
   const supporting = whole.supporting.get(node.id) ?? new Set<string>();
   const isRoot = (evidence: EvidenceRef) => !!rootEvidence && evidenceKey(evidence) === evidenceKey(rootEvidence);
   const rootInference = rootEvidence && inferences.get(rootEvidence.app);
@@ -1046,19 +1057,30 @@ function renderNodeRows(
     const radius = inference.arithmetic.namedIntermediates?.find((entry) => entry.role === 'base-inradius-squared');
     if (!radius || radius.cycle.length !== 4) return undefined;
     const centre = inference.premises.find(({ claim }) => claim.kind === 'polygon-centre' && claim.point === binding.centre)?.claim;
-    const side = inference.premises.find(({ claim }) =>
-      claim.kind === 'length-sq' && stableKey(canonicalLine(claim.segment)) === stableKey(canonicalLine(binding.side)),
+    const side = inference.premises.find(
+      ({ claim }) => claim.kind === 'length-sq' && stableKey(canonicalLine(claim.segment)) === stableKey(canonicalLine(binding.side)),
     )?.claim;
-    if (centre?.kind !== 'polygon-centre' || side?.kind !== 'length-sq' ||
-        factKey({ kind: 'convex-polygon', cycle: centre.cycle }) !== factKey({ kind: 'convex-polygon', cycle: radius.cycle })) return undefined;
+    if (
+      centre?.kind !== 'polygon-centre' ||
+      side?.kind !== 'length-sq' ||
+      factKey({ kind: 'convex-polygon', cycle: centre.cycle }) !== factKey({ kind: 'convex-polygon', cycle: radius.cycle })
+    )
+      return undefined;
     const sum = result.expression === undefined ? undefined : expressions.get(result.expression);
     if (sum?.kind !== 'operation' || sum.operation !== 'add' || !sum.operands.includes(radius.expression)) return undefined;
     const [first, second] = sum.operands;
     const height = expressions.get(first === radius.expression ? second : first);
     const radiusValue = expressions.get(radius.expression)?.value;
-    if (height?.kind !== 'quantity' || height.source?.kind !== 'pyramid-height-squared' || height.source.apex !== binding.apex ||
-        factKey({ kind: 'convex-polygon', cycle: height.source.cycle }) !== factKey({ kind: 'convex-polygon', cycle: radius.cycle }) ||
-        !height.value || !radiusValue || !radEq(radiusValue, radMulRat(side.value, rat(1, 4)))) return undefined;
+    if (
+      height?.kind !== 'quantity' ||
+      height.source?.kind !== 'pyramid-height-squared' ||
+      height.source.apex !== binding.apex ||
+      factKey({ kind: 'convex-polygon', cycle: height.source.cycle }) !== factKey({ kind: 'convex-polygon', cycle: radius.cycle }) ||
+      !height.value ||
+      !radiusValue ||
+      !radEq(radiusValue, radMulRat(side.value, rat(1, 4)))
+    )
+      return undefined;
     return { binding, centre: binding.centre, side, radius, radiusValue, heightValue: height.value };
   };
   const { perpendicularCarrier, prismChordComparison } = naming;
@@ -1084,20 +1106,23 @@ function renderNodeRows(
     if (opening && paragraphKnowsPoints(opening, [...rootInference.definitions.map(({ point }) => point), projectedDihedral.at]))
       return owner;
   })();
-  const sectionCycle = (cycle: readonly string[]) => naming.sectionOrder &&
-    factKey({ kind: 'convex-polygon', cycle: naming.sectionOrder }) === factKey({ kind: 'convex-polygon', cycle })
-    ? naming.sectionOrder
-    : cycle;
+  const sectionCycle = (cycle: readonly string[]) =>
+    naming.sectionOrder && factKey({ kind: 'convex-polygon', cycle: naming.sectionOrder }) === factKey({ kind: 'convex-polygon', cycle })
+      ? naming.sectionOrder
+      : cycle;
   const contourCycle = rootInference?.binding.kind === 'section.area-goal' ? sectionCycle(rootInference.binding.cycle) : undefined;
   const printedContour = (cycle: readonly string[]) =>
-    contourCycle && factKey({ kind: 'convex-polygon', cycle }) === factKey({ kind: 'convex-polygon', cycle: contourCycle }) ? contourCycle : cycle;
+    contourCycle && factKey({ kind: 'convex-polygon', cycle }) === factKey({ kind: 'convex-polygon', cycle: contourCycle })
+      ? contourCycle
+      : cycle;
   const baseAreaOrder = homotheticBaseAreaOrder(rootInference, inferences, naming.sectionOrder);
   const printedAreaContour = (claim: Extract<Claim, { kind: 'polygon-area-sq' }>) =>
     baseAreaOrder && factKey(claim) === baseAreaOrder.fact ? baseAreaOrder.cycle : printedContour(claim.cycle);
   const isoscelesSectionFoot = node.inferences
-    .flatMap(({ binding, premises }) => binding.kind === 'metric.isosceles-trapezoid-altitude'
-      ? premises.filter(({ claim }) => claim.kind === 'foot-line' && claim.foot === binding.foot)
-      : [],
+    .flatMap(({ binding, premises }) =>
+      binding.kind === 'metric.isosceles-trapezoid-altitude'
+        ? premises.filter(({ claim }) => claim.kind === 'foot-line' && claim.foot === binding.foot)
+        : [],
     )
     .find(({ evidence }) => localInferences.get(evidence.app)?.binding.kind === 'construction.foot-line');
   const skewOpening = (() => {
@@ -1111,7 +1136,13 @@ function renderNodeRows(
     if (!opening || opening.id !== nodeId || opening.owners.includes(rootInference.owner)) return;
     const earlier = checked.nodes.slice(0, checked.nodes.indexOf(opening) + 1);
     if (earlier.some((paragraph) => paragraph.owners.includes(metric.evidence.app))) return;
-    if (!paragraphKnowsPoints(opening, rootInference.definitions.map(({ point }) => point))) return;
+    if (
+      !paragraphKnowsPoints(
+        opening,
+        rootInference.definitions.map(({ point }) => point),
+      )
+    )
+      return;
     return {
       node: opening.id,
       binding,
@@ -1405,7 +1436,9 @@ function renderNodeRows(
     if (
       triangleRight?.binding.kind === 'perpendicular.three' &&
       (placement?.kind === 'projection.foot-line' || placement?.kind === 'projection.foot-plane') &&
-      triangleRight.premises.some(({ claim, evidence }) => evidence.app === owner && (claim.kind === 'foot-line' || claim.kind === 'foot-plane'))
+      triangleRight.premises.some(
+        ({ claim, evidence }) => evidence.app === owner && (claim.kind === 'foot-line' || claim.kind === 'foot-plane'),
+      )
     )
       return true;
     if (
@@ -1541,7 +1574,11 @@ function renderNodeRows(
     ...node.inferences.flatMap(({ owner, conclusions }) =>
       coveredSquareInferences.has(owner) || foldedDihedralSquare.has(owner) ? conclusions : [],
     ),
-    ...(compareHere && sharedVolumeOutputs ? sharedVolumeOutputs : sharedComparison ? [sharedComparison.volume] : (volumeChain?.held ?? [])),
+    ...(compareHere && sharedVolumeOutputs
+      ? sharedVolumeOutputs
+      : sharedComparison
+        ? [sharedComparison.volume]
+        : (volumeChain?.held ?? [])),
     ...(axialSection ? [axialSection.diameter] : []),
     ...(triangularSurface ? inferences.get(triangularSurface.transfer)!.conclusions : []),
   ];
@@ -2446,9 +2483,10 @@ function renderNodeRows(
       }
     }
     if (b.kind === 'angle.isosceles-apex')
-      return tr('Высота равнобедренного треугольника {{0}} делит основание {{1}} и угол при {{2}} пополам. Синус половины угла равен половине основания, делённой на боковую сторону. Применяем формулу cos(2α) = 1 − 2sin²α.', [
-        names.plain([b.a, b.at, b.b]), line([b.a, b.b]), names.plain([b.at]),
-      ]);
+      return tr(
+        'Высота равнобедренного треугольника {{0}} делит основание {{1}} и угол при {{2}} пополам. Синус половины угла равен половине основания, делённой на боковую сторону. Применяем формулу cos(2α) = 1 − 2sin²α.',
+        [names.plain([b.a, b.at, b.b]), line([b.a, b.b]), names.plain([b.at])],
+      );
     if (b.kind === 'angle.equilateral-median')
       return tr('В равностороннем треугольнике {{0}} точка {{1}} — середина стороны {{2}}. Медиана {{3}} делит угол при {{4}} пополам.', [
         names.plain([b.at, b.side, b.other]),
@@ -2491,7 +2529,10 @@ function renderNodeRows(
         .map((point, i) => [point, b.cycle[(i + 1) % 4]] as const)
         .filter((side) => !b.bases.some((base) => side.every((point) => base.includes(point))));
       if (inference.premises.some(({ evidence }) => inferences.get(evidence.app)?.binding.kind === 'metric.pythagoras'))
-        return tr('Боковые стороны {{0}} и {{1}} равны. Находим высоту равнобедренной трапеции по теореме Пифагора: второй катет равен полуразности оснований.', legs.map(line));
+        return tr(
+          'Боковые стороны {{0}} и {{1}} равны. Находим высоту равнобедренной трапеции по теореме Пифагора: второй катет равен полуразности оснований.',
+          legs.map(line),
+        );
       return tr(
         'Стороны {{0}} и {{1}} параллельны и имеют разные длины, а боковые стороны {{2}} и {{3}} равны. Трапеция равнобедренная. Отступ от конца большего основания до основания высоты равен полуразности оснований. Высоту находим по теореме Пифагора.',
         [...b.bases, ...legs].map(line),
@@ -3152,15 +3193,31 @@ function renderNodeRows(
       const { apex, point, projection, centre, vertex, midpoint } = b;
       return tr(
         'Точки {{0}} и {{1}} отсекают равные доли на сторонах треугольника {{2}}. Поэтому {{3}} параллелен высоте {{4}} и перпендикулярен медиане. Точка {{1}} — проекция {{0}} на основание. Находим {{5}} по теореме Пифагора.',
-        [names.plain([point]), names.plain([projection]), names.plain([vertex, apex, centre]), line([point, projection]), line([apex, centre]), line([point, midpoint])],
+        [
+          names.plain([point]),
+          names.plain([projection]),
+          names.plain([vertex, apex, centre]),
+          line([point, projection]),
+          line([apex, centre]),
+          line([point, midpoint]),
+        ],
       );
     }
     if (b.kind === 'pyramid.face-apothem') {
       const centre = b.centre;
-      if (centre && node.assertions.some((assertion) => assertion.evidence.app === inference.owner && squarePyramidApothem(inference, assertion))) {
+      if (
+        centre &&
+        node.assertions.some((assertion) => assertion.evidence.app === inference.owner && squarePyramidApothem(inference, assertion))
+      ) {
         return tr(
           'В равнобедренной грани медиана {{0}} перпендикулярна {{1}}. Высота пирамиды {{2}} перпендикулярна основанию, поэтому треугольник {{3}} прямоугольный. Его катет {{4}} — радиус вписанной в квадрат окружности, равный половине стороны.',
-          [line([b.apex, b.midpoint]), line(b.side), line([b.apex, centre]), names.plain([b.apex, centre, b.midpoint]), line([centre, b.midpoint])],
+          [
+            line([b.apex, b.midpoint]),
+            line(b.side),
+            line([b.apex, centre]),
+            names.plain([b.apex, centre, b.midpoint]),
+            line([centre, b.midpoint]),
+          ],
         );
       }
       const radius = inference.arithmetic.namedIntermediates?.[0];
@@ -4348,9 +4405,12 @@ function renderNodeRows(
         return tr(
           'В правильном шестиугольнике угол {{0}} равен 120°. Он тупой, поэтому основание перпендикуляра {{1}} лежит на продолжении {{2}} за {{3}}, а угол {{4}} равен 60°. В прямоугольном треугольнике {{5}} находим катет {{6}} через синус этого угла.',
           [
-            names.plain([exterior.vertex, exterior.near, exterior.far]), names.plain([exterior.foot]),
-            line([exterior.far, exterior.near]), names.plain([exterior.near]),
-            names.plain([exterior.vertex, exterior.near, exterior.foot]), names.plain([exterior.vertex, exterior.foot, exterior.near]),
+            names.plain([exterior.vertex, exterior.near, exterior.far]),
+            names.plain([exterior.foot]),
+            line([exterior.far, exterior.near]),
+            names.plain([exterior.near]),
+            names.plain([exterior.vertex, exterior.near, exterior.foot]),
+            names.plain([exterior.vertex, exterior.foot, exterior.near]),
             line([exterior.vertex, exterior.foot]),
           ],
         );
@@ -4651,9 +4711,7 @@ function renderNodeRows(
         return;
       case 'line-perp-plane': {
         if (coincidentNormal?.transfer === assertion.evidence.app) return;
-        add(
-          `${line(coincidentNormal?.criterion === assertion.evidence.app ? coincidentNormal.carrier : c.line)}\\perp ${plane(c.plane)}`,
-        );
+        add(`${line(coincidentNormal?.criterion === assertion.evidence.app ? coincidentNormal.carrier : c.line)}\\perp ${plane(c.plane)}`);
         return;
       }
       case 'line-plane-parallel':
@@ -5532,10 +5590,12 @@ function renderNodeRows(
     }
     displayedOwners.add(owner);
     const ownerInference = inferences.get(owner);
-    const namedApothem = ownerInference && node.assertions
-      .filter((assertion) => assertion.evidence.app === owner)
-      .map((assertion) => squarePyramidApothem(ownerInference, assertion))
-      .find((reading) => reading !== undefined);
+    const namedApothem =
+      ownerInference &&
+      node.assertions
+        .filter((assertion) => assertion.evidence.app === owner)
+        .map((assertion) => squarePyramidApothem(ownerInference, assertion))
+        .find((reading) => reading !== undefined);
     const endpointTrace =
       ownerInference &&
       rootInference?.binding.kind === 'section.area-goal' &&
@@ -5882,7 +5942,11 @@ function renderNodeRows(
         )
       : [];
     for (const stated of ownerAssertions) {
-      if (owner === isoscelesSectionFoot?.evidence.app && (stated.claim.kind === 'on-line' || stated.claim.kind === 'orthogonal-directions')) continue;
+      if (
+        owner === isoscelesSectionFoot?.evidence.app &&
+        (stated.claim.kind === 'on-line' || stated.claim.kind === 'orthogonal-directions')
+      )
+        continue;
       if (pyramidAltitude?.foot === owner && stated.claim.kind === 'foot-plane') continue;
       if (
         distanceReflection?.binding.kind === 'distance.central-symmetry' &&
@@ -5902,8 +5966,7 @@ function renderNodeRows(
         const onVertexLevel = comparedChords.feet.some(({ chord, onVertexLevel }) => chord.app === owner && onVertexLevel);
         const equivalent = [line(onVertexLevel ? comparedChords.translated : chordReference.segment)];
         if (owner === comparedChords.translationOwner) equivalent.unshift(line(chordReference.segment));
-        for (const assertion of displayedChords)
-          if (assertion.claim.kind === 'length-sq') equivalent.push(line(assertion.claim.segment));
+        for (const assertion of displayedChords) if (assertion.claim.kind === 'length-sq') equivalent.push(line(assertion.claim.segment));
         add([...new Set(equivalent), rootValue(chordReference.value).tex].join('='));
         continue;
       }
@@ -6186,19 +6249,27 @@ function renderNodeRows(
       if (namedApothem && assertion.claim.kind === 'length-sq') {
         const { line } = pointNames(activeNaming);
         const { binding, centre, side, radiusValue, heightValue } = namedApothem;
-        const rise = line([binding.apex, centre]), inradius = line([centre, binding.midpoint]);
-        const height = rootValue(heightValue), radius = rootValue(radiusValue);
+        const rise = line([binding.apex, centre]),
+          inradius = line([centre, binding.midpoint]);
+        const height = rootValue(heightValue),
+          radius = rootValue(radiusValue);
         const slant = line([binding.apex, binding.midpoint]);
-        add(`${rise}=${height.tex},\\quad ${inradius}=\\dfrac{${line(binding.side)}}{2}=${dividedSubstitutionTex(rootValue(side.value).tex, '2')}=${radius.tex}`);
+        add(
+          `${rise}=${height.tex},\\quad ${inradius}=\\dfrac{${line(binding.side)}}{2}=${dividedSubstitutionTex(rootValue(side.value).tex, '2')}=${radius.tex}`,
+        );
         const squared = (value: typeof height) => `${valueInContextTex(value, 'power-base')}^2`;
-        add(`${slant}=\\sqrt{${rise}^2+${inradius}^2}=\\sqrt{${squared(height)}+${squared(radius)}}=${rootValue(assertion.claim.value).tex}`);
+        add(
+          `${slant}=\\sqrt{${rise}^2+${inradius}^2}=\\sqrt{${squared(height)}+${squared(radius)}}=${rootValue(assertion.claim.value).tex}`,
+        );
         continue;
       }
       if (ownerInference?.binding.kind === 'pyramid.projected-median-length' && assertion.claim.kind === 'length-sq') {
         const { apex, point, projection, centre, vertex, midpoint, side } = ownerInference.binding;
         const division = ownerInference.premises.find(({ claim }) => claim.kind === 'division' && claim.point === point)?.claim;
         const sideLength = ownerInference.premises.find(({ claim }) => claim.kind === 'length-sq')?.claim;
-        const height = checked.expressions.find((entry) => entry.kind === 'quantity' && entry.source?.kind === 'pyramid-height-squared' && entry.source.apex === apex);
+        const height = checked.expressions.find(
+          (entry) => entry.kind === 'quantity' && entry.source?.kind === 'pyramid-height-squared' && entry.source.apex === apex,
+        );
         if (division?.kind !== 'division' || sideLength?.kind !== 'length-sq' || !height?.value)
           throw new UnsupportedDisplay('The projected median is missing its checked lengths');
         const medianSquare = radMulRat(sideLength.value, rat(3, 4));
@@ -6208,21 +6279,32 @@ function renderNodeRows(
         const rise = rootValue(radMul(radSquare(t), height.value));
         const runShare = radSub(RAD_ONE, radMulRat(t, rat(2, 3)));
         const run = rootValue(radMul(radSquare(runShare), medianSquare));
-        const full = line([vertex, midpoint]), vertical = line([point, projection]), horizontal = line([projection, midpoint]);
+        const full = line([vertex, midpoint]),
+          vertical = line([point, projection]),
+          horizontal = line([projection, midpoint]);
         const slant = line([point, midpoint]);
         add(`${line([apex, centre])}=${rootValue(height.value).tex},\\quad ${full}=\\dfrac{${line(side)}\\sqrt{3}}{2}=${medianLength.tex}`);
         add(`${vertical}=${valueInContextTex(t, 'factor')}\\cdot ${line([apex, centre])}=${rise.tex}`);
-        add(`${horizontal}=\\left(1-\\tfrac23\\cdot ${valueInContextTex(t, 'factor')}\\right)${full}=${valueInContextTex(runShare, 'factor')}\\cdot ${valueInContextTex(medianLength, 'factor')}=${run.tex}`);
-        add(`${slant}=\\sqrt{${vertical}^2+${horizontal}^2}=\\sqrt{${valueInContextTex(rise, 'power-base')}^2+${valueInContextTex(run, 'power-base')}^2}=${rootValue(assertion.claim.value).tex}`);
+        add(
+          `${horizontal}=\\left(1-\\tfrac23\\cdot ${valueInContextTex(t, 'factor')}\\right)${full}=${valueInContextTex(runShare, 'factor')}\\cdot ${valueInContextTex(medianLength, 'factor')}=${run.tex}`,
+        );
+        add(
+          `${slant}=\\sqrt{${vertical}^2+${horizontal}^2}=\\sqrt{${valueInContextTex(rise, 'power-base')}^2+${valueInContextTex(run, 'power-base')}^2}=${rootValue(assertion.claim.value).tex}`,
+        );
         continue;
       }
       const exterior = exteriorAltitudes.get(owner);
-      if (exterior && assertion.claim.kind === 'length-sq' &&
-          stableKey(canonicalLine(assertion.claim.segment)) === stableKey(canonicalLine([exterior.vertex, exterior.foot])) &&
-          radEq(assertion.claim.value, radMulRat(exterior.length.value, rat(3, 4)))) {
+      if (
+        exterior &&
+        assertion.claim.kind === 'length-sq' &&
+        stableKey(canonicalLine(assertion.claim.segment)) === stableKey(canonicalLine([exterior.vertex, exterior.foot])) &&
+        radEq(assertion.claim.value, radMulRat(exterior.length.value, rat(3, 4)))
+      ) {
         const { line } = pointNames(activeNaming);
         const side = rootValue(exterior.length.value);
-        add(`${line([exterior.vertex, exterior.foot])}=${line([exterior.vertex, exterior.near])}\\sin 60^\\circ=${valueInContextTex(side, 'factor')}\\cdot\\dfrac{\\sqrt{3}}{2}=${rootValue(assertion.claim.value).tex}`);
+        add(
+          `${line([exterior.vertex, exterior.foot])}=${line([exterior.vertex, exterior.near])}\\sin 60^\\circ=${valueInContextTex(side, 'factor')}\\cdot\\dfrac{\\sqrt{3}}{2}=${rootValue(assertion.claim.value).tex}`,
+        );
         continue;
       }
       if (assertion.claim.kind === 'angle' && sameAngle.has(evidenceKey(assertion.evidence)) && !isRoot(assertion.evidence) && !aliasOnly)
@@ -6694,7 +6776,12 @@ function renderNodeRows(
                 add(`${definition ?? degrees.symbol}=${names.angle(ray.claim.target)}=${degrees.value}`);
                 continue;
               }
-              if (definition && ray?.claim.kind === 'angle' && ray.claim.value.cosSign < 0 && (source === 'angle.cosine' || source === 'angle.isosceles-apex')) {
+              if (
+                definition &&
+                ray?.claim.kind === 'angle' &&
+                ray.claim.value.cosSign < 0 &&
+                (source === 'angle.cosine' || source === 'angle.isosceles-apex')
+              ) {
                 const theta = names.angle(ray.claim.target);
                 const cosine = quantity(assertion, 'cosine');
                 add(`${definition}=180^\\circ-${theta}`);
@@ -7031,7 +7118,11 @@ function renderNodeRows(
                 const projected = equalProjectedAltitude(ownerInference, rootInference, inferences.values());
                 if (projected?.derives(assertion.claim)) {
                   const hypotenuse = rootValue(projected.hypotenuse.value).tex;
-                  add([...new Set([measure.symbol, `\\dfrac{${line(projected.base)}}{2}`, `\\dfrac{${hypotenuse}}{2}`, measure.value])].join('='));
+                  add(
+                    [...new Set([measure.symbol, `\\dfrac{${line(projected.base)}}{2}`, `\\dfrac{${hypotenuse}}{2}`, measure.value])].join(
+                      '=',
+                    ),
+                  );
                   continue;
                 }
                 add(
@@ -7442,8 +7533,9 @@ function renderNodeRows(
       conclusions.find((candidate) => !!candidate && introducedPoint(candidate) === introduction.point) ??
       (introduction.definition.kind === 'translation' ? conclusions.find((candidate) => !!candidate) : undefined);
     if (claim) {
-      const exterior = claim.kind === 'division' && [...exteriorAltitudes.values()]
-        .find((reading) => reading.foot === introduction.point && reading.division === introduction.owner);
+      const exterior =
+        claim.kind === 'division' &&
+        [...exteriorAltitudes.values()].find((reading) => reading.foot === introduction.point && reading.division === introduction.owner);
       const reference = meet?.kind === 'construction.parallel-intersection' && containedTraceDirection(meet);
       const oppositeFace =
         meet?.kind === 'construction.parallel-intersection' &&
@@ -7464,38 +7556,44 @@ function renderNodeRows(
         targetFace.kind === 'section.native-face' &&
         sourceFace.cycle.every((point) => !targetFace.cycle.includes(point));
       announcements.push(
-        projectedMedian?.kind === 'pyramid.projected-median-length' && introduction.point === projectedMedian.centre && claim.kind === 'division'
+        projectedMedian?.kind === 'pyramid.projected-median-length' &&
+          introduction.point === projectedMedian.centre &&
+          claim.kind === 'division'
           ? tr('Пусть {{0}} — центр равностороннего основания. Он делит медиану {{1}} в отношении 2 : 1 от вершины {{2}}.', [
-              goalNames.points([projectedMedian.centre]), goalNames.points([projectedMedian.vertex, projectedMedian.midpoint]), goalNames.points([projectedMedian.vertex]),
+              goalNames.points([projectedMedian.centre]),
+              goalNames.points([projectedMedian.vertex, projectedMedian.midpoint]),
+              goalNames.points([projectedMedian.vertex]),
             ])
           : exterior
-          ? tr('Опустим из {{0}} перпендикуляр {{1}} на прямую {{2}}.', [
-              goalNames.points([exterior.vertex]), goalNames.points([exterior.vertex, exterior.foot]), goalNames.points([exterior.near, exterior.far]),
-            ])
-          : meet?.kind === 'construction.parallel-intersection' && oppositeFace && distinctFaces
-          ? tr(
-              'В ({{0}}), параллельной ({{1}}), проводим через {{2}} параллель к {{3}}. Её направление отлично от направления {{4}}, поэтому они пересекаются в {{5}}.',
-              [
-                pointNames(naming).plainPlane(oppositeFace.second),
-                pointNames(naming).plainPlane(oppositeFace.first),
-                goalNames.points([meet.through]),
-                goalNames.points(meet.direction),
-                goalNames.points(meet.carrier),
-                goalNames.points([meet.point]),
-              ],
-            )
-          : reference && meet?.kind === 'construction.parallel-intersection'
-            ? tr(
-                'Так как {{0}} ∥ {{1}}, а {{1}} лежит в секущей плоскости, проводим в ней через {{2}} параллель к {{0}}. Она пересекает {{3}} в точке {{4}}.',
-                [
-                  goalNames.points(meet.direction),
-                  goalNames.points(reference),
-                  goalNames.points([meet.through]),
-                  goalNames.points(meet.carrier),
-                  goalNames.points([meet.point]),
-                ],
-              )
-            : schoolIntroduction(claim, introduction.point, goalNames, introduction.definition, medianOf(claim, introduction.owner)),
+            ? tr('Опустим из {{0}} перпендикуляр {{1}} на прямую {{2}}.', [
+                goalNames.points([exterior.vertex]),
+                goalNames.points([exterior.vertex, exterior.foot]),
+                goalNames.points([exterior.near, exterior.far]),
+              ])
+            : meet?.kind === 'construction.parallel-intersection' && oppositeFace && distinctFaces
+              ? tr(
+                  'В ({{0}}), параллельной ({{1}}), проводим через {{2}} параллель к {{3}}. Её направление отлично от направления {{4}}, поэтому они пересекаются в {{5}}.',
+                  [
+                    pointNames(naming).plainPlane(oppositeFace.second),
+                    pointNames(naming).plainPlane(oppositeFace.first),
+                    goalNames.points([meet.through]),
+                    goalNames.points(meet.direction),
+                    goalNames.points(meet.carrier),
+                    goalNames.points([meet.point]),
+                  ],
+                )
+              : reference && meet?.kind === 'construction.parallel-intersection'
+                ? tr(
+                    'Так как {{0}} ∥ {{1}}, а {{1}} лежит в секущей плоскости, проводим в ней через {{2}} параллель к {{0}}. Она пересекает {{3}} в точке {{4}}.',
+                    [
+                      goalNames.points(meet.direction),
+                      goalNames.points(reference),
+                      goalNames.points([meet.through]),
+                      goalNames.points(meet.carrier),
+                      goalNames.points([meet.point]),
+                    ],
+                  )
+                : schoolIntroduction(claim, introduction.point, goalNames, introduction.definition, medianOf(claim, introduction.owner)),
       );
       const skew = rootInference?.binding;
       if (
@@ -7687,17 +7785,25 @@ function renderNodeRows(
         ? sharedVolumeComparisonParagraph(sharedComparison, pointNames(naming), sharedVolumeLines)
         : undefined;
   const octahedralTetrahedron = rootInference?.octahedralTetrahedron;
-  const octahedralReading = octahedralTetrahedron &&
+  const octahedralReading =
+    octahedralTetrahedron &&
     node.introductions.every(({ point }) => point === octahedralTetrahedron.foot && node.owners.includes(octahedralTetrahedron.owner))
-    ? octahedralTetrahedronParagraph(octahedralTetrahedron, node.owners, pointNames(naming))
-    : undefined;
+      ? octahedralTetrahedronParagraph(octahedralTetrahedron, node.owners, pointNames(naming))
+      : undefined;
   const medianSectionReading =
     rootInference?.medianSection &&
-    pyramidMedianSectionParagraph(rootInference.medianSection, node.owners, node.introductions.map(({ point }) => point), pointNames(naming));
+    pyramidMedianSectionParagraph(
+      rootInference.medianSection,
+      node.owners,
+      node.introductions.map(({ point }) => point),
+      pointNames(naming),
+    );
   const centreSectionReading = (() => {
     const frame = rootInference?.centreSection;
     if (!frame) return;
-    const stage = frame.stages.findIndex((owners) => owners.length === node.owners.length && node.owners.every((owner) => owners.includes(owner)));
+    const stage = frame.stages.findIndex(
+      (owners) => owners.length === node.owners.length && node.owners.every((owner) => owners.includes(owner)),
+    );
     if (stage !== 0 && stage !== 2) return;
     const names = pointNames(naming);
     const point = (id: string) => names.plain([id]);
@@ -7741,7 +7847,13 @@ function renderNodeRows(
       title: tr('расстояние от точки {{0}} до плоскости {{1}}', [names.plain([roles.point]), `(${names.plainPlane(roles.plane)})`]),
       note: tr(
         'В равностороннем треугольнике {{0}} медиана {{1}} перпендикулярна стороне {{2}}. Ребро {{3}} перпендикулярно основанию, поэтому {{3}} перпендикулярно {{1}}. Прямые {{2}} и {{3}} пересекаются в ({{4}}), поэтому {{1}} перпендикулярна этой плоскости. По теореме Пифагора находим длину {{1}} — искомое расстояние.',
-        [names.plain(roles.cycle), names.plain(roles.distance), names.plain(roles.side), names.plain(roles.lateral), names.plainPlane(roles.plane)],
+        [
+          names.plain(roles.cycle),
+          names.plain(roles.distance),
+          names.plain(roles.side),
+          names.plain(roles.lateral),
+          names.plainPlane(roles.plane),
+        ],
       ),
       lines: [...lines],
     };
@@ -7776,13 +7888,7 @@ function renderNodeRows(
       title: tr('длина {{0}}', [height]),
       note: tr(
         'Центр {{0}} равностороннего треугольника {{1}} делит медиану {{2}} в отношении 2 : 1 от вершины. В треугольнике {{3}} по теореме Стюарта находим длину {{4}}.',
-        [
-          names.plain([roles.foot]),
-          names.plain(roles.base),
-          names.plain(roles.median),
-          names.plain([roles.apex, ...roles.median]),
-          height,
-        ],
+        [names.plain([roles.foot]), names.plain(roles.base), names.plain(roles.median), names.plain([roles.apex, ...roles.median]), height],
       ),
       lines: [...lines],
     };
@@ -7828,7 +7934,12 @@ function renderNodeRows(
       aliases,
       introductions: chord
         ? [chord.introduction]
-        : traceReading || midpointSection?.introduces || volumeReading || octahedralReading || medianSectionReading || cornerAltitudeParagraph
+        : traceReading ||
+            midpointSection?.introduces ||
+            volumeReading ||
+            octahedralReading ||
+            medianSectionReading ||
+            cornerAltitudeParagraph
           ? []
           : announcements,
       reductions: [...new Set(reductions)],

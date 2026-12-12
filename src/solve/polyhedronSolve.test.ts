@@ -692,8 +692,7 @@ describe('the argument of the kind', () => {
         expect(new Set(ids).size, where).toBe(ids.length);
         if (solved.kind.top.length) {
           expect(ids, where).toContain('prism-supporting-planes');
-          if (body.code === 'right-prism' && body.n === 3)
-            expect(ids, where).toEqual(['prism-supporting-planes', 'kind-facts']);
+          if (body.code === 'right-prism' && body.n === 3) expect(ids, where).toEqual(['prism-supporting-planes', 'kind-facts']);
           else expect(ids, where).toContain('prism-base-order-1');
         } else {
           expect(ids, where).toEqual(['hull-faces', 'kind-facts']);

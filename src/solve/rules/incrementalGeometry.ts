@@ -355,11 +355,11 @@ function* perpendiculars(view: IncrementalGeometryView): IncrementalGeometryCurs
         const spec = regularAltitudeFoot(cycle, vertex, side);
         if (!spec || !((spec.a === foot && radIsZero(spec.t)) || (spec.b === foot && radEq(spec.t, RAD_ONE)))) continue;
         // The projection ends at a known foot on the base side, so the regular altitude proves the right angle directly.
-        yield row({ kind: 'regular.side-altitude', cycle, vertex, side, foot }, [
-          { kind: 'regular-polygon', cycle },
-          on(foot, side),
-          length(side[0], side[1]),
-        ], true);
+        yield row(
+          { kind: 'regular.side-altitude', cycle, vertex, side, foot },
+          [{ kind: 'regular-polygon', cycle }, on(foot, side), length(side[0], side[1])],
+          true,
+        );
       }
     }
   }

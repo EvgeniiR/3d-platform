@@ -504,23 +504,20 @@ function parallelLinePlane(input: SolveInput): SolveOutcome | null {
   const steps: SolutionStep[] | null =
     midline?.steps ??
     (off && [
-        ...frame.steps(),
-        {
-          id: 'affine-direction-in-plane',
-          title: tr('Направление параллельно плоскости'),
-          lines: carrier.directions
-            .map((direction, index) => `${carrier.names[index]}=${vecToTex(direction)}`)
-            .concat([
-              `${vectorTex(a, b)}=${vecToTex(frame.vector(a, b))}`,
-              `${vectorTex(a, b)}=${combination(coefficients, carrier.names)}`,
-            ]),
-          note: tr(
-            'Направляющий вектор прямой раскладывается по двум независимым направлениям заданной плоскости, поэтому прямая параллельна плоскости или лежит в ней.',
-          ),
-          cues: [...cues, ...carrier.pairs.map(([from, to]) => vectorCue(from, to, 'a'))],
-        },
-        off,
-      ]);
+      ...frame.steps(),
+      {
+        id: 'affine-direction-in-plane',
+        title: tr('Направление параллельно плоскости'),
+        lines: carrier.directions
+          .map((direction, index) => `${carrier.names[index]}=${vecToTex(direction)}`)
+          .concat([`${vectorTex(a, b)}=${vecToTex(frame.vector(a, b))}`, `${vectorTex(a, b)}=${combination(coefficients, carrier.names)}`]),
+        note: tr(
+          'Направляющий вектор прямой раскладывается по двум независимым направлениям заданной плоскости, поэтому прямая параллельна плоскости или лежит в ней.',
+        ),
+        cues: [...cues, ...carrier.pairs.map(([from, to]) => vectorCue(from, to, 'a'))],
+      },
+      off,
+    ]);
   if (!steps) return null;
   return {
     ok: true,
@@ -529,7 +526,9 @@ function parallelLinePlane(input: SolveInput): SolveOutcome | null {
       question: tr('Доказательство: прямая {{0}} параллельна плоскости {{1}}', [label(a, b), given.name.display]),
       steps,
       answerText: tr('Прямая {{0}} параллельна плоскости {{1}}', [label(a, b), given.name.display]),
-      answerTex: midline?.answer ?? `${vectorTex(a, b)}=${combination(coefficients, carrier.names)},\\ ${escapeName(a.name)}\\notin ${given.name.tex}`,
+      answerTex:
+        midline?.answer ??
+        `${vectorTex(a, b)}=${combination(coefficients, carrier.names)},\\ ${escapeName(a.name)}\\notin ${given.name.tex}`,
       cues,
       warnings: [],
     },
