@@ -63,8 +63,26 @@ function sitePages(): Plugin {
       // A presentation deliberately never downloads the workspace.
       const board = Object.values(bundle).find((file) => file.type === 'chunk' && file.name === 'App');
       if (!board) throw new Error('Missing workspace entry');
-      const preload = `<script>if(!location.hash.startsWith('#presentation=')){const link=document.createElement('link');link.rel='modulepreload';link.href='./${board.fileName}';document.head.append(link)}</script>`;
-      const source = String(page.source).replace('<head>', '<head>' + preload);
+      const modules = new Set([board.fileName]);
+      for (const name of modules) {
+        const chunk = bundle[name];
+        if (chunk?.type !== 'chunk') continue;
+        for (const id of chunk.imports) modules.add(id);
+      }
+      const imports = Array.from(modules).filter((id) => {
+        const chunk = bundle[id];
+        return chunk?.type === 'chunk' && !chunk.isEntry && chunk.code.length > 32_768;
+      });
+      const preload = `<script>if(!location.hash.startsWith('#presentation=')){for(const name of ${JSON.stringify(imports)}){const link=document.createElement('link');link.rel='modulepreload';link.href='./'+name;document.head.append(link)}}</script>`;
+      // Read the introduction using its own inline styles while the single board
+      // stylesheet downloads. The stylesheet still precedes the application's mount.
+      const html = String(page.source);
+      const stylesheet = html.match(/<link rel="stylesheet"[^>]*>/)?.[0];
+      if (!stylesheet) throw new Error('Missing board stylesheet');
+      const source = html
+        .replace(stylesheet, stylesheet.replace('rel="stylesheet"', 'rel="preload" as="style"'))
+        .replace('</head>', preload + '</head>')
+        .replace('</body>', stylesheet + '</body>');
       page.source = source;
       const swap = (text: string, from: string, to: string, what: string) => {
         if (text.split(from).length !== 2) throw new Error(`${what} must occur exactly once in the built page`);

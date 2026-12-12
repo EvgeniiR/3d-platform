@@ -129,6 +129,7 @@ export function FigureOverview({
 
   return (
     <div className="panel figure-overview" data-figure-route="overview" data-practice-target="select-edge">
+      <h2 className="sr-only">{tr('Обзор фигуры')}</h2>
       <FigureSummary state={state} faces={faces} onEdit={() => onRoute('editor')}>
         {state.templateError ? <Callout kind="error">{state.templateError}</Callout> : null}
         {scene.template ? <FigureEditedCallout state={state} dispatch={dispatch} /> : null}

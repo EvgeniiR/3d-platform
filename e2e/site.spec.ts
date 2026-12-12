@@ -234,6 +234,7 @@ test.describe('the page in a browser', () => {
     await waitForScene(page);
     await expect(page.locator('.site-intro')).toHaveCount(0);
     await expect(page.locator('.toolrail')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Обзор фигуры', level: 2 })).toHaveCount(1);
     const link = page.getByRole('link', { name: 'Задачник по стереометрии' });
     await expect(link).toBeVisible();
     const opened = page.waitForEvent('popup');

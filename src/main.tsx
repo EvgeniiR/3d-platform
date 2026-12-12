@@ -72,7 +72,8 @@ function reportStartupFailure(error: unknown): void {
   window.dispatchEvent(new Event('platform-start-failed'));
 }
 
-if (presentation !== null) void startPresentation(presentation).catch(reportStartupFailure);
+let startup: Promise<void>;
+if (presentation !== null) startup = startPresentation(presentation);
 else {
   // Before anything renders: a crash on this page is measured from here (`crashRecovery.ts`).
   notePageStart(sessionStore(), Date.now());
@@ -82,8 +83,9 @@ else {
   // trips overlap, and `useAuth` finds the answer waiting (`authRequest.ts`).
   startAuthCheck();
 
-  void start().catch(reportStartupFailure);
+  startup = start();
 }
+const entryLoaded = startup.catch(reportStartupFailure);
 
 /*
  * Keeping the page openable without the network (`public/sw.js`).
@@ -96,7 +98,10 @@ else {
  * application from anyway.
  */
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
+  window.addEventListener('load', async () => {
+    // The load event can precede dynamic imports. Let the current view use the
+    // connection before a new worker fetches the rest of the offline release.
+    await entryLoaded;
     navigator.serviceWorker
       .register('./sw.js', { scope: '/' })
       .catch(() => navigator.serviceWorker.register('./sw.js'))

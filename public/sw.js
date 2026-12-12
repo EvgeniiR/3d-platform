@@ -75,7 +75,7 @@ async function keepAssets(cache) {
     .filter((url) => isAppAsset(new URL(url)) && !wanted.has(url))
     .map((url) => cache.delete(url)));
   await Promise.all([...wanted].filter((url) => !stored.has(url)).map(async (url) => {
-    const asset = await fetch(url);
+    const asset = await fetch(url, { priority: 'low' });
     if (asset.ok && isAppAsset(new URL(asset.url))
       && !(asset.headers.get('content-type') || '').includes('text/html')) {
       await cache.put(url, asset);

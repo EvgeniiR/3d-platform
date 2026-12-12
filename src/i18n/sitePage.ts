@@ -84,6 +84,7 @@ export const HEAD_FENCE = { open: '<!--site-head:begin-->', close: '<!--site-hea
 export const INTRO_FENCE = { open: '<!--site-intro:begin-->', close: '<!--site-intro:end-->' } as const;
 
 const INTRO_CSS = `
+body { margin: 0; background: var(--bg, #eef1f6); }
 .site-intro { box-sizing: border-box; max-width: 40rem; margin: 0 auto; padding: 40px 16px; font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text, #0f172a); overflow: auto; height: 100dvh; }
 .site-intro nav { display:flex; flex-wrap:wrap; gap: 0 20px; margin-bottom: 1rem; }
 .site-intro a { display:inline-flex; align-items:center; min-height:44px; color:inherit; text-underline-offset:4px; }
@@ -93,6 +94,7 @@ const INTRO_CSS = `
 .site-intro ul { margin: 0 0 24px; padding-left: 1.25rem; }
 .site-intro li { margin-bottom: 8px; }
 .site-intro .site-intro__loading { margin: 0; color: var(--text-secondary, #475569); font-size: 0.9rem; }
+@media (pointer: coarse) { .site-intro { padding-block: 28px; font-size: 18px; } }
 html:not(.site-starting) .site-intro__loading { display: none; }
 .site-intro button { min-height: 40px; padding: 0 14px; border: 1px solid currentColor; border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 html[data-theme="dark"] body { background: var(--bg, #0b1220); }
