@@ -1,9 +1,33 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { appLocale, changeLocale, defaultLocale, resolveLocale, setAppLocale, unitLabel } from './locale';
+import { appLocale, changeLocale, defaultLocale, renderLocaleBoot, resolveLocale, setAppLocale, unitLabel } from './locale';
+import { SITE_PAGE } from './sitePage';
 
 afterEach(() => {
   setAppLocale('ru');
   vi.unstubAllGlobals();
+});
+
+describe('before the application modules arrive', () => {
+  it.each([
+    ['?lang=ru', 'en', 'en', ['en'], 'ru'],
+    ['?lang=en', 'ru', 'ru', ['ru'], 'en'],
+    ['', 'en', 'ru', ['ru'], 'en'],
+    ['', 'invalid', 'en', ['de', 'ru-RU'], 'ru'],
+    ['', null, 'ru', ['en-GB'], 'ru'],
+    ['', null, 'en', ['de'], 'en'],
+    ['', null, null, ['de'], 'en'],
+  ] as const)(
+    'uses URL %s, choice %s, detection %s and languages %j for the initial %s status',
+    (search, choice, detected, languages, expected) => {
+      const page = { documentElement: { lang: 'ru' }, title: '' };
+      const storage = { getItem: (key: string) => (key === 'stereometry.locale' ? choice : detected) };
+      const browser = { location: { href: 'https://example.test/stereometry/' + search }, localStorage: storage };
+      const boot = renderLocaleBoot().slice('<script>'.length, -'</script>'.length);
+      new Function('window', 'document', 'navigator', boot)(browser, page, { languages });
+      expect(page.documentElement.lang).toBe(expected);
+      expect(page.title).toBe(SITE_PAGE[expected].title);
+    },
+  );
 });
 
 describe('automatic interface language', () => {

@@ -93,13 +93,18 @@ body { margin: 0; background: var(--bg, #eef1f6); }
 .site-intro p { margin: 0 0 16px; }
 .site-intro ul { margin: 0 0 24px; padding-left: 1.25rem; }
 .site-intro li { margin-bottom: 8px; }
-.site-intro .site-intro__loading { margin: 0; color: var(--text-secondary, #475569); font-size: 0.9rem; }
 @media (pointer: coarse) { .site-intro { padding-block: 28px; font-size: 18px; } }
-html:not(.site-starting) .site-intro__loading { display: none; }
-.site-intro button { min-height: 40px; padding: 0 14px; border: 1px solid currentColor; border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.site-boot { display: grid; place-items: center; height: 100dvh; text-align: center; font: 16px/1.5 system-ui, sans-serif; color: var(--text-secondary, #5b6b80); }
+html.site-starting .site-intro, html:not(.site-starting) .site-boot,
+html[lang="ru"] .site-boot [lang="en"], html[lang="en"] .site-boot [lang="ru"] { display: none; }
+#site-loading { margin: 0; animation: site-status 150ms 500ms backwards; }
+@keyframes site-status { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #site-loading { animation-duration: 0s; } }
+.site-boot button, .site-boot a { display: inline-flex; align-items: center; min-height: 48px; padding: 0 14px; color: inherit; font: inherit; }
+.site-boot button { border: 1px solid currentColor; border-radius: 6px; background: transparent; cursor: pointer; }
 html[data-theme="dark"] body { background: var(--bg, #0b1220); }
 html[data-theme="dark"] .site-intro { color: var(--text, #e6ebf5); }
-html[data-theme="dark"] .site-intro__loading { color: var(--text-secondary, #a9b6c9); }`;
+html[data-theme="dark"] .site-boot { color: var(--text-secondary, #a9b6c9); }`;
 
 /** The head block of one variant: title, description, canonical, alternates, previews, data. */
 /** `pages` is a parameter only so that a test can feed hostile text through the escaping. */
@@ -129,6 +134,8 @@ export function renderSiteHead(variant: SiteVariant, pages: Record<AppLocale, Si
 export function renderSiteIntro(locale: AppLocale, pages: Record<AppLocale, SitePageTexts> = SITE_PAGE): string {
   const text = pages[locale];
   const e = escapeHtml;
+  const message = (key: 'loading' | 'startFailed' | 'reload') =>
+    `<span lang="ru">${e(pages.ru[key])}</span><span lang="en">${e(pages.en[key])}</span>`;
   return [
     INTRO_FENCE.open,
     `<main class="site-intro">`,
@@ -146,10 +153,14 @@ export function renderSiteIntro(locale: AppLocale, pages: Record<AppLocale, Site
     `<ul>`,
     ...text.features.map((feature) => `<li>${e(feature)}</li>`),
     `</ul>`,
-    `<p id="site-loading" class="site-intro__loading" role="status">${e(text.loading)}</p>`,
-    `<div id="site-retry" hidden><p role="alert">${e(text.startFailed)}</p><button id="site-reload" type="button">${e(text.reload)}</button></div>`,
     `<noscript><p>${e(text.noscript)}</p></noscript>`,
     `</main>`,
+    `<div class="site-boot">`,
+    `<p id="site-loading" role="status">${message('loading')}</p>`,
+    `<div id="site-retry" hidden><p role="alert">${message('startFailed')}</p>`,
+    `<button type="button">${message('reload')}</button>`,
+    `<a lang="ru" href="./${pagePath('ru', 'library/')}">Задачник</a>`,
+    `<a lang="en" href="./${pagePath('en', 'library/')}">Problem bank</a></div></div>`,
     INTRO_FENCE.close,
   ].join('\n');
 }

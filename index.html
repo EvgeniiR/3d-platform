@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <!--theme-boot-->
     <!--site-head-->
+    <!--locale-boot-->
     <!--site-build-->
     <script>
       // This must also run when the entry module fails to load or never settles.
@@ -17,6 +18,7 @@
           const retry = document.getElementById('site-retry');
           if (!loading || !retry) return;
           loading.hidden = true;
+          retry.querySelector('button').onclick = () => location.reload();
           retry.hidden = false;
         }
 
@@ -51,9 +53,6 @@
         );
         window.addEventListener('platform-start-failed', failed, { once: true });
         window.setTimeout(showRetry, 12000);
-        document.addEventListener('click', (event) => {
-          if (event.target === document.getElementById('site-reload')) location.reload();
-        });
       })();
     </script>
   </head>

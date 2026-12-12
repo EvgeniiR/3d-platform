@@ -52,6 +52,8 @@ test('the stored theme is painted by the page itself, before any application scr
   // The dark `--bg` token, not the white of an unpainted page.
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(11, 18, 32)');
   await expect(page.locator('.site-intro')).toHaveCount(1);
+  await expect(page.locator('.site-intro')).toBeHidden();
+  await expect(page.getByRole('link')).toHaveCount(0);
 });
 
 test('a first visit opens light even when the system prefers dark, and a chosen theme is kept', async ({ page }) => {

@@ -13,6 +13,7 @@ import {
   siteVariantLocale,
 } from './src/i18n/sitePage';
 import { renderThemeBoot, THEME_BOOT_PLACEHOLDER } from './src/app/themeStorage';
+import { renderLocaleBoot } from './src/i18n/locale';
 
 const buildId = randomUUID();
 
@@ -41,7 +42,8 @@ function sitePages(): Plugin {
       order: 'post',
       handler(html, context) {
         const buildPlaceholder = '<!--site-build-->';
-        for (const placeholder of [THEME_BOOT_PLACEHOLDER, HEAD_PLACEHOLDER, INTRO_PLACEHOLDER, buildPlaceholder]) {
+        const localePlaceholder = '<!--locale-boot-->';
+        for (const placeholder of [THEME_BOOT_PLACEHOLDER, HEAD_PLACEHOLDER, INTRO_PLACEHOLDER, buildPlaceholder, localePlaceholder]) {
           if (html.split(placeholder).length !== 2) throw new Error(`index.html must hold ${placeholder} exactly once`);
         }
         // The theme script stays outside the fenced head block: the language variants swap
@@ -52,6 +54,7 @@ function sitePages(): Plugin {
           .replace(renderHtmlOpen('bare'), renderHtmlOpen(english ? 'en' : 'bare'))
           .replace(THEME_BOOT_PLACEHOLDER, () => renderThemeBoot())
           .replace(HEAD_PLACEHOLDER, () => renderSiteHead(english ? 'en' : 'bare'))
+          .replace(localePlaceholder, () => renderLocaleBoot())
           .replace(INTRO_PLACEHOLDER, () => renderSiteIntro(english ? 'en' : 'ru'))
           .replace(buildPlaceholder, context.bundle ? `<meta name="site-build" content="${buildId}" />` : '');
       },
@@ -74,8 +77,7 @@ function sitePages(): Plugin {
         return chunk?.type === 'chunk' && !chunk.isEntry && chunk.code.length > 32_768;
       });
       const preload = `<script>if(location.hash!=='#analytics'&&!location.hash.startsWith('#presentation=')){for(const name of ${JSON.stringify(imports)}){const link=document.createElement('link');link.rel='modulepreload';link.href='./'+name;document.head.append(link)}}</script>`;
-      // Read the introduction using its own inline styles while the single board
-      // stylesheet downloads. The stylesheet still precedes the application's mount.
+      // The initial background, status and fallback work while the board stylesheet downloads.
       const html = String(page.source);
       const stylesheet = html.match(/<link rel="stylesheet"[^>]*>/)?.[0];
       if (!stylesheet) throw new Error('Missing board stylesheet');

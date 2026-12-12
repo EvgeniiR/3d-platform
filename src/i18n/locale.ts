@@ -18,26 +18,43 @@ const RUSSIAN_DEFAULT_COUNTRIES = new Set(['RU', 'BY', 'UA', 'MD', 'EE', 'LV', '
 export function isAppLocale(value: unknown): value is AppLocale {
   return value === 'ru' || value === 'en';
 }
-export function defaultLocale(country: string | null, languages: readonly string[]): AppLocale {
-  return (country !== null && RUSSIAN_DEFAULT_COUNTRIES.has(country.toUpperCase())) ||
-    languages.some((language) => /^ru(?:-|$)/i.test(language))
-    ? 'ru'
-    : 'en';
+function russianBrowser(languages: readonly string[]): boolean {
+  return languages.some((language) => /^ru(?:-|$)/i.test(language));
 }
-function storedLocale(): AppLocale | null {
-  if (typeof window === 'undefined') return null;
-  const query = new URL(window.location.href).searchParams.get('lang');
-  if (isAppLocale(query)) return query;
-  for (const storage of ['localStorage', 'sessionStorage'] as const) {
+export function defaultLocale(country: string | null, languages: readonly string[]): AppLocale {
+  return (country !== null && RUSSIAN_DEFAULT_COUNTRIES.has(country.toUpperCase())) || russianBrowser(languages) ? 'ru' : 'en';
+}
+
+// The document head also runs this reader, before the application modules arrive.
+function browserLocale(preferenceKey: string, detectionKey: string) {
+  function read(storage: 'localStorage' | 'sessionStorage', key: string): AppLocale | null {
     try {
-      const value = window[storage].getItem(LOCALE_STORAGE_KEY);
-      if (isAppLocale(value)) return value;
+      const value = window[storage].getItem(key);
+      return value === 'ru' || value === 'en' ? value : null;
     } catch {
-      /* Try the other store. */
+      return null;
     }
   }
-  return null;
+  const requested = new URL(window.location.href).searchParams.get('lang');
+  const preference: AppLocale | null =
+    requested === 'ru' || requested === 'en' ? requested : (read('localStorage', preferenceKey) ?? read('sessionStorage', preferenceKey));
+  return {
+    preference,
+    languages: navigator.languages?.length ? navigator.languages : [navigator.language],
+    detected: read('localStorage', detectionKey),
+  };
 }
+
+export function renderLocaleBoot(): string {
+  const titles = JSON.stringify({ ru: SITE_PAGE.ru.title, en: SITE_PAGE.en.title }).replace(/</g, '\\u003c');
+  return `<script>(() => {
+    const {preference, languages, detected} = (${browserLocale.toString()})(${JSON.stringify(LOCALE_STORAGE_KEY)}, ${JSON.stringify(DETECTED_LOCALE_STORAGE_KEY)});
+    const locale = preference ?? ((${russianBrowser.toString()})(languages) ? 'ru' : detected ?? 'en');
+    document.documentElement.lang = locale;
+    document.title = ${titles}[locale];
+  })()</script>`;
+}
+
 function storeLocale(locale: AppLocale): boolean {
   let stored = false;
   for (const storage of ['localStorage', 'sessionStorage'] as const) {
@@ -49,14 +66,6 @@ function storeLocale(locale: AppLocale): boolean {
     }
   }
   return stored;
-}
-function storedDetectedLocale(): AppLocale | null {
-  try {
-    const value = window.localStorage.getItem(DETECTED_LOCALE_STORAGE_KEY);
-    return isAppLocale(value) ? value : null;
-  } catch {
-    return null;
-  }
 }
 function storeDetectedLocale(locale: AppLocale): void {
   try {
@@ -97,7 +106,7 @@ export interface LocaleEnvironment {
  */
 export async function resolveLocale(environment: LocaleEnvironment): Promise<AppLocale> {
   if (environment.preference) return environment.preference;
-  if (defaultLocale(null, environment.languages) === 'ru') return 'ru';
+  if (russianBrowser(environment.languages)) return 'ru';
   const lookup = async (): Promise<AppLocale | null> => {
     let country: string | null = null;
     try {
@@ -127,11 +136,8 @@ function pageLoaded(): Promise<void> {
     : new Promise((resolve) => window.addEventListener('load', () => resolve(), { once: true }));
 }
 async function initializeLocale(cloudEnabled: boolean): Promise<void> {
-  const languages = navigator.languages?.length ? navigator.languages : [navigator.language];
   const locale = await resolveLocale({
-    preference: storedLocale(),
-    languages,
-    detected: storedDetectedLocale(),
+    ...browserLocale(LOCALE_STORAGE_KEY, DETECTED_LOCALE_STORAGE_KEY),
     onDetected: storeDetectedLocale,
     afterStart: pageLoaded,
     country: async () => {

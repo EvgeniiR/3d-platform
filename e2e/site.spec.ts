@@ -119,7 +119,7 @@ test.describe('the introduction without an application', () => {
     const intro = page.locator('.site-intro');
     await expect(intro).toHaveCSS('opacity', '1');
     await expect(intro.getByRole('heading', { level: 1 })).toHaveText('Стереометрия онлайн для 10–11 классов и ЕГЭ');
-    await expect(intro.getByText('Загрузка площадки…')).toBeHidden();
+    await expect(page.getByRole('status')).toHaveCount(0);
     await intro.getByRole('link', { name: 'Шаблоны фигур' }).click();
     await expect(page.locator('.gallery svg').first()).toBeVisible();
     await page.getByRole('link', { name: 'Задачник', exact: true }).click();
@@ -132,7 +132,9 @@ test.describe('the introduction without an application', () => {
     await expect(page.locator('.statement')).toContainText('In cube');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
     await page.goto('/?lang=en');
-    await expect(page.locator('h1')).toHaveText('Draw 3D shapes and solve solid geometry problems');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Draw 3D shapes and solve solid geometry problems');
+    await expect(page.getByRole('link', { name: 'Problem bank' })).toBeVisible();
+    await expect(page.getByRole('status')).toHaveCount(0);
     expect((await page.request.get('/problems/unknown-exercise/')).status()).toBe(404);
   });
 });
@@ -153,13 +155,55 @@ test('a built-in exercise opens a preview without replacing the current draft', 
 test.describe('startup recovery', () => {
   test.use({ serviceWorkers: 'block' });
 
+  test('a reload keeps the fallback out of view and tab order until the English board is ready', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('stereometry.locale', 'en'));
+    await page.goto('/#workspace');
+    await expect(page.locator('.toolrail')).toBeVisible();
+    let resume!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    await page.route('**/assets/index-*.js', async (route) => {
+      await pending;
+      await route.continue();
+    });
+    try {
+      await page.reload({ waitUntil: 'commit' });
+      await expect(page.locator('#site-loading')).toBeAttached();
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+      await expect(page).toHaveTitle(/Solid Geometry/);
+      await expect(page.locator('.site-intro')).toBeHidden();
+      await expect(page.getByRole('link')).toHaveCount(0);
+      await expect(page.getByRole('status')).toHaveText('Loading the platform…', { useInnerText: true });
+      await expect(page.getByRole('status')).toHaveCSS('opacity', '1');
+      await expect(page.locator('.site-intro')).toBeHidden();
+    } finally {
+      resume();
+    }
+    await expect(page.locator('.toolrail')).toBeVisible();
+    await expect(page.locator('.site-boot')).toHaveCount(0);
+  });
+
+  test('a missing script keeps the saved English choice for recovery on the bare address', async ({ page }) => {
+    await page.addInitScript(() => sessionStorage.setItem('stereometry.locale', 'en'));
+    await page.route('**/assets/index-*.js', (route) => route.fulfill({ status: 404 }));
+    await page.goto('/');
+    await expect(page.getByRole('alert')).toHaveText('The platform couldn’t open.', { useInnerText: true });
+    await expect(page.getByRole('button', { name: 'Reload page' })).toBeVisible();
+    await expect(page.getByRole('link')).toHaveCount(1);
+    await expect(page.getByRole('link', { name: 'Problem bank' })).toHaveAttribute('href', './en/library/');
+    await expect(page.locator('.site-intro')).toBeHidden();
+  });
+
   for (const script of ['index', 'App']) {
     test(`a missing ${script} script offers a reload that opens the workspace`, async ({ page }) => {
       await page.route(`**/assets/${script}-*.js`, (route) => route.fulfill({ status: 404 }), { times: 1 });
       const address = '/?lang=ru#workspace';
       await page.goto(address);
 
-      await expect(page.getByRole('alert')).toHaveText('Не удалось открыть площадку.');
+      await expect(page.getByRole('alert')).toHaveText('Не удалось открыть площадку.', { useInnerText: true });
+      await expect(page.getByRole('link')).toHaveCount(1);
+      await expect(page.getByRole('link', { name: 'Задачник' })).toHaveAttribute('href', './library/');
       await expect(page.getByText('Загрузка площадки…')).toBeHidden();
       await page.getByRole('button', { name: 'Обновить страницу' }).click();
 
@@ -181,7 +225,8 @@ test.describe('startup recovery', () => {
     });
     try {
       await page.goto('/', { waitUntil: 'commit' });
-      await expect(page.getByRole('status')).toHaveText('Загрузка площадки…');
+      await expect(page.getByRole('status')).toHaveText('Загрузка площадки…', { useInnerText: true });
+      await expect(page.locator('.site-intro')).toBeHidden();
       await page.clock.fastForward(12_000);
       await expect(page.getByRole('button', { name: 'Обновить страницу' })).toBeVisible();
       await expect(page.getByText('Загрузка площадки…')).toBeHidden();
@@ -229,7 +274,7 @@ test.describe('startup recovery', () => {
 });
 
 test.describe('the page in a browser', () => {
-  test('the introduction gives way to the application', async ({ page }) => {
+  test('the application opens with a link to the public problem bank', async ({ page }) => {
     await page.goto('/');
     await waitForScene(page);
     await expect(page.locator('.site-intro')).toHaveCount(0);
