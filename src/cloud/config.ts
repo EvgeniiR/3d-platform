@@ -11,6 +11,9 @@
  */
 export const cloudConfigured = import.meta.env.VITE_CLOUD_ENABLED === 'true';
 
+/** Read the test switch without loading the in-memory workspace backend on the analytics page. */
+export const cloudE2eEnabled = import.meta.env.MODE === 'cloud-e2e' && import.meta.env.VITE_CLOUD_E2E === 'true';
+
 /**
  * API address. The same origin as the static files (Caddy serves `dist/` and proxies `/api/*`),
  * so the path is relative: there are no cross-origin requests, hence no CORS, no preflight and

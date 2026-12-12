@@ -49,6 +49,20 @@ export type DocumentAction =
   | { type: 'set-scene-title'; title: string }
   | { type: 'set-message'; message: string | null; undo?: boolean; label?: string };
 
+/** Lesson content can change independently of display preferences and solution disclosure. */
+export function contentChanged(before: AppState, after: AppState): boolean {
+  return (
+    after.scene !== before.scene ||
+    after.taskKind !== before.taskKind ||
+    after.solidMeasure !== before.solidMeasure ||
+    after.slots !== before.slots ||
+    after.statement !== before.statement ||
+    after.scale !== before.scale ||
+    after.figureEdited !== before.figureEdited ||
+    after.classVariants !== before.classVariants
+  );
+}
+
 /**
  * A save acknowledges the current lesson; it does not reopen its stored projection.
  * The producer changes only identity, revision, provenance and title. In particular,

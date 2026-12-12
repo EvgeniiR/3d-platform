@@ -23,6 +23,7 @@ test('the board and workers share chunk boundaries and can resolve the locale be
   for (const file of ['sitePage.ts', 'publicPage.ts']) expect(select(resolve('src/i18n', file), api)).toBe(locale);
   expect(select(resolve('src/i18n/messages.ts'), api)).toBe('i18n');
   expect(select(resolve('src/i18n/en.json'), api)).toBe('english');
+  expect(select(resolve('src/tasks/book/supplement1.ts'), api)).toBe('taskbook');
   expect(select(resolve('src/solve/claim/resourceClosureEncoding.ts'), api)).toBe('solve-proof');
   expect(select(resolve('src/solve/planning/constructionRequests.ts'), api)).toBe('solve-proof');
   expect(select(resolve('src/solve/definitions/declarations.ts'), api)).toBe('solve-proof');

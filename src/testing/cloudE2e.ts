@@ -16,6 +16,7 @@ import { tr } from '../i18n/messages';
  * undertaken.
  */
 import type { AuthProvider, AuthUser } from '../auth/authService';
+import { cloudE2eEnabled } from '../cloud/config';
 import type { CloudBackend } from '../app/cloud';
 import type { ShareFetchOutcome } from '../app/share';
 import {
@@ -29,7 +30,7 @@ import {
   type MemoryCloudShares,
 } from './memoryCloud';
 
-export const cloudE2eEnabled = import.meta.env.MODE === 'cloud-e2e' && import.meta.env.VITE_CLOUD_E2E === 'true';
+export { cloudE2eEnabled };
 
 type AuthListener = (user: AuthUser | null) => void;
 

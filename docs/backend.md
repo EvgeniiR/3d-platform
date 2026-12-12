@@ -153,7 +153,7 @@ count against the rate limit, nor reach body parsing.
 
 The client side of sign-in is `src/auth/authService.ts` (the only place that knows how sign-in works on the
 outside) and `useAuth()`, which returns `{ user, status }` (`unavailable | loading | signed-in | signed-out`). The
-server's answer is the only authority on the session: `src/main.tsx` starts `GET /api/auth/me` at module start
+server's answer is the only authority on the session: `src/main.tsx` starts `GET /api/auth/me` at workspace startup
 (`src/auth/authRequest.ts`, free of `messages.ts` so it does not wait for the interface language), and the device
 remembers the last authoritative outcome (`src/auth/rememberedAuth.ts`) so the application opens with it and the
 answer then reconciles it (D-098, D-077). A form sign-in has no page load to carry its result, so those functions
@@ -419,9 +419,9 @@ original endpoint and their edit, solution and link totals remain in historical 
 locator answers `GET /api/locale`. With no readable database the server logs a startup warning
 and records an unknown place. See the [API contract](backend-api.md#anonymous-telemetry).
 
-`server/telemetryReport.ts` reads one database snapshot for the two projects' daily totals,
-rolling distinct browsers, participation by action, geography, Stereometry language metrics
-and complete-day comparisons.
+`server/telemetryReport.ts` reads one database snapshot for both projects' daily and period
+totals, distinct and returning browsers, participation by action, geography, Stereometry
+language metrics and complete-day comparisons on the database's UTC calendar.
 The dashboard at `#analytics` reads those aggregates via `GET /api/admin/telemetry/projects`.
 The single `ADMIN_EMAIL` operator uses the ordinary account session. D-096. Release this shared
 API and its startup migration before the hosted clients. `/api/telemetry/motion` uses the

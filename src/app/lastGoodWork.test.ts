@@ -1,12 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { DocumentState } from './document';
 import { publishShownWork, shownWork, type ShownWork } from './lastGoodWork';
 
 function work(stored: boolean, title = 'Урок'): ShownWork & { file: ReturnType<typeof vi.fn> } {
   return {
     stored,
-    file: vi.fn(() => ({ document: { documentId: title } as unknown as DocumentState, title })),
+    file: vi.fn(),
+    download() {
+      this.file(title);
+    },
   };
 }
 
@@ -24,7 +26,9 @@ describe('last shown work', () => {
     expect(shownWork()).toBe(second);
     expect(first.file).not.toHaveBeenCalled();
     expect(second.file).not.toHaveBeenCalled();
-    expect(shownWork()?.file().title).toBe('Второй');
+    shownWork()?.download();
+    expect(second.file).toHaveBeenCalledExactlyOnceWith('Второй');
+    expect(first.file).not.toHaveBeenCalled();
 
     withdrawFirst();
     withdrawSecond();

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { FastifyPluginAsync } from 'fastify';
 
+import { VISITOR_RETENTION_DAYS } from '../src/analytics/calendar';
 import {
   ANALYTICS_PROJECTS,
   LANGUAGE_CHANGE_EVENT,
@@ -27,7 +28,7 @@ export function legacySeries(event: LegacyEvent) {
 }
 
 const BROWSER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-export const VISITOR_RETENTION_DAYS = 90;
+export { VISITOR_RETENTION_DAYS };
 export const UTC_DAY = "(now() at time zone 'UTC')::date";
 
 // `cubot` is a phone brand whose Android user agent otherwise resembles a crawler.

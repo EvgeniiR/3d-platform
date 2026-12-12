@@ -77,35 +77,43 @@ export function createTelemetryReporter({
   silenced = () => isAutomatedBrowser() || isOperatorBrowser(),
 }: TelemetryReporterOptions) {
   const sent = new Set<TelemetryEvent>();
-  let day = '';
+  let day = -1;
 
   return (event: TelemetryEvent): void => {
-    if (!enabled || silenced()) return;
-    if (event === 'application-opened' || event === 'scene-edited') {
-      const today = now().toISOString().slice(0, 10);
+    if (!enabled) return;
+    const sampled = event === 'application-opened' || event === 'scene-edited';
+    if (sampled) {
+      // Most calls come from the capture listener on every press. Avoid synchronous
+      // storage reads and date formatting once the page has reported for this UTC day.
+      const today = Math.floor(now().getTime() / 86_400_000);
       if (today !== day) {
         day = today;
         sent.clear();
       }
       if (sent.has(event)) return;
-      sent.add(event);
     }
-    const id = browserId();
-    if (event === LANGUAGE_CHANGE_EVENT && id === null) return;
-    const body = {
-      event,
-      browserId: id ?? undefined,
-      locale: event === 'application-opened' && id !== null ? appLocale() : undefined,
-    };
-    void request(`${CLOUD_API_BASE}/telemetry/stereometry`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-      cache: 'no-store',
-      credentials: 'omit',
-      referrerPolicy: 'no-referrer',
-      keepalive: true,
-    }).catch(() => {});
+    try {
+      if ((typeof navigator !== 'undefined' && navigator.onLine === false) || silenced()) return;
+      const id = browserId();
+      if (event === LANGUAGE_CHANGE_EVENT && id === null) return;
+      const body = {
+        event,
+        browserId: id ?? undefined,
+        locale: event === 'application-opened' && id !== null ? appLocale() : undefined,
+      };
+      if (sampled) sent.add(event);
+      void request(`${CLOUD_API_BASE}/telemetry/stereometry`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        cache: 'no-store',
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        keepalive: true,
+      }).catch(() => {});
+    } catch {
+      // A blocked request may throw synchronously, including during a successful save.
+    }
   };
 }
 

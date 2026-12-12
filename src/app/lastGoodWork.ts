@@ -12,11 +12,9 @@
  * serialising the document each time would make the teacher pay, all lesson long, for a
  * screen that almost never appears.
  */
-import type { DocumentState } from './document';
-
 export interface ShownWork {
-  /** The document and the name the ordinary export gives its file, built on request. */
-  file(): { document: DocumentState; title: string };
+  /** The workspace owns the document codec. Other pages share this boundary without loading it. */
+  download(): void;
   /** Whether the draft write of exactly this state has completed. */
   stored: boolean;
 }

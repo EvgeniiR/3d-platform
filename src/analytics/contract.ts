@@ -5,8 +5,18 @@ export type AnalyticsProject = (typeof ANALYTICS_PROJECTS)[number];
 
 const commonEvents = ['application-opened', 'scene-edited', 'solution-prepared', 'share-created'] as const;
 
+/** These actions share a client rollout, independent of the earlier introduction counters. */
+export const LESSON_EVENTS = [
+  'builtin-task-opened',
+  'published-task-opened',
+  'share-opened',
+  'lesson-saved',
+  'teacher-solution-opened',
+  'variants-opened',
+] as const;
+
 export const PROJECT_EVENTS = {
-  stereometry: [...commonEvents, 'guide-started', 'guide-completed', 'guide-workspace-opened'],
+  stereometry: [...commonEvents, ...LESSON_EVENTS, 'guide-started', 'guide-completed', 'guide-workspace-opened'],
   motion: [...commonEvents, 'playback-started'],
 } as const;
 
@@ -14,7 +24,7 @@ export type UsageEvent = (typeof PROJECT_EVENTS)[AnalyticsProject][number];
 
 export const LANGUAGE_CHANGE_EVENT = 'interface-language-changed';
 
-export const ANALYTICS_PERIODS = [7, 30, 90] as const;
+export const ANALYTICS_PERIODS = [1, 7, 30, 90] as const;
 export type AnalyticsDays = (typeof ANALYTICS_PERIODS)[number];
 
 export interface DayRange {
@@ -26,6 +36,7 @@ export interface DailyEvent {
   readonly day: string;
   readonly event: UsageEvent;
   readonly count: string;
+  readonly browsers: number | null;
 }
 
 export interface ActionTotal {
@@ -78,6 +89,8 @@ export interface ProjectReport {
   readonly project: AnalyticsProject;
   readonly visitorsFrom: string | null;
   readonly visitorWindows: readonly VisitorWindow[];
+  /** Browsers seen on at least two different days in this selection. */
+  readonly returningVisitors: number | null;
   readonly dailyVisitors: readonly DailyVisitors[];
   readonly places: readonly VisitorPlace[];
   readonly actions: readonly ActionTotal[];
@@ -90,5 +103,6 @@ export interface ProjectReport {
 export interface AnalyticsReport {
   readonly days: AnalyticsDays;
   readonly range: DayRange;
+  readonly generatedAt: string;
   readonly projects: readonly ProjectReport[];
 }

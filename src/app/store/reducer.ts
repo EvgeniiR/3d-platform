@@ -3,7 +3,7 @@ import { questionScene } from '../questionScene';
 import type { Action } from './actions';
 import { baseReducer } from './base';
 import { followsConstruction, withFitRequest } from './framing';
-import { acknowledgeSavedDocument } from './document';
+import { acknowledgeSavedDocument, contentChanged } from './document';
 import {
   COALESCE_MS,
   EMPTY_HISTORY,
@@ -252,17 +252,8 @@ function reduce(state: AppState, action: Action): AppState {
     return next.solutionProgress === state.solutionProgress ? next : { ...next, revision: state.revision + 1 };
   }
 
-  const documentChanged =
-    next.scene !== state.scene ||
-    next.taskKind !== state.taskKind ||
-    next.solidMeasure !== state.solidMeasure ||
-    next.slots !== state.slots ||
-    next.statement !== state.statement ||
-    next.scale !== state.scale ||
-    next.figureEdited !== state.figureEdited ||
-    next.classVariants !== state.classVariants;
-  const revised = documentChanged ? { ...next, revision: state.revision + 1 } : next;
-  if (!documentChanged) return revised;
+  if (!contentChanged(state, next)) return next;
+  const revised = { ...next, revision: state.revision + 1 };
 
   // The quantity is not included: it changes the record of the answer, not the task itself,
   // and the solution is recomputed synchronously, never going stale. Visibility too: taking

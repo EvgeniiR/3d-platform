@@ -1820,7 +1820,10 @@ function ScopedApp({
                       onOpenWalkthrough={openWalkthrough}
                       onEditTeacherSolution={() => setTeacherEditing(true)}
                       onOpenTeacherWalkthrough={openTeacherWalkthrough}
-                      onOpenClassVariants={() => setClassVariantsOpen(true)}
+                      onOpenClassVariants={() => {
+                        setClassVariantsOpen(true);
+                        if (!practice) reportTelemetry('variants-opened');
+                      }}
                       dispatch={problemDispatch}
                     />
                   )}
@@ -2310,8 +2313,14 @@ function ScopedApp({
               dispatch({ type: 'load-library-task', task });
               return;
             }
-            const next = reducer(state, { type: 'load-library-task', task });
-            requestDocument(toDocumentState(next));
+            const action = { type: 'load-library-task', task } as const;
+            const next = reducer(state, action);
+            if (next.documentId === state.documentId) {
+              // A rejected task only carries a diagnostic. Keep the current draft intact.
+              dispatch(action);
+              return;
+            }
+            requestDocument(toDocumentState(next), null, 'scene', () => reportTelemetry('builtin-task-opened'));
           }}
           onNew={() => {
             setPersistenceModal(null);

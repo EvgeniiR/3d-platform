@@ -1,439 +1,64 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 
+import { isReportDay, shiftDay, VISITOR_RETENTION_DAYS } from '../analytics/calendar';
 import {
   ANALYTICS_PERIODS,
   ANALYTICS_PROJECTS,
   type AnalyticsDays,
   type AnalyticsProject,
   type AnalyticsReport,
-  type BrowsersByLanguage,
-  type ComparedValue,
-  type DayRange,
   type ProjectReport,
-  type UsageEvent,
 } from '../analytics/contract';
 import { markOperatorBrowser } from '../app/telemetry';
-import { authAvailable, reportSignedOut } from '../auth/authService';
+import { authAvailable, reportSignedOut } from '../auth/sessionEvents';
 import { CLOUD_API_BASE } from '../cloud/config';
 import { appLocale } from '../i18n/locale';
 import { tr } from '../i18n/messages';
-import { groupPlaces } from './geography';
+import { DailyReport } from './DailyReport';
+import { ReportDetails } from './ReportDetails';
+import { available, count, date, fullDate, periodLabel, PROJECT_LABEL, rangeLabel, supportedProject, time, visitors } from './report';
 import './analytics.css';
 
-const PROJECT_LABEL: Record<AnalyticsProject, string> = {
-  stereometry: tr('Стереометрия'),
-  motion: tr('Движение и работа'),
-};
-
-const EVENT_LABEL: Record<UsageEvent, string> = {
-  'application-opened': tr('Посещения приложения'),
-  'scene-edited': tr('Страницы с правками'),
-  'solution-prepared': tr('Подготовка разборов'),
-  'share-created': tr('Создание ссылок'),
-  'guide-started': tr('Начало практического знакомства'),
-  'guide-completed': tr('Первый шаг разбора в знакомстве'),
-  'guide-workspace-opened': tr('Переход из знакомства в рабочую область'),
-  'playback-started': tr('Запуск анимации'),
-};
-
-const LANGUAGE_LABEL = { ru: tr('Русский'), en: tr('Английский') };
-
-const locale = appLocale();
-const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' });
-const dayFormat = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' });
-const numberFormat = new Intl.NumberFormat(locale);
-const signed = new Intl.NumberFormat(locale, { signDisplay: 'exceptZero' });
-const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 });
-const signedPercent = new Intl.NumberFormat(locale, { style: 'percent', signDisplay: 'exceptZero', maximumFractionDigits: 0 });
-
-function date(day: string): Date {
-  return new Date(`${day}T00:00:00Z`);
-}
-
-function rangeLabel(range: DayRange): string {
-  return dateFormat.formatRange(date(range.from), date(range.to));
-}
-
-function count(value: number | null | undefined): string {
-  return value == null ? '—' : numberFormat.format(value);
-}
-
-function change(value: ComparedValue<unknown>): string {
-  if (value.previous === null) return '—';
-  const difference = value.current - value.previous;
-  return difference !== 0 && value.previous !== 0
-    ? `${signed.format(difference)} (${signedPercent.format(difference / value.previous)})`
-    : signed.format(difference);
-}
-
-function available(from: string | null, day: string): boolean {
-  return from !== null && from <= day;
-}
-
-function ProjectPicker({
-  report,
-  project,
-  select,
-}: {
-  report: AnalyticsReport;
-  project: AnalyticsProject;
-  select: (project: AnalyticsProject) => void;
-}) {
-  return (
-    <div className="analytics-projects" role="group" aria-label={tr('Проекты')}>
-      {report.projects.map((entry) => (
-        <button
-          type="button"
-          className="analytics-project"
-          data-project={entry.project}
-          key={entry.project}
-          aria-pressed={project === entry.project}
-          aria-controls="analytics-project-detail"
-          onClick={() => select(entry.project)}
-        >
-          <span className="analytics-project__title">{PROJECT_LABEL[entry.project]}</span>
-          <strong>
-            {count(
-              available(entry.visitorsFrom, report.range.to)
-                ? entry.visitorWindows.find((item) => item.days === report.days)?.visitors
-                : null,
-            )}
-          </strong>
-          <span>{tr('Уникальные браузеры')}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function ActionsTable({ report, range }: { report: ProjectReport; range: DayRange }) {
-  const start = report.actions[0]?.browsersFrom ?? null;
-  const commonStart = start !== null && report.actions.every((action) => action.browsersFrom === start) ? start : null;
-  return (
-    <div className="analytics-table-wrap">
-      <table>
-        <caption>{tr('Действия за выбранный период')}</caption>
-        <thead>
-          <tr>
-            <th scope="col">{tr('Действие')}</th>
-            <th scope="col">{tr('События')}</th>
-            <th scope="col">{tr('Уникальные браузеры')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {report.actions.map((action) => (
-            <tr key={action.event}>
-              <th scope="row">{EVENT_LABEL[action.event]}</th>
-              <td>{count(available(action.countsFrom, range.to) ? action.count : null)}</td>
-              <td>
-                {count(action.browsers)}
-                {commonStart === null && action.browsersFrom !== null && action.browsersFrom > range.from && (
-                  <small>{tr('с {{0}}', [dateFormat.format(date(action.browsersFrom))])}</small>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="analytics-note">
-        {commonStart !== null && commonStart > range.from && (
-          <> {tr('Учёт браузеров по действиям начался {{0}}.', [dateFormat.format(date(commonStart))])} </>
-        )}
-        {tr(
-          'Для каждого действия браузер учитывается один раз за период. При запрете локального хранилища учитывается только событие. Тире означает, что данных нет.',
-        )}
-      </p>
-    </div>
-  );
-}
-
-function AudienceTrend({ report, range, days }: { report: ProjectReport; range: DayRange; days: AnalyticsDays }) {
-  const visitorsByDay = new Map(report.dailyVisitors.map((row) => [row.day, row.visitors]));
-  const max = Math.max(1, ...visitorsByDay.values());
-  const day = date(range.from);
-  const bars = Array.from({ length: days }, () => {
-    const key = day.toISOString().slice(0, 10);
-    day.setUTCDate(day.getUTCDate() + 1);
-    return { key, visitors: visitorsByDay.get(key) ?? 0 };
-  });
-  return (
-    <section className="analytics-trend" aria-labelledby="analytics-trend-title">
-      <h3 id="analytics-trend-title">{tr('Браузеры по дням')}</h3>
-      <div className="analytics-trend__bars" aria-hidden="true">
-        {bars.map(({ key, visitors }) => (
-          <div
-            className="analytics-trend__column"
-            key={key}
-            data-unavailable={!available(report.visitorsFrom, key)}
-            title={`${dayFormat.format(date(key))} · ${available(report.visitorsFrom, key) ? count(visitors) : '—'}`}
-          >
-            <span style={{ height: `${(100 * visitors) / max}%` }} />
-          </div>
-        ))}
-      </div>
-      <div className="analytics-trend__labels">
-        <span>{dayFormat.format(date(range.from))}</span>
-        <span>{dayFormat.format(date(range.to))}</span>
-      </div>
-      <dl className="analytics-trend__windows">
-        {report.visitorWindows.map((window) => (
-          <div key={window.days}>
-            <dt>{tr('{{0}} дней', [window.days])}</dt>
-            <dd>{count(window.visitors)}</dd>
-          </div>
-        ))}
-      </dl>
-    </section>
-  );
-}
-
-function ComparisonTable({ report }: { report: ProjectReport }) {
-  const { comparison } = report;
-  return (
-    <div className="analytics-table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">{tr('Показатель')}</th>
-            <th scope="col">{rangeLabel(comparison.current)}</th>
-            <th scope="col">{rangeLabel(comparison.previous)}</th>
-            <th scope="col">{tr('Изменение')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {comparison.values.map((value) => {
-            const from =
-              value.metric === 'visitors'
-                ? report.visitorsFrom
-                : (report.actions.find((action) => action.event === value.metric)?.countsFrom ?? null);
-            return (
-              <tr key={value.metric}>
-                <th scope="row">{value.metric === 'visitors' ? tr('Уникальные браузеры') : EVENT_LABEL[value.metric]}</th>
-                <td>{count(available(from, comparison.current.to) ? value.current : null)}</td>
-                <td>{count(value.previous)}</td>
-                <td>{change(value)}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      <p className="analytics-note">
-        {tr('Сравниваются полные сутки по UTC. Изменение показывается, если данные собирались весь предыдущий период.')}
-        {!comparison.values.some(({ metric }) => metric === 'visitors') && (
-          <> {tr('Отметок браузеров хватает для сравнения за 7 и 30 дней.')}</>
-        )}
-      </p>
-    </div>
-  );
-}
-
-function DailyTable({ report }: { report: ProjectReport }) {
-  const byDay = new Map<string, { visitors: number; events: Map<UsageEvent, number> }>();
-  for (const row of report.dailyVisitors) byDay.set(row.day, { visitors: row.visitors, events: new Map() });
-  for (const row of report.rows) {
-    const entry = byDay.get(row.day) ?? { visitors: 0, events: new Map() };
-    entry.events.set(row.event, Number(row.count));
-    byDay.set(row.day, entry);
-  }
-  if (byDay.size === 0) return <p className="analytics-note">{tr('За этот период событий пока нет.')}</p>;
-  return (
-    <div className="analytics-table-wrap" tabIndex={0} role="region" aria-label={tr('Ежедневные итоги')}>
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">{tr('Дата')}</th>
-            <th scope="col">{tr('Браузеры')}</th>
-            {report.actions.map(({ event }) => (
-              <th scope="col" key={event}>
-                {EVENT_LABEL[event]}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {[...byDay]
-            .sort(([left], [right]) => right.localeCompare(left))
-            .map(([day, entry]) => (
-              <tr key={day}>
-                <th scope="row">{dayFormat.format(date(day))}</th>
-                <td>{count(available(report.visitorsFrom, day) ? entry.visitors : null)}</td>
-                {report.actions.map(({ event, countsFrom }) => (
-                  <td key={event}>{count(available(countsFrom, day) ? (entry.events.get(event) ?? 0) : null)}</td>
-                ))}
-              </tr>
-            ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function PlacesTable({ report }: { report: ProjectReport }): ReactNode {
-  const groups = groupPlaces(report.places);
-  const visitors = groups.reduce((sum, group) => sum + group.visitors, 0);
-  if (visitors === 0) return <p className="analytics-note">{tr('За этот период данных о браузерах пока нет.')}</p>;
-  return (
-    <div className="analytics-table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">{tr('Страна и регион')}</th>
-            <th scope="col">{tr('Браузеры')}</th>
-            <th scope="col">{tr('Доля')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {groups.flatMap((group) => [
-            <tr key={group.country ?? 'unknown'}>
-              <th scope="row">{group.label}</th>
-              <td>{count(group.visitors)}</td>
-              <td>{percent.format(group.visitors / visitors)}</td>
-            </tr>,
-            ...(group.regions.some(({ label }) => label !== null)
-              ? group.regions.map((region) => (
-                  <tr key={`${group.country}-${region.label ?? 'unknown'}`} className="analytics-places__region">
-                    <th scope="row">{region.label ?? tr('Регион не определён')}</th>
-                    <td>{count(region.visitors)}</td>
-                    <td>{percent.format(region.visitors / visitors)}</td>
-                  </tr>
-                ))
-              : []),
-          ])}
-        </tbody>
-      </table>
-      <p className="analytics-note">
-        {tr('Каждый браузер отнесён к последнему известному месту за выбранный период.')}{' '}
-        <a href="https://db-ip.com" target="_blank" rel="noreferrer">
-          IP Geolocation by DB-IP
-        </a>
-        , CC BY 4.0.
-      </p>
-    </div>
-  );
-}
-
-function OpeningLanguagesTable({ rows }: { rows: readonly BrowsersByLanguage[] }) {
-  if (rows.length === 0) return <p className="analytics-note">{tr('За этот период нет данных о языке при открытии.')}</p>;
-  const browsers = rows.reduce((total, row) => total + row.browsers, 0);
-  return (
-    <div className="analytics-table-wrap">
-      <table>
-        <caption>{tr('Язык при открытии')}</caption>
-        <thead>
-          <tr>
-            <th scope="col">{tr('Язык интерфейса')}</th>
-            <th scope="col">{tr('Уникальные браузеры')}</th>
-            <th scope="col">{tr('Доля')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(({ locale, browsers: total }) => (
-            <tr key={locale ?? 'unrecorded'}>
-              <th scope="row">{locale === null ? tr('Язык не записан') : LANGUAGE_LABEL[locale]}</th>
-              <td>{count(total)}</td>
-              <td>{percent.format(total / browsers)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="analytics-note">
-        {tr('Каждый браузер учитывается один раз по последнему записанному языку открытия за выбранный период.')}
-      </p>
-    </div>
-  );
-}
-
-function ProjectDetails({ report, range, days }: { report: ProjectReport; range: DayRange; days: AnalyticsDays }) {
-  const { historical, languages } = report;
-  return (
-    <section
-      id="analytics-project-detail"
-      className="analytics-detail"
-      data-project={report.project}
-      aria-labelledby="analytics-project-title"
-    >
-      <h2 id="analytics-project-title" className="sr-only">
-        {PROJECT_LABEL[report.project]}
-      </h2>
-      {report.visitorsFrom === null ? (
-        <p className="analytics-notice">{tr('Сбор данных по этому проекту ещё не начался.')}</p>
-      ) : (
-        <div className="analytics-detail__overview">
-          <ActionsTable report={report} range={range} />
-          <AudienceTrend report={report} range={range} days={days} />
-        </div>
-      )}
-      <details>
-        <summary>{tr('Сравнение с предыдущим периодом')}</summary>
-        <ComparisonTable report={report} />
-      </details>
-      <details>
-        <summary>{tr('Ежедневные итоги')}</summary>
-        <DailyTable report={report} />
-      </details>
-      {languages && (
-        <details>
-          <summary>{tr('Язык интерфейса')}</summary>
-          <OpeningLanguagesTable rows={languages.openings} />
-          <dl className="analytics-history">
-            <div>
-              <dt>{tr('Браузеры, сменившие язык вручную')}</dt>
-              <dd>{count(languages.changedBrowsers)}</dd>
-            </div>
-          </dl>
-        </details>
-      )}
-      <details>
-        <summary>{tr('География браузеров')}</summary>
-        <PlacesTable report={report} />
-      </details>
-      {historical && (historical.edits > 0 || historical.solutions > 0 || historical.shares > 0) && (
-        <details>
-          <summary>{tr('Исторические счётчики')}</summary>
-          <dl className="analytics-history">
-            <div>
-              <dt>{tr('Страницы с изменениями рабочей задачи')}</dt>
-              <dd>{count(historical.edits)}</dd>
-            </div>
-            <div>
-              <dt>{EVENT_LABEL['solution-prepared']}</dt>
-              <dd>{count(historical.solutions)}</dd>
-            </div>
-            <div>
-              <dt>{EVENT_LABEL['share-created']}</dt>
-              <dd>{count(historical.shares)}</dd>
-            </div>
-          </dl>
-          <p className="analytics-note">
-            {tr(
-              'Прежняя версия считала каждое из этих событий один раз на открытую страницу за сутки. Счётчик правок учитывал и изменения сохранённых настроек задачи.',
-            )}
-          </p>
-        </details>
-      )}
-    </section>
-  );
-}
-
+type Selection = { days: AnalyticsDays; date?: string };
 type ReportState = { kind: 'loading' | 'ready' | 'error'; report?: AnalyticsReport } | { kind: 'forbidden' };
 
 function returnToWorkspace(): void {
   location.replace(`${location.pathname}${location.search}`);
 }
 
-function Dashboard() {
-  const [days, setDays] = useState<AnalyticsDays>(30);
-  const [project, setProject] = useState<AnalyticsProject>('stereometry');
+function hasCoverage(project: ProjectReport, to: string): boolean {
+  return (
+    project.rows.length > 0 || available(project.visitorsFrom, to) || project.actions.some((action) => available(action.countsFrom, to))
+  );
+}
+
+function matches(report: AnalyticsReport, { days, date }: Selection): boolean {
+  if (!Number.isFinite(Date.parse(report.generatedAt))) return false;
+  const today = report.generatedAt.slice(0, 10);
+  const end = date ?? today;
+  return (
+    report.days === days &&
+    isReportDay(end, today) &&
+    report.range.to === end &&
+    report.range.from === shiftDay(end, 1 - days) &&
+    ANALYTICS_PROJECTS.every((id) => report.projects.some((item) => item.project === id))
+  );
+}
+
+function useReport({ days, date }: Selection) {
   const [retry, setRetry] = useState(0);
   const [state, setState] = useState<ReportState>({ kind: 'loading' });
+  const refresh = () => setRetry((value) => value + 1);
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     setState((current) => ({ kind: 'loading', report: 'report' in current ? current.report : undefined }));
     async function load() {
-      const response = await fetch(`${CLOUD_API_BASE}/admin/telemetry/projects?days=${days}`, {
+      const query = new URLSearchParams({ days: String(days) });
+      if (date) query.set('date', date);
+      const response = await fetch(`${CLOUD_API_BASE}/admin/telemetry/projects?${query}`, {
         credentials: 'same-origin',
-        headers: { accept: 'application/json' },
+        headers: { accept: 'application/json', 'accept-language': appLocale() },
         cache: 'no-store',
         signal,
       });
@@ -447,63 +72,237 @@ function Dashboard() {
       if (!response.ok) throw new Error(`Analytics returned ${response.status}`);
       const report: AnalyticsReport = await response.json();
       if (signal.aborted) return;
-      if (report.days !== days || !ANALYTICS_PROJECTS.every((id) => report.projects.some((item) => item.project === id))) {
-        throw new Error('Invalid analytics report');
-      }
+      if (!matches(report, { days, date })) throw new Error('Invalid analytics report');
+      const projects = report.projects.map(supportedProject);
       markOperatorBrowser();
-      setState({ kind: 'ready', report });
+      setState({ kind: 'ready', report: { ...report, projects } });
     }
     void load().catch(() => {
       if (!signal.aborted) setState((current) => ({ kind: 'error', report: 'report' in current ? current.report : undefined }));
     });
     return () => controller.abort();
-  }, [days, retry]);
+  }, [days, date, retry]);
+  return { state, refresh };
+}
 
-  if (state.kind === 'forbidden') return <main className="analytics-page" aria-busy="true" />;
-  const report = state.report;
-  const selected = report?.projects.find((item) => item.project === project);
+function ProjectPicker({
+  report,
+  project,
+  select,
+}: {
+  report?: AnalyticsReport;
+  project: AnalyticsProject;
+  select: (project: AnalyticsProject) => void;
+}) {
   return (
-    <main className="analytics-page" aria-busy={state.kind === 'loading'}>
+    <div className="analytics-projects" role="group" aria-label={tr('Проекты')}>
+      {ANALYTICS_PROJECTS.map((id) => {
+        const entry = report?.projects.find((item) => item.project === id);
+        return (
+          <button
+            type="button"
+            data-project={id}
+            key={id}
+            aria-pressed={project === id}
+            aria-controls="analytics-project-detail"
+            onClick={() => select(id)}
+          >
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+              {id === 'stereometry' ? (
+                <path d="M12 2 21 7 21 17 12 22 3 17 3 7Z M3 7 12 12 21 7 M12 12V22" />
+              ) : (
+                <path d="M2 17h4l4-10 4 10 4-10h4" />
+              )}
+            </svg>
+            <span>{PROJECT_LABEL[id]}</span>
+            <strong title={tr('Уникальные браузеры')}>
+              <span className="sr-only">{tr('Уникальные браузеры')} </span>
+              {count(entry && report ? visitors(entry, report.days, report.range.to) : null)}
+            </strong>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function DayPicker({ day, today, choose }: { day: string; today: string; choose: (day: string) => void }) {
+  const first = shiftDay(today, 1 - VISITOR_RETENTION_DAYS);
+  const input = useRef<HTMLInputElement>(null);
+  const [nativeField, setNativeField] = useState(() => typeof HTMLInputElement.prototype.showPicker !== 'function');
+  const label = fullDate.format(date(day));
+  return (
+    <div className="analytics-date" role="group" aria-label={tr('Дата отчёта по UTC')}>
+      <button
+        type="button"
+        className="btn"
+        aria-label={tr('Предыдущий день')}
+        disabled={day === first}
+        onClick={() => choose(shiftDay(day, -1))}
+      >
+        ‹
+      </button>
+      <div className="analytics-date__field">
+        <input
+          ref={input}
+          type="date"
+          min={first}
+          max={today}
+          value={day}
+          aria-label={tr('Дата отчёта по UTC')}
+          tabIndex={nativeField ? 0 : -1}
+          aria-hidden={!nativeField}
+          onChange={(event) => {
+            if (isReportDay(event.currentTarget.value, today)) choose(event.currentTarget.value);
+          }}
+        />
+        {!nativeField && (
+          <button
+            type="button"
+            className="btn"
+            aria-label={`${tr('Дата отчёта по UTC')} · ${label}`}
+            onClick={() => {
+              // The browser's numeric date format can disagree with the interface language.
+              try {
+                input.current!.showPicker();
+              } catch {
+                setNativeField(true);
+              }
+            }}
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="5" width="18" height="16" rx="2" />
+              <path d="M7 3v4m10-4v4M3 10h18" />
+            </svg>
+            <time dateTime={day}>{label}</time>
+          </button>
+        )}
+      </div>
+      <button
+        type="button"
+        className="btn"
+        aria-label={tr('Следующий день')}
+        disabled={day === today}
+        onClick={() => choose(shiftDay(day, 1))}
+      >
+        ›
+      </button>
+      {day !== today && (
+        <button type="button" className="btn" onClick={() => choose(today)}>
+          {tr('Сегодня')}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Dashboard() {
+  useEffect(() => {
+    const original = document.title;
+    document.title = tr('Аналитика платформы');
+    return () => {
+      document.title = original;
+    };
+  }, []);
+  const [selection, setSelection] = useState<Selection>({ days: 30 });
+  const [project, setProject] = useState<AnalyticsProject>('stereometry');
+  const { state, refresh } = useReport(selection);
+  const heading = useRef<HTMLHeadingElement>(null);
+  if (state.kind === 'forbidden') return <main className="analytics-page" aria-busy="true" />;
+  // A refresh can keep the last snapshot. A different date must never label that snapshot.
+  const report = state.report && matches(state.report, selection) ? state.report : undefined;
+  const selected = state.report?.projects.find((item) => item.project === project);
+  const today = state.report?.generatedAt.slice(0, 10);
+  const choose = (day: string) => setSelection({ days: 1, date: day === today ? undefined : day });
+  const loading = state.kind === 'loading';
+  return (
+    <main className="analytics-page" data-project={project} aria-busy={loading}>
       <header className="analytics-header">
-        <h1>{tr('Аналитика платформы')}</h1>
-        <a className="btn" href={`${location.pathname}${location.search}`}>
-          {tr('К стереометрии')}
-        </a>
+        <h1 ref={heading} tabIndex={-1}>
+          {tr('Аналитика платформы')}
+        </h1>
+        <div className="analytics-header__actions">
+          <button type="button" className="btn" disabled={loading} onClick={refresh}>
+            <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7" />
+            </svg>
+            {tr('Обновить')}
+          </button>
+          <a className="btn btn--ghost" href={`${location.pathname}${location.search}`}>
+            {tr('К стереометрии')} <span aria-hidden="true">→</span>
+          </a>
+        </div>
       </header>
       <div className="analytics-toolbar">
-        <div className="analytics-periods" role="group" aria-label={tr('Период')}>
+        <ProjectPicker report={report} project={project} select={setProject} />
+        <div className="analytics-switch analytics-periods" role="group" aria-label={tr('Период')}>
           {ANALYTICS_PERIODS.map((period) => (
-            <button type="button" key={period} className="btn" aria-pressed={days === period} onClick={() => setDays(period)}>
-              {tr('{{0}} дней', [period])}
+            <button type="button" key={period} aria-pressed={selection.days === period} onClick={() => setSelection({ days: period })}>
+              {periodLabel(period)}
             </button>
           ))}
         </div>
-        {report && <span className="analytics-calendar">{rangeLabel(report.range)} · UTC</span>}
       </div>
+      {today && (
+        <div className="analytics-calendar">
+          {selection.days === 1 && <DayPicker day={selection.date ?? today} today={today} choose={choose} />}
+          {report && (
+            <span aria-live="polite">
+              {report.days > 1 && <>{rangeLabel(report.range)} · </>}
+              {report.range.to === today
+                ? tr('Сегодня до {{0}} UTC', [time.format(new Date(report.generatedAt))])
+                : tr('Полные сутки по UTC')}
+            </span>
+          )}
+        </div>
+      )}
       {state.kind === 'error' && (
         <div className="analytics-notice" role="alert">
           {tr('Не удалось получить статистику.')}{' '}
-          <button type="button" className="btn" onClick={() => setRetry((value) => value + 1)}>
+          <button type="button" className="btn" onClick={refresh}>
             {tr('Повторить')}
           </button>
         </div>
       )}
-      {state.kind === 'loading' && !report && (
+      {loading && !report && (
         <p className="analytics-notice" role="status">
           {tr('Загрузка статистики…')}
         </p>
       )}
-      {report && selected && (
-        <>
-          <ProjectPicker report={report} project={project} select={setProject} />
-          <ProjectDetails key={selected.project} report={selected} range={report.range} days={report.days} />
-          <p className="analytics-footer">
-            {tr(
-              'Браузеры считаются отдельно для каждого проекта по случайной отметке. Отметка меняется при очистке данных сайта или смене браузера. Аккаунты в статистике не используются.',
-            )}
-          </p>
-        </>
-      )}
+      <section
+        id="analytics-project-detail"
+        hidden={!report}
+        className="analytics-detail"
+        key={project}
+        aria-labelledby="analytics-project-title"
+      >
+        <h2 id="analytics-project-title" className="sr-only">
+          {PROJECT_LABEL[project]}
+        </h2>
+        {state.report &&
+          selected &&
+          today &&
+          (!hasCoverage(selected, state.report.range.to) ? (
+            <p className="analytics-notice">
+              {selected.visitorsFrom === null ? tr('Сбор данных по этому проекту ещё не начался.') : tr('Нет данных за период')}
+            </p>
+          ) : (
+            <>
+              <DailyReport
+                report={selected}
+                range={state.report.range}
+                days={state.report.days}
+                today={today}
+                chooseDay={(day) => {
+                  choose(day);
+                  heading.current?.focus({ preventScroll: true });
+                  window.scrollTo(0, 0);
+                }}
+              />
+              <ReportDetails report={selected} range={state.report.range} days={state.report.days} />
+            </>
+          ))}
+      </section>
     </main>
   );
 }

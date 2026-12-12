@@ -87,6 +87,7 @@ export type PendingDocument = {
   incomingTitle?: string;
   currentTitle?: string;
   publication?: CatalogDetail;
+  onCommitted?: () => void;
 };
 
 export type PersistenceModal =
@@ -737,7 +738,7 @@ export function useDocumentSession({
   useLayoutEffect(() => {
     if (practice || !hydrated) return undefined;
     return publishShownWork({
-      file: () => ({ document: toDocumentState(state), title: documentDisplayTitle(state) }),
+      download: () => downloadJson(toDocumentState(state), documentDisplayTitle(state)),
       stored: workStored,
     });
   });
@@ -814,6 +815,7 @@ export function useDocumentSession({
       publicationRequest.current++;
       setPublicationPreview(null);
       if (location.hash === `#p=${publication.publicationId}`) consumeShareHash();
+      if (!practice) reportTelemetry('published-task-opened');
       if (catalog) void recordAcceptedPublication(catalog, publication.publicationId);
     });
     publicationApplying.current = false;
@@ -838,9 +840,14 @@ export function useDocumentSession({
     } else void applyPublication(publication, false);
   };
 
-  const requestDocument = (document: DocumentState, named: DocumentEnvelope | null = null, kind: ReplaceDocumentKind = 'scene'): void => {
-    if (meaningfulWork()) setPendingDocument({ document, named, kind });
-    else void replaceDocument(document, named, false);
+  const requestDocument = (
+    document: DocumentState,
+    named: DocumentEnvelope | null = null,
+    kind: ReplaceDocumentKind = 'scene',
+    onCommitted?: () => void,
+  ): void => {
+    if (meaningfulWork()) setPendingDocument({ document, named, kind, onCommitted });
+    else void replaceDocument(document, named, false, onCommitted);
   };
 
   /**
@@ -866,7 +873,10 @@ export function useDocumentSession({
   const acceptIncomingShare = async (document: DocumentState, title: string, preserveCurrent: boolean): Promise<void> => {
     const acceptedHash = location.hash;
     const copy = copyDocument(document, 'share');
-    const done = await replaceDocument(copy, null, preserveCurrent, () => finishIncomingShare(acceptedHash));
+    const done = await replaceDocument(copy, null, preserveCurrent, () => {
+      finishIncomingShare(acceptedHash);
+      if (!practice) reportTelemetry('share-opened');
+    });
     if (!done) {
       acceptingShare.current = false;
       setPendingDocument((current) => (current?.kind === 'share' ? null : current));
@@ -994,7 +1004,7 @@ export function useDocumentSession({
       const url = shareUrlEmbedded(document);
       const assessment = assessEmbeddedLink(url, LONG_LINK_LIMIT);
       if (assessment.kind === 'too-long') return { ok: false, ...assessment };
-      reportTelemetry('share-created');
+      if (!practice) reportTelemetry('share-created');
       return { ok: true, link: { kind: 'embedded', url } };
     }
     if (!cloud.publishShare || !cloud.online) {
@@ -1003,7 +1013,7 @@ export function useDocumentSession({
     try {
       const record = (shareAttempt.current ??= shareRecord(document, documentDisplayTitle(document)));
       await cloud.publishShare(record);
-      reportTelemetry('share-created');
+      if (!practice) reportTelemetry('share-created');
       return { ok: true, link: { kind: 'id', url: shareUrlById(record.shareId) } };
     } catch (error) {
       if (error instanceof CloudConflictError) shareAttempt.current = null;
@@ -1087,6 +1097,7 @@ export function useDocumentSession({
         saved = await repository.saveScene(conflictCopy, null);
         revisionConflictCopy = true;
       }
+      if (!practice && request.mode !== 'rename') reportTelemetry('lesson-saved');
       void navigator.storage?.persist?.().catch(() => {});
       void refreshLibrary();
       cloud.refresh();

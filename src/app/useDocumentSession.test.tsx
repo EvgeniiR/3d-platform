@@ -8,6 +8,7 @@ import type { CatalogBackend, CatalogDetail } from './catalog';
 import { copyDocument, type DocumentState } from './document';
 import { createSceneRepository, IndexedDbSceneRepository } from './indexedDbRepository';
 import { createShareId } from './share';
+import * as telemetry from './telemetry';
 import { createInitialState, reducer, toDocumentState, toDraftHistoryRecord, type Action } from './store';
 import { useDocumentSession, type DocumentApplication, type PersistenceModal } from './useDocumentSession';
 
@@ -19,6 +20,7 @@ type Session = ReturnType<typeof useDocumentSession>;
 
 interface Probe {
   session: Session;
+  modal: PersistenceModal;
   documentId: string;
   document: DocumentState;
   dispatch: (action: Action) => void;
@@ -46,6 +48,7 @@ function Harness({ catalog }: { catalog: CatalogBackend | null }) {
     onDocumentApplied: (application) => probe.applications.push(application),
   });
   probe.session = session;
+  probe.modal = persistenceModal;
   probe.documentId = state.documentId;
   probe.document = toDocumentState(state);
   probe.dispatch = dispatch;
@@ -153,7 +156,57 @@ describe('useDocumentSession', () => {
     expect((await repository.listRecovery()).map((item) => item.title)).toContain('Existing unseen draft');
   });
 
+  it('counts the taskbook replacement only when the teacher accepts it and the draft is committed', async () => {
+    await mount();
+    await act(async () => probe.dispatch({ type: 'set-scene-title', title: 'Previous work' }));
+    const incoming = toDocumentState(createInitialState());
+    const committed = vi.fn();
+    const request = () => probe.session.requestDocument(incoming, null, 'scene', committed);
+    await act(request);
+    expect(probe.session.pendingDocument?.document).toBe(incoming);
+    await act(() => probe.session.setPendingDocument(null));
+    expect(committed).not.toHaveBeenCalled();
+    await act(request);
+    const pending = probe.session.pendingDocument!;
+    expect(committed).not.toHaveBeenCalled();
+    await act(async () => {
+      await probe.session.replaceDocument(pending.document, pending.named, true, pending.onCommitted);
+    });
+    expect(probe.documentId).toBe(incoming.documentId);
+    expect(committed).toHaveBeenCalledOnce();
+  });
+
+  it('excludes autosaves, rejected saves and library renames from manual save counts', async () => {
+    const report = vi.spyOn(telemetry, 'reportTelemetry').mockImplementation(() => {});
+    await mount();
+    await act(async () => probe.dispatch({ type: 'set-scene-title', title: 'Lesson' }));
+    await act(async () => {
+      await probe.session.retryDraftSave();
+    });
+    await act(() => probe.session.saveCurrent());
+    const request = () => {
+      if (probe.modal?.kind !== 'save') throw new Error('Expected the save dialog');
+      return probe.modal.request;
+    };
+    await act(async () => {
+      expect((await probe.session.saveFromDialog(request(), '   ')).kind).toBe('error');
+      vi.spyOn(probe.session.repository, 'saveScene').mockRejectedValueOnce(new Error('storage full'));
+      expect((await probe.session.saveFromDialog(request(), 'Lesson')).kind).toBe('error');
+    });
+    expect(report).not.toHaveBeenCalled();
+    await act(async () => {
+      expect((await probe.session.saveFromDialog(request(), 'Lesson')).kind).toBe('saved');
+    });
+    const stored = await probe.session.repository.findSceneByTitle('Lesson');
+    await act(() => probe.session.renameStoredScene(stored!));
+    await act(async () => {
+      expect((await probe.session.saveFromDialog(request(), 'Renamed')).kind).toBe('saved');
+    });
+    expect(report.mock.calls).toEqual([['lesson-saved']]);
+  });
+
   it('opens a copy on save after a title edit, even while the teacher continues editing', async () => {
+    const report = vi.spyOn(telemetry, 'reportTelemetry').mockImplementation(() => {});
     const repository = createSceneRepository('device');
     const source = await repository.saveScene(
       toDocumentState(
@@ -182,11 +235,13 @@ describe('useDocumentSession', () => {
       saving = probe.session.saveCurrent();
     });
     await act(async () => probe.dispatch({ type: 'set-scene-title', title: 'Later edit during save' }));
+    expect(report).not.toHaveBeenCalled();
     await act(async () => {
       release();
       await saving;
     });
     const copy = await repository.findSceneByTitle('Copy title');
+    expect(report.mock.calls).toEqual([['lesson-saved']]);
     expect(copy?.documentId).toBe(probe.documentId);
     expect(probe.document.scene.title).toBe('Later edit during save');
     expect(probe.session.saveAsCopy).toBe(true);
@@ -196,6 +251,7 @@ describe('useDocumentSession', () => {
   });
 
   it('consumes the address of a publication in the commit that shows its copy', async () => {
+    const report = vi.spyOn(telemetry, 'reportTelemetry').mockImplementation(() => {});
     await mount();
     const detail = publicationOf(toDocumentState(createInitialState()));
     location.hash = `#p=${detail.publicationId}`;
@@ -208,9 +264,11 @@ describe('useDocumentSession', () => {
     // A link left in the address bar would make following the same link again no navigation at all.
     expect(shown?.hash).toBe('');
     expect(probe.applications).toContain('replacement');
+    expect(report.mock.calls).toEqual([['published-task-opened']]);
   });
 
   it('consumes the address of a scene link in the commit that shows its copy', async () => {
+    const report = vi.spyOn(telemetry, 'reportTelemetry').mockImplementation(() => {});
     await mount();
     const incoming = copyDocument(toDocumentState(reducer(createInitialState(), { type: 'set-scene-title', title: 'Shared' })), 'share');
     const hash = `#i=${createShareId()}`;
@@ -221,5 +279,21 @@ describe('useDocumentSession', () => {
     });
     const shown = probe.addressAtDocument.find((entry) => entry.documentId !== before && entry.documentId === probe.documentId);
     expect(shown?.hash).toBe('');
+    expect(report.mock.calls).toEqual([['share-opened']]);
+  });
+
+  it('reports neither an unsuccessful share request nor a copy that never reached the board', async () => {
+    const report = vi.spyOn(telemetry, 'reportTelemetry').mockImplementation(() => {});
+    await mount();
+    const draft = probe.session.draftSession;
+    vi.spyOn(draft, 'replace').mockRejectedValue(new Error('storage full'));
+    await act(async () => {
+      await probe.session.acceptIncomingShare(copyDocument(probe.document, 'share'), 'Copy', false);
+      await probe.session.applyPublication(publicationOf(probe.document), false);
+      expect((await probe.session.createShareLink('id')).ok).toBe(false);
+    });
+    expect(report).not.toHaveBeenCalled();
+    expect((await probe.session.createShareLink('embedded')).ok).toBe(true);
+    expect(report.mock.calls).toEqual([['share-created']]);
   });
 });

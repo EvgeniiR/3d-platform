@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { PRACTICE_FIRST_STEP_REVEALED } from './practice';
-import type { AppState } from './store';
+import { contentChanged, settledTransientState, type AppState } from './store';
 import { reportTelemetry } from './telemetry';
 
 export function useUsageTelemetry({
@@ -24,10 +24,12 @@ export function useUsageTelemetry({
     };
     opened();
     document.addEventListener('visibilitychange', opened);
+    window.addEventListener('online', opened);
     document.addEventListener('pointerdown', opened, { capture: true, passive: true });
     document.addEventListener('keydown', opened, { capture: true, passive: true });
     return () => {
       document.removeEventListener('visibilitychange', opened);
+      window.removeEventListener('online', opened);
       document.removeEventListener('pointerdown', opened, { capture: true });
       document.removeEventListener('keydown', opened, { capture: true });
     };
@@ -36,23 +38,16 @@ export function useUsageTelemetry({
     if (!hydrated || practice || state.dragging) return;
     const before = previous.current;
     previous.current = { state, documentEpoch };
-    if (
-      !before ||
-      before.documentEpoch !== documentEpoch ||
-      before.state.documentId !== state.documentId ||
-      before.state.revision === state.revision
-    )
+    if (!before || before.documentEpoch !== documentEpoch || before.state.documentId !== state.documentId) return;
+    if (state.walkthroughSource === 'teacher' && before.state.walkthroughSource !== 'teacher') {
+      reportTelemetry('teacher-solution-opened');
+    }
+    // An accepted save can assign a title and a revision without making an edit.
+    // Edits either change undo history or extend its last coalesced gesture.
+    if (before.state.revision === state.revision || (before.state.history === state.history && before.state.lastEdit === state.lastEdit))
       return;
-    // Restoring a solution or changing a display preference can advance the revision too.
-    const old = before.state;
-    if (
-      old.scene !== state.scene ||
-      old.statement !== state.statement ||
-      old.taskKind !== state.taskKind ||
-      old.slots !== state.slots ||
-      old.scale !== state.scale ||
-      old.classVariants !== state.classVariants
-    ) {
+    // Switching drawings can both cancel a provisional endpoint and advance preparation.
+    if (contentChanged(settledTransientState(before.state), settledTransientState(state))) {
       reportTelemetry('scene-edited');
     }
   }, [hydrated, practice, state, documentEpoch]);

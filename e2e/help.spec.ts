@@ -165,16 +165,20 @@ test('topics preserve their own disclosures and scroll across closing without le
 test('the data notice is a reference entry of saving and showing, not part of the invitation', async ({ page }) => {
   const dialog = help(page);
   await expect(dialog.getByRole('tabpanel')).toContainText('Первый чертёж для урока');
-  await expect(dialog.getByRole('tabpanel')).not.toContainText('уникальные браузеры');
+  await expect(dialog.getByRole('tabpanel')).not.toContainText('уникальных браузеров');
 
   await dialog.getByRole('tab', { name: 'Сохранить и разобрать', exact: true }).click();
   const entry = dialog.locator('details').filter({ has: page.locator('summary', { hasText: 'Какие данные собирает площадка' }) });
   await expect(entry).toHaveCount(1);
   await expect(entry).not.toHaveAttribute('open', '');
   await entry.locator('summary').click();
-  await expect(entry).toContainText('уникальные браузеры');
+  await expect(entry).toContainText('уникальных браузеров');
+  await expect(entry).toContainText('открытие готовых задач, задач учителей и задач по ссылке');
+  await expect(entry).toContainText('ручное сохранение задачи, показ своего решения и открытие окна «Варианты задачи»');
+  await expect(entry).toContainText('не передаются тексты и идентификаторы задач, ссылки или данные аккаунта');
+  await expect(entry).toContainText('до 90 дней');
   await expect(entry).toContainText('переход в рабочую область');
-  await expect(entry).toContainText('Офлайн-версия ничего не отправляет.');
+  await expect(entry).toContainText('Офлайн-версия статистику не отправляет.');
   // It follows the entry about files, links and the account, whose cloud it is about.
   const titles = await dialog.locator('details > summary').allTextContents();
   expect(titles.indexOf('Какие данные собирает площадка')).toBe(titles.indexOf('Файл, ссылка или аккаунт') + 1);

@@ -112,6 +112,12 @@ are rejected.
 | `scene-edited` | First committed workspace edit on a page during a UTC day | Both |
 | `solution-prepared` | An explicit request opens a successful automatic walkthrough | Both |
 | `share-created` | A requested sharing link is successfully created | Both |
+| `builtin-task-opened` | The workspace accepts a ready-made problem from the library | Stereometry |
+| `published-task-opened` | The workspace accepts a teacher's published problem | Stereometry |
+| `share-opened` | The workspace accepts a problem from an online or embedded sharing link | Stereometry |
+| `lesson-saved` | A manual save or save as a copy commits to the local library, including a conflict copy | Stereometry |
+| `teacher-solution-opened` | The teacher enters the presentation of their own solution | Stereometry |
+| `variants-opened` | The teacher opens the problem variants window | Stereometry |
 | `guide-started` | A new practical introduction is opened, including a restart | Stereometry |
 | `guide-completed` | The teacher reveals the first solution step in that introduction | Stereometry |
 | `guide-workspace-opened` | The ordinary workspace opens for the first time after starting that introduction, including when adopting its exercise | Stereometry |
@@ -122,7 +128,8 @@ For regular events, the server increments the UTC daily total and records partic
 per browser, action and day. The visitor hash with country and region uses a different
 namespace from each action hash. All analytics hashes expire after 90 days. Regular events
 still contribute to daily totals when the UUID is omitted. The request address is used in memory for country and region.
-The stored records carry only the fields needed for these aggregates.
+The six lesson actions carry the same fixed fields. Previews, dismissed replacements, autosaves
+and renames do not trigger them. No problem identifiers, links or lesson content are sent.
 
 The opening language updates the same day's opening record for the browser when present.
 A manual language change records only distinct participation using its own hash namespace.
@@ -137,33 +144,42 @@ application opens feed the same daily series. Their page-sampled revisions, solu
 shares feed the historical totals. `GET /api/admin/telemetry` still serves the original
 Stereometry report shape to those clients.
 
-### `GET /api/admin/telemetry/projects?days=7|30|90`
+### `GET /api/admin/telemetry/projects?days=1|7|30|90`
 
 A private read for the configured `ADMIN_EMAIL` operator. Missing sessions get `401`,
 and other accounts or disabled analytics get `404`. The response is `private, no-store`.
-Omitting `days` selects 30 days. Unsupported values get `400 invalid-telemetry`.
+Omitting `days` selects 30 days. Only `days=1` accepts an optional `date=YYYY-MM-DD` within
+the most recent 90 UTC days, including today. Unsupported values get `400 invalid-telemetry`.
 
-The response contains `days`, the inclusive UTC `range: {from, to}` through today, and two
+The response contains `days`, the database snapshot time `generatedAt` in UTC, the inclusive
+UTC `range: {from, to}` ending on the selected date (today by default), and two
 `projects` entries keyed by their `project` field (`stereometry` and `motion`). Each entry has:
 
 - `visitorsFrom`, the first UTC date of audience coverage, or `null` before collection starts.
-- `visitorWindows: [{days, visitors}]` for 7, 30 and 90 UTC days through today, plus
-  `dailyVisitors: [{day, visitors}]` for the requested period.
+- `visitorWindows: [{days, visitors}]` for the selected day in single-day reports or for
+  1, 7, 30 and 90 UTC days through today in multi-day reports. `dailyVisitors: [{day, visitors}]`
+  covers the requested period. `returningVisitors` counts browsers active on at least two
+  distinct days in the period, or is `null` when fewer than two days are covered.
 - `actions: [{event, count, browsers, countsFrom, browsersFrom}]` with each supported action's
   total and distinct browsers across the requested period. `countsFrom` and `browsersFrom`
   identify the coverage starts. `null` indicates unavailable coverage. A recorded value of zero
-  indicates no observed activity.
-- `rows: [{day, event, count}]` with daily event totals, where `count` is a decimal string.
+  indicates no observed activity. The six lesson actions share the date of their first
+  observed event as their coverage start.
+- `rows: [{day, event, count, browsers}]` with daily event totals as decimal strings and
+  daily distinct browsers per action. Missing rows within coverage represent zero.
+  Distinct browser counts across days are computed independently of the daily counts.
 - `places: [{country, region, visitors}]`, counting a browser once at its latest known place in
   the period. `country` is an ISO 3166-1 alpha-2 code or `null`. `region` is the location database's
   first-level subdivision name or `null`.
-- `languages: {openings: [{locale, browsers}], changedBrowsers}` for Stereometry. Each opening
+- `languages: {openings: [{locale, browsers}], changedBrowsers}` for Stereometry in periods
+  that include language collection. Each opening
   browser is counted once at its latest known interface language in the period, or under a
   `null` locale while its language is unknown. `changedBrowsers` counts browsers with at least
   one manual change in the period.
 - `comparison: {current, previous, values}`, where each range is inclusive and contains `days`
-  complete UTC days. The current range ends yesterday. `values: [{metric, current, previous}]`
-  compares event totals, plus distinct visitors for 7 and 30 days. A `null` previous value means
+  complete UTC days. The current range ends yesterday or on the selected past date.
+  `values: [{metric, current, previous}]` compares event totals, plus distinct visitors
+  when both periods fit within hash retention. A `null` previous value means
   collection did not cover the complete previous period.
 - `historical: {edits, solutions, shares}` for Stereometry's original page-sampled counts in the period,
   or `null` for Motion.

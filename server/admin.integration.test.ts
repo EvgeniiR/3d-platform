@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { LANGUAGE_CHANGE_EVENT, type AnalyticsReport } from '../src/analytics/contract';
+import { shiftDay } from '../src/analytics/calendar';
+import { ANALYTICS_PERIODS, LANGUAGE_CHANGE_EVENT, LESSON_EVENTS, type AnalyticsReport } from '../src/analytics/contract';
 import { recordTelemetry, UTC_DAY } from './telemetry';
 import { createTestApp, useTestDatabase } from './testing/harness';
 
@@ -25,6 +26,152 @@ async function visitor(name: string, daysAgo: number, country: string | null, re
 }
 
 describe('private analytics report', () => {
+  it('keeps UTC day boundaries, distinct participation and action coverage across all four windows', async () => {
+    const app = await createTestApp(database.db, { config: { adminEmail: 'admin@example.test' } });
+    const session = await signedIn('admin@example.test');
+    const read = async (query: string) => {
+      const response = await app.inject({ url: `/api/admin/telemetry/projects?${query}`, cookies: { session } });
+      expect(response.statusCode).toBe(200);
+      expect(response.body).not.toContain(BROWSER_ID);
+      expect(response.body).not.toContain('browser_hash');
+      return response.json<AnalyticsReport>();
+    };
+    // The same visitor on the first and last day of each window, plus one only on its first day.
+    const ages = [0, 1, 2, 6, 7, 29, 30, 89, 90];
+    await database.db.query(`insert into telemetry_project_started values ('motion', ${UTC_DAY} - 200)`);
+    for (const age of ages) {
+      await database.db.query(
+        `insert into telemetry_daily (project, day, event, count) values ('motion', ${UTC_DAY} - $1::integer, 'playback-started', $2)`,
+        [age, age + 3],
+      );
+      for (const name of [BROWSER_ID, `once-${age}`]) {
+        await database.db.query(
+          `insert into telemetry_visitors (project, day, browser_hash, country)
+           values ('motion', ${UTC_DAY} - $1::integer, sha256($2::text::bytea), $3)`,
+          [age, name, age ? 'GB' : 'RU'],
+        );
+        await database.db.query(
+          `insert into telemetry_action_browsers (project, day, browser_hash, event)
+           values ('motion', ${UTC_DAY} - $1::integer, sha256($2::text::bytea), 'playback-started')`,
+          [age, `action-${name}`],
+        );
+      }
+    }
+    for (const days of ANALYTICS_PERIODS) {
+      const {
+        generatedAt,
+        range,
+        projects: [, motion],
+      } = await read(`days=${days}`);
+      const today = generatedAt.slice(0, 10);
+      expect(range).toEqual({ from: shiftDay(today, 1 - days), to: today });
+      expect(motion.visitorWindows).toEqual(
+        ANALYTICS_PERIODS.filter((size) => days !== 1 || size === 1).map((size) => ({
+          days: size,
+          visitors: 1 + ages.filter((age) => age < size).length,
+        })),
+      );
+      expect(motion.returningVisitors).toBe(days === 1 ? null : 1);
+      const selected = ages.filter((age) => age < days);
+      expect(motion.rows).toEqual(
+        selected
+          .map((age) => ({
+            day: shiftDay(today, -age),
+            event: 'playback-started',
+            count: String(age + 3),
+            browsers: 2,
+          }))
+          .reverse(),
+      );
+      expect(motion.actions.find(({ event }) => event === 'playback-started')).toMatchObject({
+        count: selected.reduce((total, age) => total + age + 3, 0),
+        browsers: 1 + selected.length,
+      });
+      expect(motion.comparison.current).toEqual({ from: shiftDay(today, -days), to: shiftDay(today, -1) });
+      expect(motion.comparison.previous).toEqual({ from: shiftDay(today, -days * 2), to: shiftDay(today, -days - 1) });
+      if (days === 1) {
+        expect(motion.comparison.values).toContainEqual({ metric: 'playback-started', current: 4, previous: 5 });
+        expect(motion.places).toEqual([{ country: 'RU', region: null, visitors: 2 }]);
+      }
+    }
+    const {
+      range: { to: today },
+    } = await read('days=1');
+    for (const age of ages.filter((n) => n > 0 && n < 90)) {
+      const date = shiftDay(today, -age);
+      const {
+        range,
+        projects: [, day],
+      } = await read(`days=1&date=${date}`);
+      expect(range).toEqual({ from: date, to: date });
+      expect(day.dailyVisitors).toEqual([{ day: date, visitors: 2 }]);
+      expect(day.visitorWindows).toEqual([{ days: 1, visitors: 2 }]);
+      expect(day.places).toEqual([{ country: 'GB', region: null, visitors: 2 }]);
+      expect(day.comparison.current).toEqual(range);
+      expect(day.comparison.values.some(({ metric }) => metric === 'visitors')).toBe(age < 89);
+      expect(day.rows).toEqual([{ day: date, event: 'playback-started', count: String(age + 3), browsers: 2 }]);
+    }
+    for (const query of [
+      'days=1&date=',
+      'days=1&date=invalid',
+      `days=1&date=${shiftDay(today, -90)}`,
+      `days=1&date=${shiftDay(today, 1)}`,
+      `days=7&date=${today}`,
+      'days=01',
+      'days=1&days=7',
+    ]) {
+      const response = await app.inject({ url: `/api/admin/telemetry/projects?${query}`, cookies: { session } });
+      expect(response.statusCode, query).toBe(400);
+      expect(response.json().error.code).toBe('invalid-telemetry');
+    }
+  });
+
+  it('keeps the new lesson actions unavailable until their rollout and separates repeated actions from participating browsers', async () => {
+    const app = await createTestApp(database.db, { config: { adminEmail: 'admin@example.test' } });
+    const session = await signedIn('admin@example.test');
+    const read = async () => (await app.inject({ url: '/api/admin/telemetry/projects', cookies: { session } })).json<AnalyticsReport>();
+    const visitor = { browserId: BROWSER_ID, location: null };
+    await recordTelemetry(database.db, 'application-opened', visitor, 'stereometry');
+    const before = await read();
+    expect(before.days).toBe(30);
+    for (const event of LESSON_EVENTS) {
+      expect(before.projects[0].actions.find((item) => item.event === event)).toMatchObject({
+        count: 0,
+        countsFrom: null,
+        browsersFrom: null,
+        browsers: null,
+      });
+      expect(before.projects[1].actions.find((item) => item.event === event)).toBeUndefined();
+    }
+    await recordTelemetry(database.db, 'lesson-saved', visitor, 'stereometry');
+    await recordTelemetry(database.db, 'lesson-saved', visitor, 'stereometry');
+    await recordTelemetry(database.db, 'lesson-saved', null, 'stereometry');
+    const {
+      range,
+      projects: [project],
+    } = await read();
+    expect(project.rows).toContainEqual({ event: 'lesson-saved', day: range.to, count: '3', browsers: 1 });
+    const earlier = await app.inject({ url: `/api/admin/telemetry/projects?days=1&date=${shiftDay(range.to, -1)}`, cookies: { session } });
+    const previousDay = earlier.json<AnalyticsReport>().projects[0];
+    expect(previousDay.languages).toBeUndefined();
+    expect(previousDay.rows).toEqual([]);
+    for (const event of LESSON_EVENTS) {
+      expect(previousDay.actions.find((item) => item.event === event)).toMatchObject({
+        count: 0,
+        countsFrom: range.to,
+        browsers: null,
+      });
+      expect(project.actions.find((item) => item.event === event)).toEqual({
+        event,
+        count: event === 'lesson-saved' ? 3 : 0,
+        countsFrom: range.to,
+        browsersFrom: range.to,
+        browsers: event === 'lesson-saved' ? 1 : 0,
+      });
+      expect(project.comparison.values.find(({ metric }) => metric === event)?.previous).toBeNull();
+    }
+  });
+
   it('returns only daily aggregate rows to the configured signed-in account', async () => {
     await recordTelemetry(database.db, 'application-opened');
     await recordTelemetry(database.db, 'application-opened');

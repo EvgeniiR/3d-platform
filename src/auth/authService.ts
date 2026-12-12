@@ -24,7 +24,9 @@ import { tr } from '../i18n/messages';
 import { CLOUD_API_BASE, cloudConfigured } from '../cloud/config';
 import { cloudE2eEnabled, cloudE2eSignIn, cloudE2eSignOut } from '../testing/cloudE2e';
 import { requestAuthUser, type AuthProvider, type AuthUser } from './authRequest';
-import { markSignInAttempt, writeRemembered } from './rememberedAuth';
+import { markSignInAttempt } from './rememberedAuth';
+import { authAvailable, emitAuthUser } from './sessionEvents';
+export { authAvailable, reportSignedOut, subscribeAuthUser } from './sessionEvents';
 
 // The types live next to the request that produces them (`authRequest.ts`), which must stay
 // free of this module's imports; everything else keeps importing them from here.
@@ -41,41 +43,6 @@ class AuthUnavailableError extends Error {
     super(tr('Вход недоступен: приложение открыто в офлайн-режиме, без облака.'));
     this.name = 'AuthUnavailableError';
   }
-}
-
-/** Whether sign-in is available at all: an offline build has no cloud, so nothing to say about it. */
-export const authAvailable = cloudConfigured || cloudE2eEnabled;
-
-type AuthListener = (user: AuthUser | null) => void;
-
-const listeners = new Set<AuthListener>();
-
-/**
- * User changes that happen without a page reload: sign-out and a lost session. Sign-in happens
- * by redirect, so its result arrives with the initial `GET /api/auth/me` request, not as an
- * event.
- */
-export function subscribeAuthUser(listener: AuthListener): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-function emit(user: AuthUser | null): void {
-  // The device remembers the outcome so that the next start opens with it even if the network
-  // does not answer (`rememberedAuth.ts`, D-098). Written here, where every change without a
-  // reload passes, and not in the hook: the analytics page learns of a lost session too.
-  writeRemembered({ user });
-  for (const listener of listeners) listener(user);
-}
-
-/**
- * The cloud answered `401`. The session is gone — the sign-in state must reflect that,
- * otherwise the teacher sees themselves as signed in and does not understand why the queue does
- * not leave. The local cache of the account is not touched: the namespace survives sign-out and
- * sign-in (D-022).
- */
-export function reportSignedOut(): void {
-  emit(null);
 }
 
 /**
@@ -176,7 +143,7 @@ export async function refreshAuthUser(): Promise<void> {
   } catch {
     throw new AuthFormError(tr('Не удалось проверить вход в аккаунт. Попробуйте позже.'), 'check-failed');
   }
-  emit(user);
+  emitAuthUser(user);
 }
 
 /** Sign in with a password. The session is issued, so the sign-in state is re-read before returning. */
@@ -256,6 +223,6 @@ export async function signOutUser(): Promise<void> {
     // Even if the answer did not arrive, there is nothing more to work with here: the cookie has
     // been cleared by the server or will become invalid, and the interface must not be kept
     // "signed in".
-    emit(null);
+    emitAuthUser(null);
   }
 }

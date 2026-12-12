@@ -28,7 +28,7 @@ Authored lessons that explain an idea, played by the teacher to a class, on thei
 
 The library opens each lesson in its own tab, with `#presentation=sections-by-traces` opening the authored traces part of the sections lesson. Exiting at any step returns to the open library, or opens the current workspace in the same tab after a direct visit. At the end of a teaching route, `Topic.workspace` offers the teaching figure through an `#s=` address, which the workspace handles like any incoming link, asking before replacing work and keeping the previous document in recent replacements (`docs/architecture/tasks.md`). `src/app/presentationExit.test.ts` reads the address with the application's own parser.
 
-A failure of the page ends in `ui/ErrorBoundary.tsx`, not in the workspace's `ui/CrashScreen.tsx`: there is no work to rescue here, and that screen reaches `app/persist`, which would bring the proof chunks to this route. Of the exact layers the route loads only what `geometry/` sits in, for the rule of hidden edges and the vector helpers.
+The player handles failures in `ui/ErrorBoundary.tsx` since it has no workspace document to recover. Of the exact layers the route loads only what `geometry/` sits in, for the rule of hidden edges and the vector helpers.
 
 ## Data flow
 

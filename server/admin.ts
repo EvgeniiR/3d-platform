@@ -12,7 +12,7 @@ function reportDays(query: unknown): AnalyticsDays {
   if (raw === undefined) return 30;
   const days = ANALYTICS_PERIODS.find((period) => String(period) === raw);
   if (days === undefined) {
-    throw new ApiError(400, 'invalid-telemetry', 'Выберите период: 7, 30 или 90 дней.');
+    throw new ApiError(400, 'invalid-telemetry', 'Выберите период в 1, 7, 30 или 90 дней.');
   }
   return days;
 }
@@ -36,7 +36,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       async (request, reply) => {
         await requireAnalyticsAdministrator(app, request);
         reply.header('cache-control', 'private, no-store');
-        return read(app.db, reportDays(request.query));
+        const { date } = request.query as { date?: unknown };
+        return read(app.db, reportDays(request.query), date);
       },
     );
   }

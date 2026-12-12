@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { LANGUAGE_CHANGE_EVENT } from '../analytics/contract';
+import { LANGUAGE_CHANGE_EVENT, PROJECT_EVENTS } from '../analytics/contract';
 import { appLocale, setAppLocale } from '../i18n/locale';
 import { createTelemetryReporter, markOperatorBrowser } from './telemetry';
 
@@ -23,6 +23,49 @@ afterEach(() => {
 });
 
 describe('anonymous telemetry reporter', () => {
+  it('sends only the fixed fields on every Stereometry workflow and avoids storage on repeated inputs', () => {
+    const request = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }));
+    const silenced = vi.fn(() => false);
+    const report = createTelemetryReporter({ enabled: true, request, browserId: () => BROWSER_ID, silenced });
+    for (const event of PROJECT_EVENTS.stereometry) {
+      report(event);
+      report(event);
+    }
+    const expected = PROJECT_EVENTS.stereometry.flatMap((event) =>
+      event === 'application-opened' || event === 'scene-edited' ? [event] : [event, event],
+    );
+    expect(silenced).toHaveBeenCalledTimes(expected.length);
+    expect(request.mock.calls).toEqual(
+      expected.map((event) => [
+        '/api/telemetry/stereometry',
+        expect.objectContaining({
+          method: 'POST',
+          credentials: 'omit',
+          cache: 'no-store',
+          keepalive: true,
+          referrerPolicy: 'no-referrer',
+          body: JSON.stringify({ event, browserId: BROWSER_ID, locale: event === 'application-opened' ? appLocale() : undefined }),
+        }),
+      ]),
+    );
+  });
+
+  it('does not consume a daily sample while offline or let a blocking extension interrupt the lesson', () => {
+    const request = vi.fn(() => {
+      throw new Error('blocked');
+    });
+    const report = createTelemetryReporter({ enabled: true, request, browserId: () => null });
+    vi.stubGlobal('navigator', { onLine: false });
+    report('application-opened');
+    report('lesson-saved');
+    expect(request).not.toHaveBeenCalled();
+    vi.stubGlobal('navigator', { onLine: true });
+    report('application-opened');
+    report('application-opened');
+    report('lesson-saved');
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
   it('samples visits and edits once per day and sends each confirmed action', async () => {
     setAppLocale('en');
     const request = vi.fn(async () => new Response(null, { status: 204 }));

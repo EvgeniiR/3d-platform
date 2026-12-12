@@ -119,7 +119,7 @@ export function DocumentDialogs({
                 pendingDocument.incomingTitle ?? documentDisplayTitle(pendingDocument.document),
                 true,
               );
-            } else void replaceDocument(pendingDocument.document, pendingDocument.named);
+            } else void replaceDocument(pendingDocument.document, pendingDocument.named, true, pendingDocument.onCommitted);
           }}
           onClose={() => {
             if (pendingDocument.kind === 'share') finishIncomingShare();

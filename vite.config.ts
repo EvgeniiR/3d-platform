@@ -60,7 +60,7 @@ function sitePages(): Plugin {
       const page = bundle['index.html'];
       if (!page || page.type !== 'asset') throw new Error('The built index.html is missing');
       // Start fetching the board while the locale and authentication requests are pending.
-      // A presentation deliberately never downloads the workspace.
+      // Direct visits to presentations and analytics skip the workspace.
       const board = Object.values(bundle).find((file) => file.type === 'chunk' && file.name === 'App');
       if (!board) throw new Error('Missing workspace entry');
       const modules = new Set([board.fileName]);
@@ -73,7 +73,7 @@ function sitePages(): Plugin {
         const chunk = bundle[id];
         return chunk?.type === 'chunk' && !chunk.isEntry && chunk.code.length > 32_768;
       });
-      const preload = `<script>if(!location.hash.startsWith('#presentation=')){for(const name of ${JSON.stringify(imports)}){const link=document.createElement('link');link.rel='modulepreload';link.href='./'+name;document.head.append(link)}}</script>`;
+      const preload = `<script>if(location.hash!=='#analytics'&&!location.hash.startsWith('#presentation=')){for(const name of ${JSON.stringify(imports)}){const link=document.createElement('link');link.rel='modulepreload';link.href='./'+name;document.head.append(link)}}</script>`;
       // Read the introduction using its own inline styles while the single board
       // stylesheet downloads. The stylesheet still precedes the application's mount.
       const html = String(page.source);
@@ -119,6 +119,9 @@ function runtimeChunk(id: string): string | undefined {
   if (topic) return `present-topic-${topic[1]}`;
   if (id.includes('/src/present/')) return 'present';
   if (id.includes('/node_modules/react/') || id.includes('vite/preload-helper')) return 'react';
+  // The built-in problems are shared by the board and the variants worker. Keeping
+  // them together leaves the board under the file limit and the dashboard independent.
+  if (id.includes('/src/tasks/book/')) return 'taskbook';
   // Keep the exact model below both solver chunks. Its plane adapter and runtime task
   // contract live in solve/, but the model imports them too; splitting those off would
   // make exact and solve import each other during translated metadata initialization.

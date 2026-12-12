@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { LANGUAGE_CHANGE_EVENT } from '../src/analytics/contract';
+import { ANALYTICS_PROJECTS, LANGUAGE_CHANGE_EVENT, LESSON_EVENTS, PROJECT_EVENTS, type UsageEvent } from '../src/analytics/contract';
 import type { Locator } from './geo';
 import { recordTelemetry } from './telemetry';
 import { createTestApp, useTestDatabase } from './testing/harness';
@@ -42,6 +42,31 @@ async function visitors(): Promise<VisitorRow[]> {
 }
 
 describe('anonymous telemetry', () => {
+  it('accepts exactly the project event matrix, with independent browser hashes and no lesson data', async () => {
+    const app = await createTestApp(database.db);
+    const events = new Set(Object.values(PROJECT_EVENTS).flat());
+    for (const project of ANALYTICS_PROJECTS) {
+      const url = `/api/telemetry/${project}`;
+      const allowed = new Set<UsageEvent>(PROJECT_EVENTS[project]);
+      for (const event of events) {
+        const payload = { event, browserId: BROWSER_ID };
+        expect((await send(app, payload, undefined, undefined, url)).statusCode).toBe(allowed.has(event) ? 204 : 400);
+        expect((await send(app, { ...payload, title: 'Private lesson' }, undefined, undefined, url)).statusCode).toBe(400);
+        if (!allowed.has(event)) {
+          await expect(
+            database.db.query('insert into telemetry_daily (day, project, event) values (current_date, $1, $2)', [project, event]),
+          ).rejects.toThrow();
+        }
+      }
+    }
+    for (const event of LESSON_EVENTS) expect((await send(app, { event })).statusCode).toBe(400);
+    const size = PROJECT_EVENTS.stereometry.length + PROJECT_EVENTS.motion.length;
+    expect((await totals()).length).toBe(size);
+    expect((await visitors()).length).toBe(2);
+    const { rows } = await database.db.query('select count(distinct browser_hash) as hashes from telemetry_action_browsers');
+    expect(rows).toEqual([{ hashes: size }]);
+  });
+
   it('increments a fixed daily aggregate and keeps one located visitor per browser and day', async () => {
     const locate = vi.fn<Locator>(() => ({ country: 'RU', region: 'Tatarstan Republic' }));
     const app = await createTestApp(database.db, { locate });

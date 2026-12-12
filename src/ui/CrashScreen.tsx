@@ -4,7 +4,6 @@ import { trRich } from './trRich';
 import { Component, type ReactNode, useState } from 'react';
 import { crashRepeats, recordCrash, requestCleanStart, sessionStore } from '../app/crashRecovery';
 import { shownWork, type ShownWork } from '../app/lastGoodWork';
-import { downloadJson } from '../app/persist';
 import './crashScreen.css';
 
 /**
@@ -89,8 +88,7 @@ function CrashScreen({ crash, board }: { crash: Crash; board: () => boolean }): 
   const download = (): void => {
     try {
       if (!work) return;
-      const file = work.file();
-      downloadJson(file.document, file.title);
+      work.download();
       setDownloadFailed(false);
     } catch {
       setDownloadFailed(true);
