@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from './fixtures';
-import { nextFrames, waitForScene, waitForSavedDraft } from './helpers';
+import { libraryButton, libraryDialog, nextFrames, waitForScene, waitForSavedDraft } from './helpers';
 
 /**
  * What a search crawler, a link preview and a first-time visitor from a search result get.
@@ -21,6 +21,14 @@ function jsonLd(html: string): Record<string, unknown> {
 }
 
 test.describe('the raw document', () => {
+  test('the startup recovery manifest identifies the deployed page', async ({ page }) => {
+    const manifest = await page.request.get('/version.json');
+    expect(manifest.ok()).toBe(true);
+    const { buildId } = await manifest.json();
+    expect(buildId).toMatch(/^[a-f0-9-]+$/);
+    expect(await (await page.request.get('/')).text()).toContain(`<meta name="site-build" content="${buildId}"`);
+  });
+
   test('the bare address is a Russian, indexable page with its own introduction inside #root', async ({ page }) => {
     const response = await page.request.get('/');
     expect(response.status()).toBe(200);
@@ -274,6 +282,25 @@ test.describe('startup recovery', () => {
 });
 
 test.describe('the page in a browser', () => {
+  test('an open lesson stays on its build through reconnect and continued use', async ({ page }) => {
+    await page.clock.install();
+    let checks = 0;
+    await page.route('**/version.json', (route) => {
+      checks++;
+      return route.fulfill({ json: { buildId: 'next-build' } });
+    });
+    await page.goto('/');
+    await waitForScene(page);
+    await page.clock.fastForward(5 * 60_000);
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('online'));
+      window.dispatchEvent(new Event('focus'));
+    });
+    await libraryButton(page).click();
+    await expect(libraryDialog(page)).toBeVisible();
+    expect(checks).toBe(0);
+  });
+
   test('the application opens with a link to the public problem bank', async ({ page }) => {
     await page.goto('/');
     await waitForScene(page);

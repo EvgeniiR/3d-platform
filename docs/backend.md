@@ -50,12 +50,9 @@ restored tabs can finish loading across deployments. The page and the files list
 worker gives the network three seconds and then serves the stored page, if there is one,
 while the request keeps running to refresh it (D-089).
 
-Already-open pages check the build's adjacent `version.json` with `cache: no-store` and
-offer an explicit reload when its build ID differs from the embedded one. Vite generates
-both together; deploy the entire build directory, including this manifest. This is a
-static-file request, independent of cloud configuration and the API. The service worker
-never caches the manifest. See the hosted-update flow in
-`architecture/state.md` for polling, postponement and draft-preservation behavior.
+Deploy `version.json` with the HTML that Vite generates for the same build. If startup fails,
+the [boot script](architecture/i18n.md#the-page-before-the-application-starts) checks this
+uncached manifest to decide whether to retry with a newer build.
 
 **Server environment variables.** `DATABASE_URL` and `PUBLIC_ORIGIN` are required; `HOST`
 (default `127.0.0.1` — Caddy faces outward, not Node), `PORT`, `LOG_LEVEL`, `NODE_ENV`,

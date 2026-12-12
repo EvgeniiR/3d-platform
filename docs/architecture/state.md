@@ -1,6 +1,6 @@
 # State, persistence and cloud sync
 
-The document and workspace state, the reducer, validation and migration, local storage, the cloud exchange, hosted page updates and crash recovery. Code: `src/app/store/`, `src/app/document.ts`, `persist.ts`, `repository*.ts`, `cloud.ts`, `src/cloud/`. The module map, data flow and shared invariants are in [the architecture](../architecture.md).
+The document and workspace state, the reducer, validation and migration, local storage, the cloud exchange and crash recovery. Code: `src/app/store/`, `src/app/document.ts`, `persist.ts`, `repository*.ts`, `cloud.ts`, `src/cloud/`. The module map, data flow and shared invariants are in [the architecture](../architecture.md).
 
 ## State and persistence
 
@@ -171,14 +171,6 @@ as the current one saved. The primary label distinguishes a new draft, edits bey
 an explicitly saved revision; device/cloud location is secondary. Retry is offered only for an operation
 still in the outbox. The first save names the lesson. Later saves update it while the board keeps
 the last explicitly saved title and create an independent copy when the teacher changes the title.
-
-## Hosted page updates
-
-Vite embeds a build ID in the page and in `version.json`; `src/app/siteVersion.ts` polls the manifest
-uncached on start, every five minutes while visible and on focus/reconnect (throttled), ignoring
-malformed responses and outages. The navigation-only service worker never caches it, development pages do
-not poll. `SiteUpdateNotice` offers an explicit reload or postponement and never
-reloads automatically; `App` enables reload only while the draft holds exactly the current work.
 
 ## When a render fails
 

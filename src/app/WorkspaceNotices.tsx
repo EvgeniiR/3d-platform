@@ -3,7 +3,6 @@
 import type { ReactNode } from 'react';
 import { tr } from '../i18n/messages';
 import { Button } from '../ui/atoms';
-import { SiteUpdateNotice } from '../ui/SiteUpdateNotice';
 import { unreadableDraftTitle } from '../ui/TasksModal';
 import { downloadRawJson } from './persist';
 import type { AppState } from './store';
@@ -35,8 +34,6 @@ export function WorkspaceNotices({
     cloudDraftOffer,
     dismissCloudDraftOffer,
     restoreFromRecovery,
-    workStored,
-    saveStatus,
     quotaWarning,
   } = session;
   return (
@@ -117,7 +114,6 @@ export function WorkspaceNotices({
           </span>
         </div>
       ) : null}
-      {!practice ? <SiteUpdateNotice canReload={workStored} storageUnavailable={saveStatus === 'unavailable'} /> : null}
       {departureFailed ? (
         <div className="storage-warning" role="alert">
           {tr(
